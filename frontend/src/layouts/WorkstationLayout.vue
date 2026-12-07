@@ -132,6 +132,7 @@ function navIconPath(icon: string): string {
 
 const primaryNav = computed<NavigationItem[]>(() => [
   { to: '/overview', icon: 'overview', label: t('nav.overview') },
+  { to: '/production', icon: 'production', label: t('nav.production') },
   { to: '/materials', icon: 'materials', label: t('nav.materials') },
   { to: '/boms', icon: 'boms', label: t('nav.boms') },
   { to: '/recipes', icon: 'recipes', label: t('nav.recipes') },

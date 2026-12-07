@@ -161,13 +161,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             {
                 throw new DomainRuleException("InvalidProductionPayload", $"Unknown inspection signal kind '{intent.Kind}'.");
             }
-            if (intent.Seq < 0)
-            {
-                throw new DomainRuleException("InvalidProductionPayload", "Inspection signal seq must be non-negative.");
-            }
 
             return intent.Kind switch
             {
+                InspectionSignalKinds.ConveyorReset => CommandExecutionResult.Completed(),
                 InspectionSignalKinds.QrRequest => await HandleQrRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.QrResult => await HandleQrResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.ScaleRequest => await HandleScaleRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
@@ -193,28 +190,20 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
     }
 
-    // QR 到位请求（INS-001/002）：Seq 幂等；触发 CAM-01。
-    private async ValueTask<CommandExecutionResult> HandleQrRequestAsync(
+    // QR 到位请求（INS-001/002）：由 CommandId 保证同周期幂等，触发 CAM-01。
+    private ValueTask<CommandExecutionResult> HandleQrRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.QrRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
-        var triggered = await inspectionRepository.TryCommitQrTriggerAsync(intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
-        if (!triggered)
-        {
-            return CommandExecutionResult.Completed();
-        }
-        var payload = JsonSerializer.Serialize(new { qrReqSeq = intent.Seq }, JsonOptions);
-        return CommandExecutionResult.RequiresDispatch(Plan(
+        cancellationToken.ThrowIfCancellationRequested();
+        var payload = JsonSerializer.Serialize(new { qrCycleId = intent.CycleId }, JsonOptions);
+        return ValueTask.FromResult(CommandExecutionResult.RequiresDispatch(Plan(
             command,
             "Inspection.QrTrigger",
             CameraDeviceId,
             "CodeReader.V1:Operation.Trigger",
-            payload));
+            payload)));
     }
 
     // 读码结果（INS-003/008/013）：Good/Fresh 才建立身份；多字段载荷解析、MES 动态富化与本地非阻塞流转。
@@ -239,7 +228,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 return await RejectQrAsync(
                     command,
                     InspectionEventKinds.QrReadFailed,
-                    intent.Seq,
                     reason,
                     $"CAM-01 result is not a usable identity (Length={rawCode?.Length ?? 0}, Quality={intent.Quality}, Freshness={intent.Freshness}).",
                     cancellationToken).ConfigureAwait(false);
@@ -254,7 +242,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 return await RejectQrAsync(
                     command,
                     InspectionEventKinds.QrReadFailed,
-                    intent.Seq,
                     "InvalidBarcode",
                     $"Parsed barcode is empty or exceeds 128 characters (Length={barcode?.Length ?? 0}).",
                     cancellationToken).ConfigureAwait(false);
@@ -268,7 +255,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     return await RejectQrAsync(
                         command,
                         InspectionEventKinds.QrIdentityDuplicate,
-                        intent.Seq,
                         "IdentityDuplicate",
                         $"Barcode '{barcode}' already owns a BarcodeLabel in status '{existing.Status}' (Stage: '{existing.LineStage}').",
                         cancellationToken).ConfigureAwait(false);
@@ -315,8 +301,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     mesEnrichmentQueue.TryEnqueue(new MesEnrichmentItem(
                         barcode,
                         existing.GrossWeightKg,
-                        existing.NetWeightKg,
-                        intent.Seq));
+                        existing.NetWeightKg));
                 }
 
                 var resolvedGross = existing.GrossWeightKg ?? payload.GrossWeightKg ?? intent.GrossWeightKg ?? 0m;
@@ -373,8 +358,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 mesEnrichmentQueue.TryEnqueue(new MesEnrichmentItem(
                     barcode,
                     grossWeightKg,
-                    netWeightKg,
-                    intent.Seq));
+                    netWeightKg));
             }
 
             interactionLogger?.Log(
@@ -409,7 +393,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return await RejectQrAsync(
                 command,
                 InspectionEventKinds.QrReadFailed,
-                intent.Seq,
                 "ExecutionException",
                 $"Unhandled exception during QR processing: {exception.Message}",
                 cancellationToken).ConfigureAwait(false);
@@ -493,10 +476,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.ScaleRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
@@ -506,7 +485,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectScaleRequestAsync(
                 command,
-                intent.Seq,
                 barcode,
                 flow is null
                     ? "未找到称重工位条码对应的标签。请核对 3012 工位条码和上游扫码记录。"
@@ -518,12 +496,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return CommandExecutionResult.Completed();
         }
-        var committed = await inspectionRepository.TryCommitScaleRequestAsync(flow, expectedVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        var committed = await inspectionRepository.TryCommitScaleRequestAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (!committed)
         {
             return CommandExecutionResult.Completed();
         }
-        var payload = JsonSerializer.Serialize(new { barcode = flow.Id, scaleReqSeq = intent.Seq }, JsonOptions);
+        var payload = JsonSerializer.Serialize(new { barcode = flow.Id, cycleId = intent.CycleId }, JsonOptions);
         return CommandExecutionResult.RequiresDispatch(Plan(
             command,
             "Inspection.ScaleRead",
@@ -542,7 +520,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
             : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighing, cancellationToken).ConfigureAwait(false);
-        if (flow is null || flow.LineStage != LinePassStage.Weighing || false)
+        if (IsConveyorHandshake && flow?.LineStage == LinePassStage.Identified)
+        {
+            // 重扫已重置箱流。结束尚在等待的旧称重握手，不能修改新一轮的箱码记录。
+            return await RejectScaleRequestAsync(command, flow.Id,
+                $"标签「{flow.Id}」已重新扫码，本轮重量已弃用。请按新到位请求重新称重。", cancellationToken).ConfigureAwait(false);
+        }
+        if (flow is null || flow.LineStage != LinePassStage.Weighing)
         {
             interactionLogger?.Log(
                 ScaleDeviceId,
@@ -551,15 +535,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InteractionStatus.Failed,
                 stationId: "3012",
                 correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
-                payloadSummary: $"{{\"seq\":{intent.Seq}}}",
-                detail: $"3012 称重结果孤儿丢弃 (seq={intent.Seq}): 未找到处于 Weighing 状态的条码");
+                detail: "3012 称重结果孤儿丢弃: 未找到处于 Weighing 状态的条码");
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanScaleResult, intent.Seq, barcode,
+                BuildEvent(InspectionEventKinds.OrphanScaleResult, barcode,
                     "OrphanScaleResult",
-                    $"Scale result does not match a Weighing BarcodeLabel (seq {intent.Seq})."),
-                intent.Seq,
+                    "Scale result does not match a Weighing BarcodeLabel."),
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -702,19 +684,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.DoneEvidence, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         if (!TryParseDecision(intent.Decision, out var physicalVerdict))
         {
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, intent.Barcode,
+                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Barcode,
                     "InvalidCompletionDecision",
-                    $"PLC done evidence seq {intent.Seq} carries decision '{intent.Decision}'."),
-                intent.Seq,
+                    $"PLC done evidence carries decision '{intent.Decision}'."),
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -730,10 +707,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 await inspectionRepository.TryCommitCompletionEvidenceAsync(
                     null,
                     null,
-                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, barcode,
+                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, barcode,
                         "OrphanCompletionEvidence",
-                        $"PLC done evidence seq {intent.Seq} references non-existent barcode '{barcode}'."),
-                    intent.Seq,
+                        $"PLC done evidence references non-existent barcode '{barcode}'."),
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
@@ -743,10 +719,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 await inspectionRepository.TryCommitCompletionEvidenceAsync(
                     null,
                     null,
-                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, barcode,
+                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, barcode,
                         "OrphanCompletionEvidence",
-                        $"PLC done evidence seq {intent.Seq} expects BarcodeLabel '{barcode}' in Judged stage, but found {candidate.LineStage}."),
-                    intent.Seq,
+                        $"PLC done evidence expects BarcodeLabel '{barcode}' in Judged stage, but found {candidate.LineStage}."),
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
@@ -763,36 +738,30 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, null,
+                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, null,
                     "OrphanCompletionEvidence",
-                    $"PLC done evidence seq {intent.Seq} has no Judged BarcodeLabel."),
-                intent.Seq,
+                    "PLC done evidence has no Judged BarcodeLabel."),
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = flow.Version;
-        flow.CompleteFromEvidence(physicalVerdict, intent.Seq, UtcNow());
+        flow.CompleteFromEvidence(physicalVerdict, 0, UtcNow());
         await inspectionRepository.TryCommitCompletionEvidenceAsync(
             flow,
             expectedVersion,
             null,
-            intent.Seq,
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
     }
 
-    // 现场 S2 到位后直接复扫；序号协议仍可携带条码。
+    // 现场 S2 到位后直接复扫；也可携带条码。
     private async ValueTask<CommandExecutionResult> HandleRoutingRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.RoutingRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         if (IsConveyorHandshake)
         {
             return CommandExecutionResult.RequiresDispatch(Plan(
@@ -800,7 +769,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 "Inspection.RouteTrigger",
                 RoutingCameraDeviceId,
                 "CodeReader.V1:Operation.Trigger",
-                JsonSerializer.Serialize(new { routingReqSeq = intent.Seq }, JsonOptions)));
+                JsonSerializer.Serialize(new { routingCycleId = intent.CycleId }, JsonOptions)));
         }
 
         var barcode = intent.Barcode?.Trim();
@@ -812,7 +781,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectRoutingRequestAsync(
                 command,
-                intent.Seq,
                 barcode,
                 flow is null
                     ? "RouteIdentityMismatch: PLC barcode has no active BarcodeLabel."
@@ -821,7 +789,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         if (flow.LineStage == LinePassStage.Routing)
         {
-            var retryPayload = JsonSerializer.Serialize(new { routingReqSeq = intent.Seq, barcode = flow.Id }, JsonOptions);
+            var retryPayload = JsonSerializer.Serialize(new { routingCycleId = intent.CycleId, barcode = flow.Id }, JsonOptions);
             return CommandExecutionResult.RequiresDispatch(Plan(
                 command,
                 "Inspection.RouteTrigger",
@@ -834,12 +802,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return CommandExecutionResult.Completed();
         }
-        var committed = await inspectionRepository.TryCommitRoutingRequestAsync(flow, expectedVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        var committed = await inspectionRepository.TryCommitRoutingRequestAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (!committed)
         {
             return CommandExecutionResult.Completed();
         }
-        var payload = JsonSerializer.Serialize(new { routingReqSeq = intent.Seq, barcode = flow.Id }, JsonOptions);
+        var payload = JsonSerializer.Serialize(new { routingCycleId = intent.CycleId, barcode = flow.Id }, JsonOptions);
         return CommandExecutionResult.RequiresDispatch(Plan(
             command,
             "Inspection.RouteTrigger",
@@ -876,7 +844,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 var version = flow.Version;
                 if (!flow.BeginRouting(UtcNow()) ||
                     !await inspectionRepository.TryCommitRoutingRequestAsync(
-                        flow, version, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false))
+                        flow, version, NextCursor(), cancellationToken).ConfigureAwait(false))
                 {
                     return CommandExecutionResult.Completed();
                 }
@@ -895,15 +863,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 null,
                 null,
                 BuildEvent(usableCode ? InspectionEventKinds.OrphanRoutingEvidence : InspectionEventKinds.RouteReadFailed,
-                    intent.Seq, barcode, failureCode, usableCode
+                    barcode, failureCode, usableCode
                         ? "复扫条码未匹配正在流转的标签，请在人工码垛区核对纸箱标签。"
                         : "复扫未取得本轮的有效条码，请在人工码垛区核对标签和相机。"),
-                intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
-            var fallbackSeq = intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds();
             return CommandExecutionResult.RequiresDispatch(
-                WriteRoutingResultPlan(command, fallbackSeq, PalletRoute.Manual,
+                WriteRoutingResultPlan(command, 1, PalletRoute.Manual,
                     IsConveyorHandshake && usableCode ? code : null, failureCode, bom));
         }
 
@@ -911,7 +877,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectRoutingAsync(
                 command,
-                intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds(),
                 flow,
                 InspectionEventKinds.RouteReadFailed,
                 "RouteReadFailed",
@@ -922,7 +887,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectRoutingAsync(
                 command,
-                intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds(),
                 flow,
                 InspectionEventKinds.RouteIdentityMismatch,
                 "RouteIdentityMismatch",
@@ -966,19 +930,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.RoutingDone, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         if (!TryParseRoute(intent.Decision, out var physicalRoute))
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, intent.Barcode,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Barcode,
                     "InvalidRoutingDecision",
-                    $"PLC routing done evidence seq {intent.Seq} carries route '{intent.Decision}'."),
-                intent.Seq,
+                    $"PLC routing done evidence carries route '{intent.Decision}'."),
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -994,10 +953,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 await inspectionRepository.TryCommitRoutingCompletionAsync(
                     null,
                     null,
-                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
+                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, barcode,
                         "OrphanRoutingEvidence",
-                        $"PLC routing done evidence seq {intent.Seq} references non-existent barcode '{barcode}'."),
-                    intent.Seq,
+                        $"PLC routing done evidence references non-existent barcode '{barcode}'."),
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
@@ -1007,10 +965,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 await inspectionRepository.TryCommitRoutingCompletionAsync(
                     null,
                     null,
-                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
+                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, barcode,
                         "OrphanRoutingEvidence",
-                        $"PLC routing done evidence seq {intent.Seq} expects BarcodeLabel '{barcode}' in RouteCommitted stage, but found {candidate.LineStage}."),
-                    intent.Seq,
+                        $"PLC routing done evidence expects BarcodeLabel '{barcode}' in RouteCommitted stage, but found {candidate.LineStage}."),
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
@@ -1027,21 +984,19 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, null,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, null,
                     "OrphanRoutingEvidence",
-                    $"PLC routing done evidence seq {intent.Seq} has no RouteCommitted BarcodeLabel."),
-                intent.Seq,
+                    "PLC routing done evidence has no RouteCommitted BarcodeLabel."),
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = flow.Version;
-        flow.CompleteRouting(physicalRoute, intent.Seq, UtcNow());
+        flow.CompleteRouting(physicalRoute, 0, UtcNow());
         await inspectionRepository.TryCommitRoutingCompletionAsync(
             flow,
             expectedVersion,
             null,
-            intent.Seq,
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
@@ -1053,10 +1008,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var barcode = intent.Barcode?.Trim();
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var flow = string.IsNullOrEmpty(barcode)
@@ -1066,7 +1017,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectPickRequestAsync(
                 command,
-                intent.Seq,
                 barcode,
                 flow is null
                     ? "PickIdentityMismatch: pick station barcode has no Routed BarcodeLabel."
@@ -1079,7 +1029,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (await inspectionRepository.HasUnfinishedTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false))
         {
             var busyEvent = BuildEvent(
-                InspectionEventKinds.RobotBusy, intent.Seq, flow.Id, "RobotBusy",
+                InspectionEventKinds.RobotBusy, flow.Id, "RobotBusy",
                 $"Robot '{robotId}' still has an unfinished task; new pick is rejected (PLZ-004).");
             await inspectionRepository.TryCommitRoutingRejectionAsync(busyEvent, NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -1104,11 +1054,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             flow.Id,
             area.Value,
             robotId,
-            intent.Seq,
+            0,
             pickCoord,
             suctionCups,
             UtcNow());
-        var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (taskSeq == 0)
         {
             return CommandExecutionResult.Completed();
@@ -1122,22 +1072,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickAccepted, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
         var task = string.IsNullOrEmpty(robotId)
             ? null
             : await inspectionRepository.FindActivePickTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (intent.RobotTaskId is Guid reportedTask && reportedTask != task?.Id)
+        {
+            return CommandExecutionResult.Completed();
+        }
         if (string.IsNullOrEmpty(robotId) || task is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
-                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, intent.Seq, null,
-                    "OrphanRobotAccepted", $"Pick accepted seq {intent.Seq} has no matching Submitted PickTask."),
-                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, null,
+                    "OrphanRobotAccepted", "Pick accepted has no matching Submitted PickTask."),
+                NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = task.Version;
@@ -1155,22 +1105,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickDone, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
         var task = string.IsNullOrEmpty(robotId)
             ? null
             : await inspectionRepository.FindActivePickTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (intent.RobotTaskId is Guid reportedTask && reportedTask != task?.Id)
+        {
+            return CommandExecutionResult.Completed();
+        }
         if (string.IsNullOrEmpty(robotId) || task is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
-                BuildEvent(InspectionEventKinds.OrphanRobotDone, intent.Seq, null,
-                    "OrphanRobotDone", $"Pick done seq {intent.Seq} has no matching active PickTask."),
-                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                BuildEvent(InspectionEventKinds.OrphanRobotDone, null,
+                    "OrphanRobotDone", "Pick done has no matching active PickTask."),
+                NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -1180,11 +1130,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var expectedFlowVersion = flow.Version;
         if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
         {
-            task.MarkFailed($"PLC reported pick failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
+            task.MarkFailed($"PLC reported pick failure ({intent.Decision}).", UtcNow());
             flow.Block(LabelBlockReason.PickFailed, task.FailureDetail, UtcNow());
             await inspectionRepository.TryCommitPickFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
-                task.FailureDetail ?? "pick failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                task.FailureDetail ?? "pick failed", NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -1201,10 +1151,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
-                BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, intent.Seq, flow.Id,
+                BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, flow.Id,
                     "PlaceTargetUnavailable",
                     $"No available placement for {area} after pick; BarcodeLabel stays HeldByRobot for recovery replanning."),
-                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -1250,7 +1200,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var placeExpectedFlowVersion = heldFlow.Version;
         heldFlow.BeginPlacing(UtcNow(), target.Id);
         var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
-            placeTask, heldFlow, placeExpectedFlowVersion, intent.Seq, NextCursor(), cancellationToken,
+            placeTask, heldFlow, placeExpectedFlowVersion, NextCursor(), cancellationToken,
             openingCycle ? new PlaceTaskCycleStart(target, stationVersion, NextCursor()) : null).ConfigureAwait(false);
         if (placeTaskSeq == 0)
         {
@@ -1269,22 +1219,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceAccepted, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
         var task = string.IsNullOrEmpty(robotId)
             ? null
             : await inspectionRepository.FindActivePlaceTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (intent.RobotTaskId is Guid reportedTask && reportedTask != task?.Id)
+        {
+            return CommandExecutionResult.Completed();
+        }
         if (string.IsNullOrEmpty(robotId) || task is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
-                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, intent.Seq, null,
-                    "OrphanRobotAccepted", $"Place accepted seq {intent.Seq} has no matching Submitted PlaceTask."),
-                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, null,
+                    "OrphanRobotAccepted", "Place accepted has no matching Submitted PlaceTask."),
+                NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = task.Version;
@@ -1302,22 +1252,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceDone, intent.Seq, cancellationToken).ConfigureAwait(false))
-        {
-            return CommandExecutionResult.Completed();
-        }
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
         var task = string.IsNullOrEmpty(robotId)
             ? null
             : await inspectionRepository.FindActivePlaceTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (intent.RobotTaskId is Guid reportedTask && reportedTask != task?.Id)
+        {
+            return CommandExecutionResult.Completed();
+        }
         if (string.IsNullOrEmpty(robotId) || task is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
-                BuildEvent(InspectionEventKinds.OrphanRobotDone, intent.Seq, null,
-                    "OrphanRobotDone", $"Place done seq {intent.Seq} has no matching active PlaceTask."),
-                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                BuildEvent(InspectionEventKinds.OrphanRobotDone, null,
+                    "OrphanRobotDone", "Place done has no matching active PlaceTask."),
+                NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -1327,11 +1277,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var expectedFlowVersion = flow.Version;
         if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
         {
-            task.MarkFailed($"PLC reported place failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
+            task.MarkFailed($"PLC reported place failure ({intent.Decision}).", UtcNow());
             flow.Block(LabelBlockReason.PlaceFailed, task.FailureDetail, UtcNow());
             await inspectionRepository.TryCommitPlaceFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
-                task.FailureDetail ?? "place failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+                task.FailureDetail ?? "place failed", NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -1348,7 +1298,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             task, expectedTaskVersion,
             station, expectedStationVersion,
             flow, expectedFlowVersion,
-            intent.Seq, NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
+            NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
 
         if (placed && stationMatrixSynchronizer is not null)
         {
@@ -1419,13 +1369,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectPickRequestAsync(
         ProductionCommand command,
-        long seq,
         string? barcode,
         string detail,
         CancellationToken cancellationToken)
     {
         var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
-            BuildEvent(InspectionEventKinds.PickIdentityMismatch, seq, barcode, "PickIdentityMismatch", detail),
+            BuildEvent(InspectionEventKinds.PickIdentityMismatch, barcode, "PickIdentityMismatch", detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
@@ -1451,13 +1400,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectRoutingRequestAsync(
         ProductionCommand command,
-        long seq,
         string? barcode,
         string detail,
         CancellationToken cancellationToken)
     {
         var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
-            BuildEvent(InspectionEventKinds.RouteIdentityMismatch, seq, barcode, "RouteIdentityMismatch", detail),
+            BuildEvent(InspectionEventKinds.RouteIdentityMismatch, barcode, "RouteIdentityMismatch", detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
@@ -1470,7 +1418,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectRoutingAsync(
         ProductionCommand command,
-        long seq,
         BarcodeLabel flow,
         string eventKind,
         string code,
@@ -1478,7 +1425,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         CancellationToken cancellationToken)
     {
         var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
-            BuildEvent(eventKind, seq, flow.Id, code, detail),
+            BuildEvent(eventKind, flow.Id, code, detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
@@ -1577,7 +1524,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     private async ValueTask<CommandExecutionResult> RejectQrAsync(
         ProductionCommand command,
         string eventKind,
-        long seq,
         string code,
         string detail,
         CancellationToken cancellationToken)
@@ -1588,15 +1534,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             InteractionDirection.Internal,
             InteractionStatus.Failed,
             stationId: "3011",
-            payloadSummary: JsonSerializer.Serialize(new { eventKind, code, seq }, JsonOptions),
+            payloadSummary: JsonSerializer.Serialize(new { eventKind, code }, JsonOptions),
             detail: $"3011 扫码业务拒绝 [{code}]: {detail}");
         var rejection = await inspectionRepository.TryCommitQrRejectionAsync(
-            BuildEvent(eventKind, seq, null, code, detail),
+            BuildEvent(eventKind, null, code, detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
         {
-            // 同一 Seq 的拒绝已存在：不重复产生业务效果；重启后的重放由恢复路径处置。
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
@@ -1605,7 +1550,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectScaleRequestAsync(
         ProductionCommand command,
-        long seq,
         string? barcode,
         string detail,
         CancellationToken cancellationToken)
@@ -1618,10 +1562,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             InteractionStatus.Failed,
             stationId: "3012",
             correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
-            payloadSummary: $"{{\"seq\":{seq}}}",
             detail: $"3012 称重请求被拒绝: {detail}");
         var rejection = await inspectionRepository.TryCommitScaleRejectionAsync(
-            BuildEvent(InspectionEventKinds.ScaleIdentityMismatch, seq, barcode, "IdentityMismatch", detail),
+            BuildEvent(InspectionEventKinds.ScaleIdentityMismatch, barcode, "IdentityMismatch", detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
@@ -1697,8 +1640,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             $"inspection:{command.Id:N}",
             UtcNow()));
 
-    private InspectionEvent BuildEvent(string kind, long seq, string? barcode, string code, string detail) =>
-        new(Guid.NewGuid(), kind, seq, barcode, code, detail, UtcNow());
+    private InspectionEvent BuildEvent(string kind, string? barcode, string code, string detail) =>
+        new(Guid.NewGuid(), kind, 0, barcode, code, detail, UtcNow());
 
     private RuntimeEventCursor NextCursor()
     {

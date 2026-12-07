@@ -163,11 +163,11 @@ public sealed class BomCommandExecutorAndResolutionTests
             bomRepository: bomRepo);
 
         await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
-            Kind: InspectionSignalKinds.QrResult, Seq: 1, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
+            Kind: InspectionSignalKinds.QrResult, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
         await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
-            Kind: InspectionSignalKinds.ScaleRequest, Seq: 2, Barcode: "RF-BOM-001")), CancellationToken.None);
+            Kind: InspectionSignalKinds.ScaleRequest, Barcode: "RF-BOM-001")), CancellationToken.None);
         await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
-            Kind: InspectionSignalKinds.ScaleResult, Seq: 3, Barcode: "RF-BOM-001", WeightKg: 18.6m, WeightUnit: "kg", Quality: "Good", Freshness: "Fresh", Stable: true)), CancellationToken.None);
+            Kind: InspectionSignalKinds.ScaleResult, Barcode: "RF-BOM-001", WeightKg: 18.6m, WeightUnit: "kg", Quality: "Good", Freshness: "Fresh", Stable: true)), CancellationToken.None);
 
         var afterScale = await inspRepo.FindBarcodeLabelAsync("RF-BOM-001", CancellationToken.None);
         Assert.NotNull(afterScale);
@@ -181,7 +181,7 @@ public sealed class BomCommandExecutorAndResolutionTests
             pkg.EnabledForPalletizing, pkg.Notes, Now.AddSeconds(1), capabilityValidated: true);
 
         var s2 = await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
-            Kind: InspectionSignalKinds.RoutingResult, Seq: 4, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
+            Kind: InspectionSignalKinds.RoutingResult, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
 
         Assert.Equal(ProductionCommandStatus.Executing, s2.FinalState);
         using var payload = JsonDocument.Parse(s2.SideEffectPlan!.SideEffect.PayloadJson);
@@ -453,7 +453,7 @@ public sealed class BomCommandExecutorAndResolutionTests
             _labels[label.Id] = label;
             return ValueTask.FromResult(++_resultSeq);
         }
-        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             _labels[label.Id] = label;
             return ValueTask.FromResult(true);
@@ -463,29 +463,27 @@ public sealed class BomCommandExecutorAndResolutionTests
             _labels[label.Id] = label;
             return ValueTask.FromResult(++_resultSeq);
         }
-        public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<bool> TryCommitQrTriggerAsync(long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>([]);
-        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
-        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedFlowVersion, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => ValueTask.FromResult(++_resultSeq);
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => ValueTask.FromResult(++_resultSeq);
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PlaceTask?>(null);
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult<PlaceTask?>(null);
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel label, long expectedFlowVersion, long placeDoneSeq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(label);
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string detail, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(string barcode, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(false);

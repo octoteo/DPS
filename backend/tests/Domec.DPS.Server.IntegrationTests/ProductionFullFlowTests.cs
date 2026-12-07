@@ -338,7 +338,7 @@ public sealed class ProductionFullFlowTests
 
     internal static InspectionSignalIntent Signal(
         string kind,
-        long seq,
+        long _ = 0,
         string? barcode = null,
         string? code = null,
         string? quality = null,
@@ -348,7 +348,7 @@ public sealed class ProductionFullFlowTests
         string? weightUnit = null,
         string? decision = null,
         string? area = null) =>
-        new(kind, seq, Barcode: barcode, Code: code, Quality: quality, Freshness: freshness,
+        new(kind, Barcode: barcode, Code: code, Quality: quality, Freshness: freshness,
             Stable: stable, WeightKg: weightKg, WeightUnit: weightUnit, Decision: decision, Area: area);
 
     internal static async Task<ProductionCommand> SubmitSignalAsync(
@@ -362,13 +362,13 @@ public sealed class ProductionFullFlowTests
                 Guid.NewGuid(),
                 CommandTypes.InspectionProcessSignal,
                 null,
-                $"full-flow signal {intent.Kind} seq {intent.Seq}",
+                $"full-flow signal {intent.Kind}",
                 DateTimeOffset.UtcNow,
                 payload,
                 "system:inspection",
                 Guid.NewGuid().ToString("N")),
             CancellationToken.None);
-        return await WaitForTerminalAsync(coordinator, receipt.CommandId, intent.Kind, intent.Seq);
+        return await WaitForTerminalAsync(coordinator, receipt.CommandId, intent.Kind, 0);
     }
 
     internal static async Task<ProductionCommand> SubmitCommandAsync(

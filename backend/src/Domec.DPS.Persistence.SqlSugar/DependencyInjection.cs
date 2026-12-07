@@ -87,6 +87,7 @@ public static class DependencyInjection
             provider.GetRequiredService<DatabasePalletStationTopologyProvider>());
         services.AddSingleton<IProductionRepository, SqlSugarProductionRepository>();
         services.AddSingleton<IInspectionRepository, SqlSugarInspectionRepository>();
+        services.AddSingleton<IConveyorCheckpointReader, SqlSugarConveyorCheckpoints>();
         services.AddSingleton<Domec.DPS.Application.Production.IMesOutboxStore, SqlSugarMesOutboxStore>();
         services.AddSingleton<IRecoveryRepository, SqlSugarRecoveryRepository>();
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();

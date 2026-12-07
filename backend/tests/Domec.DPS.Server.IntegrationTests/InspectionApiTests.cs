@@ -64,22 +64,20 @@ public sealed class InspectionApiTests
     }
 
     [Fact]
-    public async Task Duplicate_qr_request_seq_never_triggers_the_camera_twice()
+    public async Task Duplicate_qr_request_cycle_never_triggers_the_camera_twice()
     {
         using var factory = CreateFactory();
-        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var cycleId = Guid.NewGuid();
 
         // 无 Active Batch：首次请求登记拒绝；回写目标设备不存在 → NotDispatched
         // （未派发，无物理证据；命令不投影终态，由恢复对账，INS-010）。
         var first = await SubmitSignalAsync(
-            factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, 42), requireTerminal: false);
+            factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, CycleId: cycleId), requireTerminal: false);
         Assert.True(first.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
             $"expected non-terminal NotDispatched command, got {first.Status}");
-        // 同 Seq 重放：拒绝事实已存在，不再产生新副作用。
-        var second = await SubmitSignalAsync(factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, 42));
-        Assert.Equal(ProductionCommandStatus.Completed, second.Status);
-        // 幂等提交行为：游标未推进过的新 Seq 才被接受。
-        Assert.True(await repository.TryCommitQrTriggerAsync(43, Cursor(factory), CancellationToken.None));
+        // 同 CycleId 重放：命令幂等命中，不再重复受理或产生新副作用。
+        var second = await SubmitSignalAsync(factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, CycleId: cycleId), requireTerminal: false);
+        Assert.Equal(first.Id, second.Id);
     }
 
     [Fact]
@@ -87,19 +85,20 @@ public sealed class InspectionApiTests
     {
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var cycleId = Guid.NewGuid();
 
         // 无 Active Batch：读码结果不能建立身份（读码成功 ≠ 身份有效）。回写
         // 不可派发 → NotDispatched（命令不投影终态，事实以拒绝登记为准）。
         var command = await SubmitSignalAsync(
-            factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"), requireTerminal: false);
+            factory, Signal(InspectionSignalKinds.QrResult, code: "BOX-1001", cycleId: cycleId), requireTerminal: false);
         Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
             $"expected non-terminal NotDispatched command, got {command.Status}");
         Assert.Null(await repository.FindBarcodeLabelAsync("BOX-1001", CancellationToken.None));
 
-        // 拒绝事件登记后，同 Seq 重放不会重复分配回写序号（拒绝幂等）。
+        // 拒绝事件登记后，同 CycleId 重放不会重复提交。
         var replay = await SubmitSignalAsync(
-            factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"));
-        Assert.Equal(ProductionCommandStatus.Completed, replay.Status);
+            factory, Signal(InspectionSignalKinds.QrResult, code: "BOX-1001", cycleId: cycleId), requireTerminal: false);
+        Assert.Equal(command.Id, replay.Id);
         Assert.Null(await repository.FindBarcodeLabelAsync("BOX-1001", CancellationToken.None));
     }
 
@@ -112,7 +111,7 @@ public sealed class InspectionApiTests
         var flow = await CreateIdentifiedFlowAsync(factory, "BOX-BLOCK-1");
         flow.BeginWeighing(DateTimeOffset.UtcNow);
         Assert.True(await repository.TryCommitScaleRequestAsync(
-            flow, 1, 9, Cursor(factory), CancellationToken.None));
+            flow, 1, Cursor(factory), CancellationToken.None));
 
         // 称重策略未配置：阻断流转并向 PLC 回写 NG 放行（防 3012 卡死）；
         // 无设备台账时回写保持 NotDispatched（命令不投影终态）。
@@ -120,7 +119,6 @@ public sealed class InspectionApiTests
             factory,
             Signal(
                 InspectionSignalKinds.ScaleResult,
-                9,
                 barcode: "BOX-BLOCK-1",
                 weightKg: 10.1m,
                 weightUnit: "kg",
@@ -148,10 +146,10 @@ public sealed class InspectionApiTests
         var identifiedVersion = flow.Version;
         Assert.True(flow.BeginWeighing(DateTimeOffset.UtcNow));
         Assert.True(await repository.TryCommitScaleRequestAsync(
-            flow, identifiedVersion, 9, Cursor(factory), CancellationToken.None));
+            flow, identifiedVersion, Cursor(factory), CancellationToken.None));
 
         var command = await SubmitSignalAsync(factory, Signal(
-            InspectionSignalKinds.ScaleResult, 9, barcode: barcode, weightKg: 12m, weightUnit: "kg",
+            InspectionSignalKinds.ScaleResult, barcode: barcode, weightKg: 12m, weightUnit: "kg",
             quality: "Good", freshness: "Fresh", stable: true), requireTerminal: false);
 
         Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted);
@@ -175,8 +173,6 @@ public sealed class InspectionApiTests
         int firstWeightHundredths, int secondWeightHundredths, string secondDecision)
     {
         const string barcode = "RF2660544821583";
-        const long firstSeq = 1796371855498;
-        const long secondSeq = 1796371855499;
         var dispatcher = new RecordingInspectionDispatcher();
         using var factory = new DpsWebApplicationFactory(
             configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
@@ -190,21 +186,20 @@ public sealed class InspectionApiTests
         var label = BarcodeLabel.CreateFromScan(barcode,null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
         await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
 
-        foreach (var (seq, weightHundredths) in new[] { (firstSeq, firstWeightHundredths), (secondSeq, secondWeightHundredths) })
+        foreach (var weightHundredths in new[] { firstWeightHundredths, secondWeightHundredths })
         {
-            var request = Signal(InspectionSignalKinds.ScaleRequest, seq, barcode);
+            var cycleId = Guid.NewGuid();
+            var request = Signal(InspectionSignalKinds.ScaleRequest, barcode, cycleId: cycleId);
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
-            var result = Signal(InspectionSignalKinds.ScaleResult, seq, barcode, quality: "Good", freshness: "Fresh",
+            var result = Signal(InspectionSignalKinds.ScaleResult, barcode, quality: "Good", freshness: "Fresh",
                 stable: true, weightKg: weightHundredths / 100m, weightUnit: "kg");
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, result)).Status);
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
         }
 
         var reads = dispatcher.Dispatches.Where(item => item.OperationKey == "Scale.V1:Operation.ReadStable");
-        Assert.Collection(reads,
-            read => Assert.Equal(firstSeq, JsonSerializer.Deserialize<JsonElement>(read.PayloadJson).GetProperty("scaleReqSeq").GetInt64()),
-            read => Assert.Equal(secondSeq, JsonSerializer.Deserialize<JsonElement>(read.PayloadJson).GetProperty("scaleReqSeq").GetInt64()));
+        Assert.Equal(2, reads.Count());
         var writebacks = dispatcher.Dispatches
             .Where(item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult")
             .Select(item => JsonSerializer.Deserialize<JsonElement>(item.PayloadJson));
@@ -221,6 +216,50 @@ public sealed class InspectionApiTests
         Assert.Equal(secondDecision == "Ng" ? LabelStatus.Ng : LabelStatus.InProgress, updated.Status);
         Assert.Equal(secondDecision == "Ng" ? LinePassStage.RejectedNg : LinePassStage.Judged, updated.LineStage);
         Assert.Null(updated.BlockedReason);
+    }
+
+    [Fact]
+    public async Task Rescan_during_weighing_preserves_new_identity_and_finishes_superseded_weighing()
+    {
+        const string barcode = "BOX-RESCAN-3011";
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
+            extraConfiguration: new Dictionary<string, string?> { ["Inspection:OrchestrationEnabled"] = "false" });
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var scan = Signal(InspectionSignalKinds.QrResult, code: barcode, quality: "Good", freshness: "Fresh", cycleId: Guid.NewGuid());
+        await SubmitSignalAsync(factory, scan);
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, barcode, cycleId: Guid.NewGuid()));
+        await SubmitSignalAsync(factory, scan);
+        Assert.Equal(LinePassStage.Weighing, (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!.LineStage);
+
+        await SubmitSignalAsync(factory, scan with { CycleId = Guid.NewGuid() });
+        var reset = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Identified, reset.LineStage);
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleResult, barcode,
+            quality: "Good", freshness: "Fresh", stable: true, weightKg: 99m));
+        var current = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(reset.Version, current.Version);
+        Assert.Null(current.WeightKg);
+        var weightReply = Assert.Single(dispatcher.Dispatches, item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult");
+        Assert.Equal("Ng", JsonSerializer.Deserialize<JsonElement>(weightReply.PayloadJson).GetProperty("decision").GetString());
+        Assert.Equal(2, dispatcher.Dispatches.Count(item => item.OperationKey == "PlcHandshake.V1:Operation.WriteQrResult"));
+    }
+
+    [Fact]
+    public async Task ScaleRequest_while_weighing_rejects_with_writeback_instead_of_hanging_reset()
+    {
+        const string barcode = "BOX-WEIGH-REENTRY";
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
+            extraConfiguration: new Dictionary<string, string?> { ["Inspection:OrchestrationEnabled"] = "false" });
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.QrResult, code: barcode, quality: "Good", freshness: "Fresh"));
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, barcode));
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, barcode));
+
+        var weightReply = Assert.Single(dispatcher.Dispatches, item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult");
+        Assert.Equal("Ng", JsonSerializer.Deserialize<JsonElement>(weightReply.PayloadJson).GetProperty("decision").GetString());
     }
 
     private sealed class RecordingInspectionDispatcher : IDeviceSideEffectDispatcher
@@ -250,7 +289,6 @@ public sealed class InspectionApiTests
         string? setting, string scenario, string expectedDecision)
     {
         const string barcode = "BOX-COMMISSIONING";
-        const long seq = 19;
         var dispatcher = new RecordingInspectionDispatcher();
         using var factory = new DpsWebApplicationFactory(
             configureTestServices: services =>
@@ -282,10 +320,10 @@ public sealed class InspectionApiTests
             var label = BarcodeLabel.CreateFromScan(barcode,null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
             await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
         }
-        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, seq, scannedBarcode));
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, scannedBarcode));
         if (!unknownBarcode)
         {
-            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleResult, seq, barcode,
+            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleResult, barcode,
                 weightKg: scenario == "unreadable" ? null : 24.50m, weightUnit: "kg",
                 quality: "Good", freshness: "Fresh", stable: scenario != "unstable"));
         }
@@ -318,7 +356,7 @@ public sealed class InspectionApiTests
 
         if (expectedDecision == "Continue" && scenario != "overweight")
         {
-            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.RoutingResult, seq + 1,
+            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.RoutingResult,
                 code: scannedBarcode, quality: "Good", freshness: "Fresh"));
             var routingWriteback = Assert.Single(dispatcher.Dispatches,
                 item => item.OperationKey == "PlcHandshake.V1:Operation.WriteRoutingResult");
@@ -337,7 +375,7 @@ public sealed class InspectionApiTests
         // 回写不可派发 → NotDispatched（命令不投影终态）。
         var command = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.ScaleRequest, 12, barcode: "BOX-UNKNOWN"),
+            Signal(InspectionSignalKinds.ScaleRequest, barcode: "BOX-UNKNOWN"),
             requireTerminal: false);
 
         Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
@@ -356,17 +394,18 @@ public sealed class InspectionApiTests
 
         // S2 到位但 PLC Barcode 未命中任何 BarcodeLabel：不触发 CAM-02，拒绝并回写
         // （RTE-002）。PLC 回写经受控派发替身完成。
+        var routeCycleId = Guid.NewGuid();
         var first = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
+            Signal(InspectionSignalKinds.RoutingRequest, barcode: "BOX-ROUTE-UNKNOWN", cycleId: routeCycleId));
         Assert.Equal(ProductionCommandStatus.Completed, first.Status);
         Assert.DoesNotContain(dispatcher.Dispatches, item => item.OperationKey == "CodeReader.V1:Operation.Trigger");
 
-        // 同 Seq 重放：拒绝事实幂等，无第二个业务效果。
+        // 同 CycleId 重放：命令幂等命中，无第二个业务效果。
         var second = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
-        Assert.Equal(ProductionCommandStatus.Completed, second.Status);
+            Signal(InspectionSignalKinds.RoutingRequest, barcode: "BOX-ROUTE-UNKNOWN", cycleId: routeCycleId));
+        Assert.Equal(first.Id, second.Id);
         Assert.Single(dispatcher.Dispatches, item => item.OperationKey == "PlcHandshake.V1:Operation.WriteRoutingResult");
         Assert.Null(await repository.FindBarcodeLabelAsync("BOX-ROUTE-UNKNOWN", CancellationToken.None));
     }
@@ -380,7 +419,7 @@ public sealed class InspectionApiTests
         var flow = await CreateWeighedFlowAsync(factory, "BOX-ROUTE-BLOCK-1");
         flow.BeginRouting(DateTimeOffset.UtcNow);
         Assert.True(await repository.TryCommitRoutingRequestAsync(
-            flow, flow.Version - 1, 31, Cursor(factory), CancellationToken.None));
+            flow, flow.Version - 1, Cursor(factory), CancellationToken.None));
 
         // CAM-02 结果 Good/Fresh 且身份一致，但 SITE-005 策略未配置 → 阻断流转并下发 Manual 旁路放行（防死锁）；
         // 无设备台账时回写保持 NotDispatched（命令不投影终态）。
@@ -388,7 +427,6 @@ public sealed class InspectionApiTests
             factory,
             Signal(
                 InspectionSignalKinds.RoutingResult,
-                31,
                 barcode: "BOX-ROUTE-BLOCK-1",
                 code: "BOX-ROUTE-BLOCK-1",
                 quality: "Good",
@@ -415,7 +453,7 @@ public sealed class InspectionApiTests
         var persisted = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         persisted.BeginWeighing(DateTimeOffset.UtcNow);
         await repository.TryCommitScaleRequestAsync(
-            persisted, persisted.Version - 1, 3, Cursor(factory), CancellationToken.None);
+            persisted, persisted.Version - 1, Cursor(factory), CancellationToken.None);
         var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
@@ -429,7 +467,7 @@ public sealed class InspectionApiTests
         var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 2, DateTimeOffset.UtcNow);
         await repository.TryCommitCompletionEvidenceAsync(
-            judged, judged.Version - 1, null, 2, Cursor(factory), CancellationToken.None);
+            judged, judged.Version - 1, null, Cursor(factory), CancellationToken.None);
         return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
@@ -455,16 +493,16 @@ public sealed class InspectionApiTests
 
     private static InspectionSignalIntent Signal(
         string kind,
-        long seq,
         string? barcode = null,
         string? code = null,
         string? quality = null,
         string? freshness = null,
         bool? stable = null,
         decimal? weightKg = null,
-        string? weightUnit = null) =>
-        new(kind, seq, Barcode: barcode, Code: code, Quality: quality, Freshness: freshness,
-            Stable: stable, WeightKg: weightKg, WeightUnit: weightUnit);
+        string? weightUnit = null,
+        Guid? cycleId = null) =>
+        new(kind, Barcode: barcode, Code: code, Quality: quality, Freshness: freshness,
+            Stable: stable, WeightKg: weightKg, WeightUnit: weightUnit, CycleId: cycleId);
 
     private static async Task<ProductionCommand> SubmitSignalAsync(
         DpsWebApplicationFactory factory,
@@ -473,16 +511,23 @@ public sealed class InspectionApiTests
     {
         var coordinator = factory.Services.GetRequiredService<IProductionCoordinator>();
         var payload = JsonSerializer.Serialize(intent, SignalOptions);
+        var commandId = intent.CycleId is not null
+            ? new Guid(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"test:{intent.Kind}:{intent.CycleId:N}")).AsSpan(0, 16))
+            : Guid.NewGuid();
+        var idempotencyKey = intent.CycleId is not null
+            ? $"test:{intent.Kind}:{intent.CycleId:N}"
+            : Guid.NewGuid().ToString("N");
         var receipt = await coordinator.SubmitAsync(
             new CommandSubmission(
-                Guid.NewGuid(),
+                commandId,
                 CommandTypes.InspectionProcessSignal,
                 null,
-                $"S1 inspection signal {intent.Kind} seq {intent.Seq}",
+                $"S1 inspection signal {intent.Kind}",
                 DateTimeOffset.UtcNow,
                 payload,
                 "system:inspection",
-                Guid.NewGuid().ToString("N")),
+                idempotencyKey),
             CancellationToken.None);
         var attempts = requireTerminal ? 1500 : 300;
         for (var attempt = 0; attempt < attempts; attempt++)
@@ -502,7 +547,7 @@ public sealed class InspectionApiTests
             var command = await coordinator.FindAsync(receipt.CommandId, CancellationToken.None);
             if (command is not null) return command;
         }
-        throw new TimeoutException($"Inspection signal {intent.Kind}/{intent.Seq} did not reach a terminal state.");
+        throw new TimeoutException($"Inspection signal {intent.Kind} did not reach a terminal state.");
     }
 
     private static async Task<BarcodeLabel> CreateIdentifiedFlowAsync(

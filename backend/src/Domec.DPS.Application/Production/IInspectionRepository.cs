@@ -79,23 +79,14 @@ public static class InspectionEventKinds
 
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
 
-/// <summary>Seq 幂等游标键。同一键内 Seq 单调推进，游标推进与业务事实同事务。</summary>
-public static class InspectionSeqCursors
+/// <summary>读取输送线已受理的边沿和已完成的结果回写。</summary>
+public interface IConveyorCheckpointReader
 {
-    public const string QrRequest = "qr-request";
-    public const string ScaleRequest = "scale-request";
-    public const string QrResult = "qr-result";
-    public const string WeightResult = "weight-result";
-    public const string DoneEvidence = "done-evidence";
-    public const string RoutingRequest = "routing-request";
-    public const string RoutingResult = "routing-result";
-    public const string RoutingDone = "routing-done";
-    public const string PickRequest = "pick-request";
-    public const string PickAccepted = "pick-accepted";
-    public const string PickDone = "pick-done";
-    public const string PlaceAccepted = "place-accepted";
-    public const string PlaceDone = "place-done";
+    ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken);
+    ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken);
 }
+
+public sealed record ConveyorCheckpoint(string Point, bool High, Guid? CycleId);
 
 /// <summary>
 /// 条码标签与 S1/S2 产线过站仓储端口。
@@ -123,12 +114,6 @@ public interface IInspectionRepository
     /// <summary>在途产线过站标签查询：读取当前处于产线作业中的标签。</summary>
     ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Seq 游标是否已越过该请求（重复请求检测，INS-001）。</summary>
-    ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken);
-
-    /// <summary>推进 QR 请求游标并登记触发事件；重复 Seq 返回 false。</summary>
-    ValueTask<bool> TryCommitQrTriggerAsync(long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
-
     /// <summary>建立/激活扫码身份事实（INS-003）。</summary>
     ValueTask<long> CommitBarcodeLabelIdentityAsync(
         BarcodeLabel label,
@@ -144,45 +129,45 @@ public interface IInspectionRepository
         CancellationToken cancellationToken) =>
         throw new NotImplementedException();
 
-    /// <summary>登记 QR 拒绝并分配回写结果序号；同一 Seq 的重复拒绝幂等。</summary>
+    /// <summary>登记 QR 拒绝。</summary>
     ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(
         InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>推进称重请求游标并把流程推进到 Weighing；重复 Seq 返回 false。</summary>
+    /// <summary>将流程推进到 Weighing。</summary>
     ValueTask<bool> TryCommitScaleRequestAsync(
-        BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>登记身份错配拒绝并分配称重结果序号；同一 Seq 幂等。</summary>
+    /// <summary>登记身份错配拒绝。</summary>
     ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(
         InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>提交重量证据与判定事实（Tx A），分配称重回写结果序号并持久化标签。</summary>
+    /// <summary>提交重量证据与判定事实（Tx A），持久化标签。</summary>
     ValueTask<long> CommitWeightResultAsync(
         BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     /// <summary>消费 PLC 完成证据（INS-007）。</summary>
     ValueTask<bool> TryCommitCompletionEvidenceAsync(
-        BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>推进 S2 到位游标并把流程推进到 Routing；重复 Seq 返回 false。</summary>
+    /// <summary>将流程推进到 Routing。</summary>
     ValueTask<bool> TryCommitRoutingRequestAsync(
-        BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>登记 S2 拒绝并分配回写结果序号；同一 Seq 幂等。</summary>
+    /// <summary>登记 S2 拒绝。</summary>
     ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(
         InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>提交路由决策事实（Tx A），分配路由回写结果序号并持久化标签。</summary>
+    /// <summary>提交路由决策事实（Tx A），持久化标签。</summary>
     ValueTask<long> CommitRouteDecisionAsync(
         BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     /// <summary>消费 PLC 分流完成证据（RTE-005）。</summary>
     ValueTask<bool> TryCommitRoutingCompletionAsync(
-        BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>创建 Pick 任务并推进 PickRequest 游标（PLZ-001/002）。</summary>
+    /// <summary>创建 Pick 任务并推进至 Picking（PLZ-001/002）。</summary>
     ValueTask<long> TryCommitPickRequestAsync(
-        PickTask task, BarcodeLabel label, long expectedLabelVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        PickTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken);
 
@@ -199,7 +184,7 @@ public interface IInspectionRepository
     ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<long> TryCommitPlaceTaskAsync(
-        PlaceTask task, BarcodeLabel label, long expectedLabelVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken,
+        PlaceTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken,
         PlaceTaskCycleStart? cycleStart = null);
 
     ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken);
@@ -242,17 +227,17 @@ public interface IInspectionRepository
         PlaceTask task, long expectedTaskVersion,
         PalletStation station, long expectedStationVersion,
         BarcodeLabel label, long expectedLabelVersion,
-        long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken);
+        RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken);
 
     ValueTask<bool> TryCommitPlaceFailureAsync(
         PlaceTask task, long expectedTaskVersion,
         BarcodeLabel label, long expectedLabelVersion,
-        string blockDetail, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        string blockDetail, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<bool> TryCommitPickFailureAsync(
         PickTask task, long expectedTaskVersion,
         BarcodeLabel label, long expectedLabelVersion,
-        string blockDetail, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        string blockDetail, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<bool> MarkRobotTaskUnknownAsync(
         Guid taskId, bool isPickTask, string detail, RuntimeEventCursor cursor, CancellationToken cancellationToken);

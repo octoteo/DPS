@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Persistence.SqlSugar.Production;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Commands;
@@ -34,6 +35,7 @@ internal sealed class SqlSugarCommandStore(ISqlSugarClient database) : ICommandS
         var result = database.Ado.UseTran(() =>
         {
             database.Insertable(entity).ExecuteCommand();
+            SqlSugarConveyorCheckpoints.Record(database, command);
             database.Insertable(outbox).ExecuteCommand();
         });
 

@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Application.Production;
+using System.Text.Json;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -37,6 +39,39 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Conveyor_checkpoint_survives_restart_and_replayed_request_after_reset()
+    {
+        const string point = "Station3011.ScanRequest";
+        var cycleId = Guid.NewGuid();
+        var high = Command(InspectionSignalKinds.QrRequest);
+        var low = Command(InspectionSignalKinds.ConveyorReset);
+        await using (var first = await CreateProviderAsync("checkpoint.db"))
+        {
+            var store = first.GetRequiredService<ICommandStore>();
+            await store.AcceptAsync(high, Cursor(1), CancellationToken.None);
+        }
+        await using var restarted = await CreateProviderAsync("checkpoint.db");
+        var commands = restarted.GetRequiredService<ICommandStore>();
+        var checkpoints = restarted.GetRequiredService<IConveyorCheckpointReader>();
+        Assert.Equal(new ConveyorCheckpoint(point, true, cycleId), Assert.Single(await checkpoints.ReadAsync(CancellationToken.None)));
+        await commands.AcceptAsync(low, Cursor(2), CancellationToken.None);
+        var replay = await commands.AcceptAsync(high, Cursor(3), CancellationToken.None);
+        Assert.Equal(CommandAcceptanceKind.Duplicate, replay.Kind);
+        Assert.Equal(new ConveyorCheckpoint(point, false, cycleId), Assert.Single(await checkpoints.ReadAsync(CancellationToken.None)));
+
+        ProductionCommand Command(string kind)
+        {
+            var intent = new InspectionSignalIntent(kind, ConveyorPoint: point, CycleId: cycleId);
+            var json = JsonSerializer.Serialize(intent);
+            var command = ProductionCommand.Create(Guid.NewGuid(), CommandTypes.InspectionProcessSignal,
+                json, "hash", "system:inspection", "test", null, null, DateTimeOffset.UtcNow);
+            command.TransitionTo(ProductionCommandStatus.Validating, DateTimeOffset.UtcNow);
+            command.TransitionTo(ProductionCommandStatus.Accepted, DateTimeOffset.UtcNow);
+            return command;
+        }
+    }
+
+    [Fact]
     public async Task StageAndSucceededResultCommitEachAtomicBoundaryAndDeduplicateInboxReplay()
     {
         await using var provider = await CreateProviderAsync();
@@ -53,6 +88,8 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM production_intents;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM device_outbox;"));
         Assert.Equal(3, Scalar(database, "SELECT COUNT(*) FROM outbox_events;"));
+        var checkpoints = provider.GetRequiredService<IConveyorCheckpointReader>();
+        Assert.False(await checkpoints.HasWritebackAsync(command.Id, Guid.Empty, "Test.Intent", CancellationToken.None));
         Assert.Equal("Pending", Text(database, "SELECT state FROM device_outbox;"));
 
         var dispatch = await sideEffects.TryClaimPendingAsync(
@@ -87,10 +124,42 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         var replay = await sideEffects.CompleteAsync(command, result, Cursor(5), CancellationToken.None);
 
         Assert.True(replay.Duplicate);
+        Assert.True(await checkpoints.HasWritebackAsync(Guid.Empty, command.Id, "Test.Intent", CancellationToken.None));
+        Assert.False(await checkpoints.HasWritebackAsync(command.Id, Guid.Empty, "Other", CancellationToken.None));
         Assert.Equal(ProductionCommandStatus.Completed, replay.Command.Status);
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM device_inbox;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM side_effect_audit;"));
         Assert.Equal(4, Scalar(database, "SELECT COUNT(*) FROM outbox_events;"));
+    }
+
+    [Fact]
+    public async Task HasWriteback_unblocks_after_terminal_writeback_failure()
+    {
+        await using var provider = await CreateProviderAsync();
+        var commandStore = provider.GetRequiredService<ICommandStore>();
+        var sideEffects = provider.GetRequiredService<IProductionSideEffectStore>();
+        var checkpoints = provider.GetRequiredService<IConveyorCheckpointReader>();
+        var now = new DateTimeOffset(2026, 8, 26, 2, 0, 0, TimeSpan.Zero);
+        var command = await CreateExecutingAsync(commandStore, now);
+        var plan = CreatePlan(command.Id, now.AddSeconds(1));
+        await sideEffects.StageAsync(command, plan, Cursor(3), CancellationToken.None);
+        Assert.False(await checkpoints.HasWritebackAsync(Guid.Empty, command.Id, "Test.Intent", CancellationToken.None));
+
+        var dispatch = Assert.IsType<DeviceSideEffectDispatch>(await sideEffects.TryClaimPendingAsync(
+            "epoch-1", now.AddSeconds(2), CancellationToken.None));
+        var failed = new SideEffectDispatchResult(
+            Guid.NewGuid(),
+            dispatch.DispatchId,
+            dispatch.EffectId,
+            dispatch.CommandId,
+            SideEffectOutcome.RemoteFailed,
+            now.AddSeconds(3),
+            "PLC-ERR",
+            "write failed");
+        command.TransitionTo(ProductionCommandStatus.Failed, failed.CompletedAt, "SideEffectRemoteFailed", failed.Detail);
+        await sideEffects.CompleteAsync(command, failed, Cursor(4), CancellationToken.None);
+
+        Assert.True(await checkpoints.HasWritebackAsync(Guid.Empty, command.Id, "Test.Intent", CancellationToken.None));
     }
 
     [Fact]
@@ -243,12 +312,12 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM side_effect_audit;"));
     }
 
-    private async Task<ServiceProvider> CreateProviderAsync()
+    private async Task<ServiceProvider> CreateProviderAsync(string? databaseFile = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Persistence:Dps:DatabasePath"] = Path.Combine(_directory, $"production-{Guid.NewGuid():N}.db"),
+                ["Persistence:Dps:DatabasePath"] = Path.Combine(_directory, databaseFile ?? $"production-{Guid.NewGuid():N}.db"),
                 ["Persistence:Dps:BusyTimeoutSeconds"] = "5",
             })
             .Build();
