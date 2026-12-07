@@ -518,6 +518,9 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             ? device
             : new DeviceId("CONVEYOR-01");
         var doneWrite = await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3012.ScaleDone, false, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3012.QualityFlag, (short)0, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3012.GrossWeight, 0.0f, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3012.NetWeight, 0.0f, context, evidence, cancellationToken).ConfigureAwait(false);
         return Succeeded(dispatch, doneWrite.ProtocolStatus, null);
     }
 
