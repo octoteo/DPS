@@ -1000,11 +1000,7 @@ internal sealed class InspectionOrchestrationWorker(
         };
 
         long syntheticSeq = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        bool last3011ScanRequest = false;
-        bool last3012ScaleRequest = false;
-        bool last3022ScanRequest = false;
-        bool last3028PickRequest = false;
-        bool last3032PickRequest = false;
+        var activeRequests = new HashSet<string>(StringComparer.Ordinal);
 
         string? current3011TraceId = null;
         string? current3012TraceId = null;
@@ -1014,21 +1010,28 @@ internal sealed class InspectionOrchestrationWorker(
         {
             try
             {
-                // 3012 保留上次电平，避免重新订阅收到仍为高电平的请求时重复称重。
-                last3011ScanRequest = false;
-                last3022ScanRequest = false;
-
                 await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
                 {
-                    var isTriggered = change.Value is bool b && b;
+                    if (change.Value is not bool isTriggered || change.Quality != DeviceQuality.Good ||
+                        change.Freshness != DeviceFreshness.Fresh)
+                    {
+                        continue;
+                    }
+
+                    // 订阅循环串行消费，重订阅沿用各工位最后一次可信电平。
+                    var point = change.Point.Key;
+                    var changed = isTriggered ? activeRequests.Add(point) : activeRequests.Remove(point);
+                    if (!changed)
+                    {
+                        continue;
+                    }
 
                     switch (change.Point.Key)
                     {
                         case "Station3011.ScanRequest":
-                            if (isTriggered && !last3011ScanRequest)
+                            if (isTriggered)
                             {
                                 // 上升沿：触发 3011 扫码请求，生成全局唯一工位周期追踪号 (TraceId)
-                                last3011ScanRequest = true;
                                 current3011TraceId = TraceRegistry.CreateTraceId("3011");
                                 _active3011TraceId = current3011TraceId;
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: current3011TraceId, detail: "3011 扫码工位纸箱到位请求上升沿到达");
@@ -1055,10 +1058,9 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered && last3011ScanRequest)
+                            else
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScanDone 与 ScanFailed 为 false
-                                last3011ScanRequest = false;
                                 var traceId = current3011TraceId;
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3011", correlationId: traceId, detail: "3011 扫码完成标志清零复位");
                                 try
@@ -1076,15 +1078,9 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3012.ScaleRequest":
-                            if (change.Value is not bool || change.Quality != DeviceQuality.Good ||
-                                change.Freshness != DeviceFreshness.Fresh)
-                            {
-                                break;
-                            }
-                            if (isTriggered && !last3012ScaleRequest)
+                            if (isTriggered)
                             {
                                 // 上升沿：触发 3012 称重请求，生成工位周期追踪号 (TraceId)
-                                last3012ScaleRequest = true;
                                 current3012TraceId = TraceRegistry.CreateTraceId("3012");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3012", correlationId: current3012TraceId, detail: "3012 称重工位纸箱到位请求上升沿到达");
 
@@ -1128,10 +1124,9 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq, Barcode: scaleBarcode),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered && last3012ScaleRequest)
+                            else
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
-                                last3012ScaleRequest = false;
                                 var traceId = current3012TraceId;
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", correlationId: traceId, detail: "3012 称重完成标志清零复位");
                                 try
@@ -1148,9 +1143,8 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3022.ScanRequest":
-                            if (isTriggered && !last3022ScanRequest)
+                            if (isTriggered)
                             {
-                                last3022ScanRequest = true;
                                 current3022TraceId = TraceRegistry.CreateTraceId("3022");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3022", correlationId: current3022TraceId, detail: "3022 分流扫码工位纸箱到位请求上升沿到达");
 
@@ -1171,9 +1165,8 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered && last3022ScanRequest)
+                            else
                             {
-                                last3022ScanRequest = false;
                                 var traceId = current3022TraceId;
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3022", correlationId: traceId, detail: "3022 扫码完成标志清零复位");
                                 try
@@ -1190,9 +1183,8 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3028.PickRequest":
-                            if (isTriggered && !last3028PickRequest)
+                            if (isTriggered)
                             {
-                                last3028PickRequest = true;
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                                 var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
@@ -1200,26 +1192,17 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper"),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered)
-                            {
-                                last3028PickRequest = false;
-                            }
                             break;
 
                         case "Station3032.PickRequest":
-                            if (isTriggered && !last3032PickRequest)
+                            if (isTriggered)
                             {
-                                last3032PickRequest = true;
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                                 var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower"),
                                     stoppingToken).ConfigureAwait(false);
-                            }
-                            else if (!isTriggered)
-                            {
-                                last3032PickRequest = false;
                             }
                             break;
                     }

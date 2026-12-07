@@ -448,11 +448,16 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(quality == "Good" ? response : null, signal.RootElement.GetProperty("code").GetString());
     }
 
-    [Fact]
-    public async Task Station3012ScaleRequest_ResubscribeRequiresFreshResetBeforeAnotherWeighing()
+    [Theory]
+    [InlineData("Station3011.ScanRequest", InspectionSignalKinds.QrRequest)]
+    [InlineData("Station3012.ScaleRequest", InspectionSignalKinds.ScaleRequest)]
+    [InlineData("Station3022.ScanRequest", InspectionSignalKinds.RoutingRequest)]
+    [InlineData("Station3028.PickRequest", InspectionSignalKinds.PickRequest)]
+    [InlineData("Station3032.PickRequest", InspectionSignalKinds.PickRequest)]
+    public async Task ConveyorRequest_ResubscribeRequiresFreshReset(string key, string kind)
     {
         const string barcode = "RF2660544821583";
-        var point = ConveyorProfile.Station3012.ScaleRequest.Key;
+        var point = ConveyorProfile.Station3012.ScaleRequest.Key with { Key = key };
         var conveyor = new DeviceId("CONVEYOR-01");
         var now = DateTimeOffset.UtcNow;
         var high = new DeviceChange(conveyor, point, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
@@ -464,7 +469,7 @@ public sealed class Station3011And3012InteractionTests
             OnConveyorSubscriptionsExhausted = () => processed.TrySetResult(),
         };
         io.ConveyorSubscriptions.Enqueue([high]);
-        io.ConveyorSubscriptions.Enqueue([low with { Freshness = DeviceFreshness.Stale }, high, low, high]);
+        io.ConveyorSubscriptions.Enqueue([low with { Freshness = DeviceFreshness.Stale }, high, low with { Quality = DeviceQuality.Bad }, high, low with { Value = null }, high, low, high]);
         var coordinator = new RecordingProductionCoordinator();
         using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io).BuildServiceProvider();
         using var worker = new InspectionOrchestrationWorker(
@@ -486,11 +491,17 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(2, requests.Count);
         Assert.All(requests, request =>
         {
-            Assert.Equal(InspectionSignalKinds.ScaleRequest, request.Kind);
-            Assert.Equal(barcode, request.Barcode);
+            Assert.Equal(kind, request.Kind);
+            if (kind == InspectionSignalKinds.ScaleRequest)
+            {
+                Assert.Equal(barcode, request.Barcode);
+            }
         });
         Assert.True(requests[1].Seq > requests[0].Seq);
-        Assert.Equal(3, io.Writes.Count(write => write.Key == "Station3012.ScaleDone" && Equals(write.Value, false)));
+        if (kind == InspectionSignalKinds.ScaleRequest)
+        {
+            Assert.Equal(3, io.Writes.Count(write => write.Key == "Station3012.ScaleDone" && Equals(write.Value, false)));
+        }
     }
 
     [Fact]
