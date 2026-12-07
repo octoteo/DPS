@@ -285,7 +285,7 @@ public sealed class RealHardwareScanScaleE2ETests
         // 开始称重
         persistedFlow.BeginWeighing(DateTimeOffset.UtcNow);
         var cursor2 = new RuntimeEventCursor("e2e-test", 2, 2);
-        var ok = await repository.TryCommitScaleRequestAsync(persistedFlow, persistedFlow.Version - 1, 101, cursor2, CancellationToken.None);
+        var ok = await repository.TryCommitScaleRequestAsync(persistedFlow, persistedFlow.Version - 1, cursor2, CancellationToken.None);
         Assert.True(ok);
 
         // 提交称重结果

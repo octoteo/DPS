@@ -17,7 +17,7 @@ internal static class ConveyorHandshake
 
     // PLC 可以先于派发日志落盘复位。只延迟该工位的低电平，其他工位继续消费。
     public static async IAsyncEnumerable<DeviceChange> ConfirmResetsAsync(
-        IAsyncEnumerable<DeviceChange> source, IReadOnlyDictionary<string, long> active,
+        IAsyncEnumerable<DeviceChange> source, IReadOnlyDictionary<string, Guid> active,
         IConveyorCheckpointReader checkpoints, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -57,8 +57,9 @@ internal static class ConveyorHandshake
                     continue;
                 }
                 var key = change.Point.Key;
-                if (high && deferred.Remove(key, out var previousLow) && await CanResetAsync(key).ConfigureAwait(false))
+                if (high && deferred.TryGetValue(key, out var previousLow) && await CanResetAsync(key).ConfigureAwait(false))
                 {
+                    deferred.Remove(key);
                     yield return previousLow;
                 }
                 if (!high && !await CanResetAsync(key).ConfigureAwait(false))
@@ -81,12 +82,12 @@ internal static class ConveyorHandshake
 
         async ValueTask<bool> CanResetAsync(string point)
         {
-            if (!active.TryGetValue(point, out var seq) || !Replies.TryGetValue(point, out var reply))
+            if (!active.TryGetValue(point, out var cycleId) || !Replies.TryGetValue(point, out var reply))
             {
                 return true;
             }
-            var request = new InspectionSignalIntent(reply.Request, seq, ConveyorPoint: point);
-            var result = new InspectionSignalIntent(reply.Result, seq);
+            var request = new InspectionSignalIntent(reply.Request, ConveyorPoint: point, CycleId: cycleId);
+            var result = new InspectionSignalIntent(reply.Result, CycleId: cycleId);
             return await checkpoints.HasWritebackAsync(
                 InspectionSignalIdentity.CommandId("system:inspection", request),
                 InspectionSignalIdentity.CommandId("system:inspection", result),

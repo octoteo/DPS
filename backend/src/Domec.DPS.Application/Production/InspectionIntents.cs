@@ -37,7 +37,6 @@ public static class InspectionSignalKinds
 /// </summary>
 public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("kind")] string Kind,
-    [property: JsonPropertyName("seq")] long Seq,
     [property: JsonPropertyName("barcode")] string? Barcode = null,
     [property: JsonPropertyName("code")] string? Code = null,
     [property: JsonPropertyName("quality")] string? Quality = null,
@@ -54,4 +53,5 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("netWeightKg")] decimal? NetWeightKg = null,
     [property: JsonPropertyName("materialCode")] string? MaterialCode = null,
     [property: JsonPropertyName("conveyorPoint"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConveyorPoint = null,
-    [property: JsonPropertyName("robotTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RobotTaskId = null);
+    [property: JsonPropertyName("robotTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RobotTaskId = null,
+    [property: JsonPropertyName("cycleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CycleId = null);

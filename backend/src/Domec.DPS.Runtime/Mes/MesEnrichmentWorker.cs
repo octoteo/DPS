@@ -105,12 +105,12 @@ internal sealed partial class MesEnrichmentWorker(
 
             var intent = new InspectionSignalIntent(
                 Kind: InspectionSignalKinds.MesEnriched,
-                Seq: item.QrReqSeq,
                 Barcode: item.Barcode,
                 RecipeVersionId: matchedRecipeId,
                 GrossWeightKg: resolution.GrossWeightKg ?? bomGrossWeightKg,
                 NetWeightKg: resolution.NetWeightKg ?? bomNetWeightKg,
-                MaterialCode: resolution.MaterialCode);
+                MaterialCode: resolution.MaterialCode,
+                CycleId: Guid.NewGuid());
 
             var command = new CommandSubmission(
                 CommandId: InspectionSignalIdentity.CommandId("system:mes-enrichment", intent),

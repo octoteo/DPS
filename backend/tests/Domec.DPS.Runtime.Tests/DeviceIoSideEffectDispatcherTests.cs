@@ -147,9 +147,9 @@ public sealed class DeviceIoSideEffectDispatcherTests
     }
 
     [Theory]
-    [InlineData("CAM-01", "{\"qrReqSeq\":1}", "3011", "192.168.105.77", CameraExecutionStatus.Success)]
-    [InlineData("CAM-02", "{\"routingReqSeq\":1}", "3022", "192.168.105.78", CameraExecutionStatus.Success)]
-    [InlineData("CAM-02", "{\"routingReqSeq\":1}", "3022", "192.168.105.78", CameraExecutionStatus.OpticalNoRead)]
+    [InlineData("CAM-01", "{\"qrCycleId\":\"00000000-0000-0000-0000-000000000001\"}", "3011", "192.168.105.77", CameraExecutionStatus.Success)]
+    [InlineData("CAM-02", "{\"routingCycleId\":\"00000000-0000-0000-0000-000000000002\"}", "3022", "192.168.105.78", CameraExecutionStatus.Success)]
+    [InlineData("CAM-02", "{\"routingCycleId\":\"00000000-0000-0000-0000-000000000002\"}", "3022", "192.168.105.78", CameraExecutionStatus.OpticalNoRead)]
     public async Task PhysicalCamera_UsesSameDriverAndReturnsCurrentResult(
         string deviceId, string payload, string stationId, string host, CameraExecutionStatus status)
     {

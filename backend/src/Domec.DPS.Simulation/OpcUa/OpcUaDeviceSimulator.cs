@@ -832,47 +832,47 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>PLC-01 握手契约全部点位/响应变量（R13 本地模拟产线；工程模拟值）。</summary>
     internal static IReadOnlyList<SimulatedOpcUaVariable> PlcHandshakeVariables() =>
     [
-        new("Inspection.QrReqSeq", BuiltInType.Int64, 0L, Writable: true),
-        new("Inspection.ScaleReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.QrRequest", BuiltInType.Boolean, false, Writable: true),
+        new("Inspection.ScaleRequest", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.ScaleBarcode", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.DoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.Done", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.DoneDecision", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.RoutingReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.RoutingRequest", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.RoutingBarcode", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.RoutingDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.RoutingDone", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.RoutingDoneRoute", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.PickReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PickRequest", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.PickBarcode", BuiltInType.String, string.Empty, Writable: true),
         new("Inspection.PickArea", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.PickAcceptedSeq", BuiltInType.Int64, 0L, Writable: true),
-        new("Inspection.PickDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PickAccepted", BuiltInType.Boolean, false, Writable: true),
+        new("Inspection.PickDone", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.PickDoneResult", BuiltInType.String, string.Empty, Writable: true),
-        new("Inspection.PlaceAcceptedSeq", BuiltInType.Int64, 0L, Writable: true),
-        new("Inspection.PlaceDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PlaceAccepted", BuiltInType.Boolean, false, Writable: true),
+        new("Inspection.PlaceDone", BuiltInType.Boolean, false, Writable: true),
         new("Inspection.PlaceDoneResult", BuiltInType.String, string.Empty, Writable: true),
         new("Response.QrBarcode", BuiltInType.String, string.Empty, Writable: true),
         new("Response.QrRejectReason", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.QrResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.QrDone", BuiltInType.Boolean, false, Writable: true),
+        new("Response.QrFailed", BuiltInType.Boolean, false, Writable: true),
         new("Response.WeightDecision", BuiltInType.String, string.Empty, Writable: true),
         new("Response.WeightReason", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.WeightResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.WeightDone", BuiltInType.Boolean, false, Writable: true),
         new("Response.RoutingBarcode", BuiltInType.String, string.Empty, Writable: true),
         new("Response.RoutingRejectReason", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.RoutingResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.RoutingDone", BuiltInType.Boolean, false, Writable: true),
         new("Response.RoutingRoute", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.PickTaskSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.PickTaskReady", BuiltInType.Boolean, false, Writable: true),
         new("Response.PickTaskBarcode", BuiltInType.String, string.Empty, Writable: true),
         new("Response.PickTaskArea", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.PlaceTaskSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.PlaceTaskReady", BuiltInType.Boolean, false, Writable: true),
         new("Response.PlaceTaskStationId", BuiltInType.String, string.Empty, Writable: true),
         new("Response.PlaceTaskRoute", BuiltInType.String, string.Empty, Writable: true),
         new("Response.PlaceTaskPlacement", BuiltInType.String, string.Empty, Writable: true),
     ];
 
     /// <summary>
-    /// 产线来箱状态机（R13，纯时序驱动）：按固定节拍推进握手序号，
-    /// 条码采用与读码器一致的 DPS{序号} 约定；路由按 priority=Upper 的
-    /// 确定性交替（奇 Upper/L2、偶 Lower/L1）。判定权仍在 DPS。
+    /// 产线来箱状态机（R13，布尔边沿 + 条码驱动，无 Seq）：
+    /// 条码采用与读码器一致的 DPS{序号} 约定；路由判定权在 DPS。
     /// </summary>
     private async Task PlcHandshakeScriptLoopAsync(CancellationToken cancellationToken)
     {
@@ -890,26 +890,29 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         {
             var barcode = $"DPS{box:D6}";
             var isNg = ngEvery > 0 && box % ngEvery == 0;
-            var route = box % 2 == 1 ? "Upper" : "Lower";
             try
             {
                 var manager = NodeManager ?? throw new InvalidOperationException("simulator not started");
-                var seq = (long)box;
 
-                // S1 读码到位 → 服务器触发 CAM-01 并回写 QrResultSeq。
-                // 回写等待采用"差值"语义：先快照当前回写序号，再发请求，
-                // 等序号前进（启动期孤儿拒绝的旧回写不会误满足等待）。
-                manager.SetVariable("Inspection.QrReqSeq", seq);
-                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", cancellationToken).ConfigureAwait(false);
+                // S1 读码到位 → 服务器触发 CAM-01 并回写 QrDone / QrFailed。
+                manager.SetVariable("Response.QrDone", false);
+                manager.SetVariable("Response.QrFailed", false);
+                manager.SetVariable("Inspection.QrRequest", true);
+                await WaitFlagTrueAsync(manager, ["Response.QrDone", "Response.QrFailed"], cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.QrRequest", false);
 
-                // 称重到位 → 服务器回写 WeightResultSeq。
-                manager.SetVariable("Inspection.ScaleReqSeq", seq);
+                // 称重到位 → 服务器回写 WeightDone。
+                manager.SetVariable("Response.WeightDone", false);
                 manager.SetVariable("Inspection.ScaleBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.ScaleRequest", true);
+                await WaitFlagTrueAsync(manager, ["Response.WeightDone"], cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.ScaleRequest", false);
 
-                // 完成判决证据 → 服务器无独立回写（ NG 箱在重量判定已回写 Ng）。
-                manager.SetVariable("Inspection.DoneSeq", seq);
+                // 完成判决证据。
                 manager.SetVariable("Inspection.DoneDecision", isNg ? "Ng" : "Continue");
+                manager.SetVariable("Inspection.Done", true);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.Done", false);
                 if (isNg)
                 {
                     SimulationLog.OpcUaScript(_logger, DeviceId, "NG box injected; skipped");
@@ -918,32 +921,43 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
                 await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
-                // S2 路由请求 → 服务器回写 RoutingResultSeq + Route。
-                manager.SetVariable("Inspection.RoutingReqSeq", seq);
+                // S2 路由请求 → 服务器回写 RoutingDone + Route。
+                manager.SetVariable("Response.RoutingDone", false);
                 manager.SetVariable("Inspection.RoutingBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", cancellationToken).ConfigureAwait(false);
-                // 路由以 DPS 判定的committed route 为准（写回变量），不预判。
+                manager.SetVariable("Inspection.RoutingRequest", true);
+                await WaitFlagTrueAsync(manager, ["Response.RoutingDone"], cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.RoutingRequest", false);
                 var committedRoute = ToText(manager.GetVariableValue("Response.RoutingRoute"));
-                manager.SetVariable("Inspection.RoutingDoneSeq", seq);
                 manager.SetVariable("Inspection.RoutingDoneRoute", committedRoute);
+                manager.SetVariable("Inspection.RoutingDone", true);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.RoutingDone", false);
 
                 await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
-                // 桁架取箱 → PickTask 写回 → PickAcceptedSeq → PickDoneSeq。
-                manager.SetVariable("Inspection.PickReqSeq", seq);
+                // 桁架取箱 → PickTaskReady → PickAccepted → PickDone。
+                manager.SetVariable("Response.PickTaskReady", false);
                 manager.SetVariable("Inspection.PickBarcode", barcode);
                 manager.SetVariable("Inspection.PickArea", committedRoute);
-                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", cancellationToken).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PickAcceptedSeq", seq);
+                manager.SetVariable("Inspection.PickRequest", true);
+                await WaitFlagTrueAsync(manager, ["Response.PickTaskReady"], cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickRequest", false);
+                manager.SetVariable("Inspection.PickAccepted", true);
                 await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PickDoneSeq", seq);
+                manager.SetVariable("Inspection.PickAccepted", false);
                 manager.SetVariable("Inspection.PickDoneResult", "Ok");
+                manager.SetVariable("Inspection.PickDone", true);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickDone", false);
 
                 await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PlaceAcceptedSeq", seq);
+                manager.SetVariable("Inspection.PlaceAccepted", true);
                 await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PlaceDoneSeq", seq);
+                manager.SetVariable("Inspection.PlaceAccepted", false);
                 manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
+                manager.SetVariable("Inspection.PlaceDone", true);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PlaceDone", false);
                 SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({committedRoute})");
             }
             catch (OperationCanceledException)
@@ -958,22 +972,15 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// 等待服务器回写序号相对快照前进（真握手：PLC 记住发请求前的回写序号，
-    /// 只认"新到"的回写，启动期孤儿拒绝的旧回写不会误满足等待）。
-    /// 每步最长 30 秒，超时按当前值放行（仿真不无限阻塞）。
-    /// </summary>
-    private async Task WaitWriteBackAdvanceAsync(
+    private async Task WaitFlagTrueAsync(
         SimulationNodeManager manager,
-        string variable,
+        string[] variables,
         CancellationToken cancellationToken)
     {
-        var before = ToSeq(manager.GetVariableValue(variable));
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
         {
-            var current = ToSeq(manager.GetVariableValue(variable));
-            if (current > before)
+            if (variables.Any(variable => manager.GetVariableValue(variable) is true))
             {
                 return;
             }
@@ -981,19 +988,8 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             var pollInterval = stepDelay < TimeSpan.FromMilliseconds(50) ? stepDelay : TimeSpan.FromMilliseconds(50);
             await Task.Delay(pollInterval, cancellationToken).ConfigureAwait(false);
         }
-        SimulationLog.OpcUaScript(_logger, DeviceId, $"write-back {variable} 未前进（快照 {before}），超时放行");
+        SimulationLog.OpcUaScript(_logger, DeviceId, $"write-back {string.Join("/", variables)} 未置位，超时放行");
     }
-
-    private static long ToSeq(object? value) =>
-        value switch
-        {
-            long l => l,
-            int i => i,
-            uint u => u,
-            short s => s,
-            ushort us => us,
-            _ => 0L,
-        };
 
     private static string ToText(object? value) => value as string ?? string.Empty;
 
@@ -1564,19 +1560,23 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             }
 
             // PLC-01 握手写回方法（R13）：DPS 的 5 个写回操作经 Method 触发，
-            // 模拟 PLC 把请求变量当前值镜像到响应变量（握手应答时序）。
-            if (_variables.ContainsKey("Inspection.QrReqSeq"))
+            // 模拟 PLC 置位对应完成/就绪布尔标志。
+            if (_variables.ContainsKey("Inspection.QrRequest"))
             {
-                foreach (var (methodId, requestVariable, responseVariable) in new[]
+                foreach (var (methodId, responseVariable) in new[]
                 {
-                    ("Command.WriteQrResult", "Inspection.QrReqSeq", "Response.QrResultSeq"),
-                    ("Command.WriteWeightResult", "Inspection.ScaleReqSeq", "Response.WeightResultSeq"),
-                    ("Command.WriteRoutingResult", "Inspection.RoutingReqSeq", "Response.RoutingResultSeq"),
-                    ("Command.WritePickTask", "Inspection.PickReqSeq", "Response.PickTaskSeq"),
-                    ("Command.WritePlaceTask", "Inspection.PickDoneSeq", "Response.PlaceTaskSeq"),
+                    ("Command.WriteQrResult", "Response.QrDone"),
+                    ("Command.WriteWeightResult", "Response.WeightDone"),
+                    ("Command.WriteRoutingResult", "Response.RoutingDone"),
+                    ("Command.WritePickTask", "Response.PickTaskReady"),
+                    ("Command.WritePlaceTask", "Response.PlaceTaskReady"),
                 })
                 {
-                    CreateMirrorMethod(device, methodId, requestVariable, responseVariable);
+                    CreateOperationMethod(device, methodId, () =>
+                    {
+                        SetVariable(responseVariable, true);
+                        return ServiceResult.Good;
+                    });
                 }
             }
 

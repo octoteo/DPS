@@ -60,17 +60,17 @@ internal sealed class SimulationLedgerBootstrapper(
         var plcPoints = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
         var plcKeys = new[]
         {
-            "Inspection.QrReqSeq", "Inspection.ScaleReqSeq", "Inspection.ScaleBarcode",
-            "Inspection.DoneSeq", "Inspection.DoneDecision", "Inspection.RoutingReqSeq",
-            "Inspection.RoutingBarcode", "Inspection.RoutingDoneSeq", "Inspection.RoutingDoneRoute",
-            "Inspection.PickReqSeq", "Inspection.PickBarcode", "Inspection.PickArea",
-            "Inspection.PickAcceptedSeq", "Inspection.PickDoneSeq", "Inspection.PickDoneResult",
-            "Inspection.PlaceAcceptedSeq", "Inspection.PlaceDoneSeq", "Inspection.PlaceDoneResult",
-            "Response.QrBarcode", "Response.QrRejectReason", "Response.QrResultSeq",
-            "Response.WeightDecision", "Response.WeightReason", "Response.WeightResultSeq",
-            "Response.RoutingBarcode", "Response.RoutingRejectReason", "Response.RoutingResultSeq",
-            "Response.RoutingRoute", "Response.PickTaskSeq", "Response.PickTaskBarcode",
-            "Response.PickTaskArea", "Response.PlaceTaskSeq", "Response.PlaceTaskStationId",
+            "Inspection.QrRequest", "Inspection.ScaleRequest", "Inspection.ScaleBarcode",
+            "Inspection.Done", "Inspection.DoneDecision", "Inspection.RoutingRequest",
+            "Inspection.RoutingBarcode", "Inspection.RoutingDone", "Inspection.RoutingDoneRoute",
+            "Inspection.PickRequest", "Inspection.PickBarcode", "Inspection.PickArea",
+            "Inspection.PickAccepted", "Inspection.PickDone", "Inspection.PickDoneResult",
+            "Inspection.PlaceAccepted", "Inspection.PlaceDone", "Inspection.PlaceDoneResult",
+            "Response.QrBarcode", "Response.QrRejectReason", "Response.QrDone", "Response.QrFailed",
+            "Response.WeightDecision", "Response.WeightReason", "Response.WeightDone",
+            "Response.RoutingBarcode", "Response.RoutingRejectReason", "Response.RoutingDone",
+            "Response.RoutingRoute", "Response.PickTaskReady", "Response.PickTaskBarcode",
+            "Response.PickTaskArea", "Response.PlaceTaskReady", "Response.PlaceTaskStationId",
             "Response.PlaceTaskRoute", "Response.PlaceTaskPlacement",
         };
         foreach (var key in plcKeys)

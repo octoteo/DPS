@@ -76,7 +76,7 @@ public sealed class RecoveryApiTests
         // 流程保持 HeldByRobot（停滞锚点），只持久化 Unknown 任务行供启动扫描发现。
         var heldForPick = (await inspection.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var heldForPickVersion = heldForPick.Version;
-        await inspection.TryCommitPickRequestAsync(pickTask, heldForPick, heldForPickVersion, 5, Cursor(factory), CancellationToken.None);
+        await inspection.TryCommitPickRequestAsync(pickTask, heldForPick, heldForPickVersion, Cursor(factory), CancellationToken.None);
         Assert.True(await inspection.MarkRobotTaskUnknownAsync(
             pickTask.Id, isPickTask: true, "dispatch outcome unknown", Cursor(factory), CancellationToken.None));
 
@@ -129,7 +129,7 @@ public sealed class RecoveryApiTests
         var identified = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var identifiedVersion = identified.Version;
         identified.BeginWeighing(DateTimeOffset.UtcNow);
-        await repository.TryCommitScaleRequestAsync(identified, identifiedVersion, 3, Cursor(factory), CancellationToken.None);
+        await repository.TryCommitScaleRequestAsync(identified, identifiedVersion, Cursor(factory), CancellationToken.None);
         var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
@@ -143,11 +143,11 @@ public sealed class RecoveryApiTests
         var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var judgedVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 1, DateTimeOffset.UtcNow);
-        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, 1, Cursor(factory), CancellationToken.None);
+        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, Cursor(factory), CancellationToken.None);
         var weighed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighedVersion = weighed.Version;
         weighed.BeginRouting(DateTimeOffset.UtcNow);
-        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, 4, Cursor(factory), CancellationToken.None);
+        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, Cursor(factory), CancellationToken.None);
         var routing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var routingVersion = routing.Version;
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", DateTimeOffset.UtcNow);
@@ -155,7 +155,7 @@ public sealed class RecoveryApiTests
         var committed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var committedVersion = committed.Version;
         committed.CompleteRouting(PalletRoute.Upper, 2, DateTimeOffset.UtcNow);
-        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, 2, Cursor(factory), CancellationToken.None);
+        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, Cursor(factory), CancellationToken.None);
         var routed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var routedVersion = routed.Version;
         routed.BeginPicking(DateTimeOffset.UtcNow);

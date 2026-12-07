@@ -70,19 +70,6 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Duplicate_qr_request_seq_does_not_produce_a_second_trigger()
-    {
-        var repository = _provider.GetRequiredService<IInspectionRepository>();
-
-        Assert.True(await repository.TryCommitQrTriggerAsync(5, Cursor(1), CancellationToken.None));
-        Assert.False(await repository.TryCommitQrTriggerAsync(5, Cursor(2), CancellationToken.None));
-
-        // 游标前的历史 Seq 同样被忽略；事件只登记一次。
-        Assert.True(await repository.TryCommitQrTriggerAsync(6, Cursor(3), CancellationToken.None));
-        Assert.True(await repository.IsSeqProcessedAsync(InspectionSeqCursors.QrRequest, 6, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task Identity_is_persisted_before_writeback_and_duplicate_barcodes_are_rejected()
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
@@ -114,11 +101,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var persisted = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
 
         persisted.BeginWeighing(Now.AddMinutes(1));
-        Assert.True(await repository.TryCommitScaleRequestAsync(persisted, 1, 7, Cursor(2), CancellationToken.None));
-        var cycleKey = InspectionSeqCursors.ScaleRequestFor(flow.Id);
-        Assert.True(await repository.IsSeqProcessedAsync(cycleKey, 7, CancellationToken.None));
-        Assert.False(await repository.IsSeqProcessedAsync(cycleKey, 8, CancellationToken.None));
-        Assert.False(await repository.IsSeqProcessedAsync(InspectionSeqCursors.ScaleRequestFor("OTHER"), 7, CancellationToken.None));
+        Assert.True(await repository.TryCommitScaleRequestAsync(persisted, 1, Cursor(2), CancellationToken.None));
 
         var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Weighing, stored.LineStage);
@@ -135,30 +118,30 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(LinePassStage.Judged, judged.LineStage);
         Assert.Equal(WeightVerdict.Continue, judged.Verdict);
 
-        // 完成证据消费（INS-007）：终态事实与 Done 游标同事务提交。
+        // 完成证据消费（INS-007）：终态事实同事务提交，乐观锁防止重复提交。
         var expectedFinalVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 3, Now.AddMinutes(3));
         Assert.True(await repository.TryCommitCompletionEvidenceAsync(
-            judged, expectedFinalVersion, null, 3, Cursor(4), CancellationToken.None));
+            judged, expectedFinalVersion, null, Cursor(4), CancellationToken.None));
         var final = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Weighed, final.LineStage);
-        Assert.False(await repository.TryCommitCompletionEvidenceAsync(
-            null, null, null, 3, Cursor(5), CancellationToken.None));
+        await Assert.ThrowsAsync<DomainRuleException>(() => repository.TryCommitCompletionEvidenceAsync(
+            judged, expectedFinalVersion, null, Cursor(5), CancellationToken.None).AsTask());
     }
 
     [Fact]
-    public async Task Rejection_events_are_idempotent_per_seq_and_allocate_result_seqs()
+    public async Task Rejection_events_allocate_result_seqs()
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
-        var rejection = NewEvent(InspectionEventKinds.QrReadFailed, 5, "ReadFailed");
+        var rejection = NewEvent(InspectionEventKinds.QrReadFailed, 0, "ReadFailed");
 
         var first = await repository.TryCommitQrRejectionAsync(rejection, Cursor(1), CancellationToken.None);
-        var second = await repository.TryCommitQrRejectionAsync(rejection, Cursor(2), CancellationToken.None);
+        var second = await repository.TryCommitQrRejectionAsync(NewEvent(InspectionEventKinds.QrReadFailed, 0, "ReadFailed"), Cursor(2), CancellationToken.None);
 
         Assert.True(first.Committed);
         Assert.Equal(1, first.ResultSeq);
-        Assert.False(second.Committed);
-        Assert.Equal(first.ResultSeq, second.ResultSeq);
+        Assert.True(second.Committed);
+        Assert.Equal(2, second.ResultSeq);
 
         var scaleRejection = NewEvent(InspectionEventKinds.ScaleIdentityMismatch, 5, "IdentityMismatch");
         var scaleCommit = await repository.TryCommitScaleRejectionAsync(scaleRejection, Cursor(3), CancellationToken.None);
@@ -174,7 +157,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
         var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         stored.BeginWeighing(Now.AddMinutes(1));
-        await repository.TryCommitScaleRequestAsync(stored, 1, 7, Cursor(2), CancellationToken.None);
+        await repository.TryCommitScaleRequestAsync(stored, 1, Cursor(2), CancellationToken.None);
         var roundtripped = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         roundtripped.ApplyWeightResult(
             new WeightJudgmentOutcome.NotJudgable("WeightPolicyUnconfigured", "no policy"),
@@ -204,7 +187,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         // Weighed → Routing：游标与流程同事务推进（RTE-001）。
         var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         stored.BeginWeighing(Now.AddMinutes(1));
-        await repository.TryCommitScaleRequestAsync(stored, 1, 5, Cursor(2), CancellationToken.None);
+        await repository.TryCommitScaleRequestAsync(stored, 1, Cursor(2), CancellationToken.None);
         var weighed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         weighed.ApplyWeightResult(
             WeightJudgment.Evaluate(weighed.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
@@ -213,13 +196,14 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         await repository.CommitWeightResultAsync(weighed, weighed.Version - 1, Cursor(3), CancellationToken.None);
         var judged = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 2, Now.AddMinutes(3));
-        await repository.TryCommitCompletionEvidenceAsync(judged, judged.Version - 1, null, 2, Cursor(4), CancellationToken.None);
+        await repository.TryCommitCompletionEvidenceAsync(judged, judged.Version - 1, null, Cursor(4), CancellationToken.None);
 
         var weighedFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Weighed, weighedFlow.LineStage);
         weighedFlow.BeginRouting(Now.AddMinutes(4));
-        Assert.True(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(5), CancellationToken.None));
-        Assert.False(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(6), CancellationToken.None));
+        Assert.True(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, Cursor(5), CancellationToken.None));
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, Cursor(6), CancellationToken.None).AsTask());
 
         // 路由决策提交（RTE-003）：分配回写序号并持久化 RouteCommitted。
         var routing = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
@@ -228,31 +212,32 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var routeResultSeq = await repository.CommitRouteDecisionAsync(routing, routing.Version - 1, Cursor(7), CancellationToken.None);
         Assert.Equal(1, routeResultSeq);
 
-        // 路由完成证据（RTE-005）：证据一致才提交 Routed；同 Seq 幂等。
+        // 路由完成证据（RTE-005）：证据一致才提交 Routed；重复提交被版本冲突拦截。
         var committed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.RouteCommitted, committed.LineStage);
         Assert.Equal(PalletRoute.Upper, committed.Route);
         committed.CompleteRouting(PalletRoute.Upper, 3, Now.AddMinutes(6));
-        Assert.True(await repository.TryCommitRoutingCompletionAsync(committed, committed.Version - 1, null, 3, Cursor(8), CancellationToken.None));
+        Assert.True(await repository.TryCommitRoutingCompletionAsync(committed, committed.Version - 1, null, Cursor(8), CancellationToken.None));
         var routed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Routed, routed.LineStage);
         Assert.NotNull(routed.RoutedAt);
-        Assert.False(await repository.TryCommitRoutingCompletionAsync(null, null, null, 3, Cursor(9), CancellationToken.None));
+        await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.TryCommitRoutingCompletionAsync(committed, committed.Version - 1, null, Cursor(9), CancellationToken.None).AsTask());
     }
 
     [Fact]
-    public async Task Routing_rejections_are_idempotent_per_seq_and_allocate_result_seqs()
+    public async Task Routing_rejections_allocate_result_seqs()
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
-        var rejection = NewEvent(InspectionEventKinds.RouteIdentityMismatch, 6, "RouteIdentityMismatch");
+        var rejection = NewEvent(InspectionEventKinds.RouteIdentityMismatch, 0, "RouteIdentityMismatch");
 
         var first = await repository.TryCommitRoutingRejectionAsync(rejection, Cursor(1), CancellationToken.None);
-        var second = await repository.TryCommitRoutingRejectionAsync(rejection, Cursor(2), CancellationToken.None);
+        var second = await repository.TryCommitRoutingRejectionAsync(NewEvent(InspectionEventKinds.RouteIdentityMismatch, 0, "RouteIdentityMismatch"), Cursor(2), CancellationToken.None);
 
         Assert.True(first.Committed);
         Assert.Equal(1, first.ResultSeq);
-        Assert.False(second.Committed);
-        Assert.Equal(first.ResultSeq, second.ResultSeq);
+        Assert.True(second.Committed);
+        Assert.Equal(2, second.ResultSeq);
     }
 
     [Fact]
@@ -267,7 +252,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
         var routedVersion = routed.Version;
         routed.BeginPicking(Now.AddMinutes(1));
-        var taskSeq = await repository.TryCommitPickRequestAsync(task, routed, routedVersion, 5, Cursor(2), CancellationToken.None);
+        var taskSeq = await repository.TryCommitPickRequestAsync(task, routed, routedVersion, Cursor(2), CancellationToken.None);
         Assert.Equal(1, taskSeq);
         Assert.Equal(RobotTaskStatus.Submitted, task.Status);
 
@@ -327,7 +312,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var placingFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placingFlowVersion = placingFlow.Version;
         var taskSeq = await repository.TryCommitPlaceTaskAsync(
-            placeTask, placingFlow, placingFlowVersion, 0, Cursor(8), CancellationToken.None);
+            placeTask, placingFlow, placingFlowVersion, Cursor(8), CancellationToken.None);
         Assert.Equal(1, taskSeq);
 
         // 原子码放提交（PLZ-007）：任务/工位/流程同一事务。
@@ -344,7 +329,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             placeTask, placeTaskVersion,
             currentStation, stationVersion,
             currentFlow, placedFlowVersion,
-            9, Cursor(9), Cursor(10), CancellationToken.None));
+            Cursor(9), Cursor(10), CancellationToken.None));
 
         var finalStation = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(1, finalStation.CurrentCycle!.TotalPlacedCount);
@@ -354,11 +339,11 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(RobotTaskStatus.Done, finalTask.Status);
 
         // 重复 Done 不重复计数（PLZ-007）。
-        Assert.False(await repository.TryCommitPlaceDoneAsync(
+        await Assert.ThrowsAsync<DomainRuleException>(() => repository.TryCommitPlaceDoneAsync(
             placeTask, placeTask.Version - 1,
             finalStation, finalStation.StateVersion - 1,
             finalFlow, finalFlow.Version - 1,
-            9, Cursor(10), Cursor(11), CancellationToken.None));
+            Cursor(10), Cursor(11), CancellationToken.None).AsTask());
         Assert.Equal(1, (await production.FindPalletStationAsync("A101", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
     }
 
@@ -401,7 +386,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var current = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var identifiedVersion = current.Version;
         current.BeginWeighing(Now);
-        await repository.TryCommitScaleRequestAsync(current, identifiedVersion, 3, Cursor(940), CancellationToken.None);
+        await repository.TryCommitScaleRequestAsync(current, identifiedVersion, Cursor(940), CancellationToken.None);
         var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
@@ -412,11 +397,11 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var judgedVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
-        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, 1, Cursor(942), CancellationToken.None);
+        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, Cursor(942), CancellationToken.None);
         var weighed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighedVersion = weighed.Version;
         weighed.BeginRouting(Now);
-        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, 4, Cursor(943), CancellationToken.None);
+        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, Cursor(943), CancellationToken.None);
         var routing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var routingVersion = routing.Version;
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now);
@@ -424,7 +409,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var committed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var committedVersion = committed.Version;
         committed.CompleteRouting(PalletRoute.Upper, 2, Now);
-        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, 2, Cursor(944), CancellationToken.None);
+        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, Cursor(944), CancellationToken.None);
         return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
@@ -603,7 +588,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
         var routedVersion = routed.Version;
         routed.BeginPicking(Now.AddMinutes(1));
-        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, 5, Cursor(831), CancellationToken.None);
+        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, Cursor(831), CancellationToken.None);
 
         var storedTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
         var execVer = storedTask.Version;
@@ -667,7 +652,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
         var routedVer = routed.Version;
         routed.BeginPicking(Now.AddMinutes(1));
-        await repository.TryCommitPickRequestAsync(task, routed, routedVer, 5, Cursor(852), CancellationToken.None);
+        await repository.TryCommitPickRequestAsync(task, routed, routedVer, Cursor(852), CancellationToken.None);
 
         var storedTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
         var execVer = storedTask.Version;

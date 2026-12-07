@@ -20,31 +20,36 @@ internal sealed class SqlSugarConveyorCheckpoints(ISqlSugarClient database) : IC
         }
 
         using var payload = JsonDocument.Parse(command.PayloadJson);
-        if (payload.RootElement.ValueKind != JsonValueKind.Object || !payload.RootElement.TryGetProperty("conveyorPoint", out var point))
+        if (payload.RootElement.ValueKind != JsonValueKind.Object ||
+            !payload.RootElement.TryGetProperty("conveyorPoint", out var point) ||
+            string.IsNullOrWhiteSpace(point.GetString()))
         {
             return;
         }
 
         var key = Prefix + point.GetString();
-        var seq = payload.RootElement.GetProperty("seq").GetInt64();
         var high = payload.RootElement.GetProperty("kind").GetString() != InspectionSignalKinds.ConveyorReset;
-        // 相同周期先受理高再受理低，低电平归档后旧请求无法重新打开周期。
-        var position = checked(seq * 2 + (high ? 0 : 1));
+        var cycleText = payload.RootElement.TryGetProperty("cycleId", out var cycleProp) &&
+                        cycleProp.ValueKind == JsonValueKind.String &&
+                        Guid.TryParse(cycleProp.GetString(), out var cycleId)
+            ? cycleId.ToString("D")
+            : command.CreatedAt.ToString("O");
+        var position = high ? 1L : 0L;
         client.Ado.ExecuteCommand("""
             INSERT INTO inspection_seq_cursors(cursor_key, last_seq, updated_at)
-            VALUES (@key, @position, @at)
+            VALUES (@key, @position, @cycleText)
             ON CONFLICT(cursor_key) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at
-            WHERE excluded.last_seq > inspection_seq_cursors.last_seq
-            """, new { key, position, at = command.CreatedAt.ToString("O") });
+            """, new { key, position, cycleText });
     }
 
     public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // 称重身份拒绝会由请求命令直接回写；采集成功路径由结果命令回写。
+        // 写回只要离开 Staged（含 Completed 与远端/协议失败/未知终态）即允许 PLC 复位，避免单次写回失败永久卡死工位。
         string[] commands = [requestId.ToString("D"), resultId.ToString("D")];
         return ValueTask.FromResult(database.Queryable<ProductionIntentEntity>().Any(intent =>
-            commands.Contains(intent.CommandId) && intent.IntentType == intentType && intent.Status == "Completed"));
+            commands.Contains(intent.CommandId) && intent.IntentType == intentType && intent.Status != "Staged"));
     }
 
     public ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken)
@@ -52,6 +57,9 @@ internal sealed class SqlSugarConveyorCheckpoints(ISqlSugarClient database) : IC
         cancellationToken.ThrowIfCancellationRequested();
         var rows = database.Queryable<InspectionSeqCursorEntity>().Where(row => row.CursorKey.StartsWith(Prefix)).ToList();
         return ValueTask.FromResult<IReadOnlyList<ConveyorCheckpoint>>(rows.Select(row =>
-            new ConveyorCheckpoint(row.CursorKey[Prefix.Length..], row.LastSeq / 2, row.LastSeq % 2 == 0)).ToArray());
+            new ConveyorCheckpoint(
+                row.CursorKey[Prefix.Length..],
+                row.LastSeq != 0,
+                Guid.TryParse(row.UpdatedAt, out var cycleId) ? cycleId : null)).ToArray());
     }
 }

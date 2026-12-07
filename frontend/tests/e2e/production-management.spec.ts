@@ -10,6 +10,13 @@ async function confirmStationAction(page: Page, title: string, reason: string) {
   await expect(dialog).toBeHidden()
 }
 
+test('从侧栏打开生产管理', async ({ page }) => {
+  await page.goto('/overview')
+  await page.getByRole('link', { name: '生产管理', exact: true }).click()
+  await expect(page).toHaveURL(/\/production$/)
+  await expect(page.getByRole('heading', { name: '生产管理' })).toBeVisible()
+})
+
 test('登记扩展工位、确认空盘、开工、清线并查看托盘完工记录', async ({ page }) => {
   await page.goto('/production?touch=1')
   await expect(page.getByRole('heading', { name: '生产管理' })).toBeVisible()

@@ -45,7 +45,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var oversizedCode = new string('A', 10000);
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1001,
             Barcode: null,
             Code: oversizedCode,
             Quality: DeviceQuality.Good.ToString(),
@@ -74,7 +73,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var maliciousInput = "\0\0\x01\x02\x03\x1F\x7F\0\0";
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1002,
             Barcode: null,
             Code: maliciousInput,
             Quality: DeviceQuality.Good.ToString(),
@@ -103,7 +101,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var tabsAndNewlines = "\t\t\t\r\n\t\r\n   ";
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1003,
             Barcode: null,
             Code: tabsAndNewlines,
             Quality: DeviceQuality.Good.ToString(),
@@ -131,7 +128,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         const string malformed = ",,,,;;;|||\t\r\n,,,;;;;||||";
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1004,
             Barcode: null,
             Code: malformed,
             Quality: DeviceQuality.Good.ToString(),
@@ -159,7 +155,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var code129 = new string('C', 129);
         var intent129 = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1005,
             Barcode: null,
             Code: code129,
             Quality: DeviceQuality.Good.ToString(),
@@ -180,7 +175,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var code128 = new string('D', 128);
         var intent128 = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1006,
             Barcode: null,
             Code: code128,
             Quality: DeviceQuality.Good.ToString(),
@@ -209,7 +203,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         const string malformedInput = "条码：BOX-CHINESE-01，毛重：-99.99kg，净重：12.3.4.5，批次：LOT#2026/10/26，元数据：Key=Val=Extra";
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1009,
             Barcode: null,
             Code: malformedInput,
             Quality: DeviceQuality.Good.ToString(),
@@ -243,7 +236,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1007,
             Barcode: null,
             Code: "VALID-BARCODE-CRASH-TEST",
             Quality: DeviceQuality.Good.ToString(),
@@ -271,7 +263,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.QrResult,
-            Seq: 1008,
             Barcode: null,
             Code: "VALID-BARCODE-OUTAGE-TEST",
             Quality: DeviceQuality.Good.ToString(),
@@ -338,7 +329,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 2003,
             Barcode: newFlow.Id,
             Code: newFlow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -395,7 +385,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 3001,
             Barcode: flow.Id,
             Code: flow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -453,7 +442,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 3002,
             Barcode: flow.Id,
             Code: flow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -559,7 +547,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 4050,
             Barcode: flow.Id,
             Code: flow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -623,7 +610,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
             var intent = new InspectionSignalIntent(
                 Kind: InspectionSignalKinds.RoutingResult,
-                Seq: 5099,
                 Barcode: flow.Id,
                 Code: flow.Id,
                 Quality: DeviceQuality.Good.ToString(),
@@ -696,7 +682,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 6002,
             Barcode: flow.Id,
             Code: flow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -740,7 +725,6 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         var intent = new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
-            Seq: 7001,
             Barcode: pendingFlow.Id,
             Code: pendingFlow.Id,
             Quality: DeviceQuality.Good.ToString(),
@@ -867,21 +851,18 @@ public sealed class MilestoneM3EmpiricalChallengerTests
             return ValueTask.FromResult(1L);
         }
 
-        public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<bool> TryCommitScaleTriggerAsync(long scaleReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(1L);
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitRoutingTriggerAsync(long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -890,14 +871,12 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(flow);
-        public ValueTask<bool> TryCommitQrTriggerAsync(long qrReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<long> ReadMaxSeqAsync(string cursorKey, CancellationToken cancellationToken) => ValueTask.FromResult(0L);
     }
 
     private sealed class QueryFaultyInspectionRepository : ChallengerMemoryInspectionRepository

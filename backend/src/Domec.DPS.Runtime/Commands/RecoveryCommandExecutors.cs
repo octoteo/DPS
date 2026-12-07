@@ -111,7 +111,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             }
             await inspectionRepository.TryCommitPickFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
-                task.FailureDetail ?? "recovered: still at pick station", 0, NextCursor(), cancellationToken).ConfigureAwait(false);
+                task.FailureDetail ?? "recovered: still at pick station", NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 
@@ -184,7 +184,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             task, expectedTaskVersion,
             station, expectedStationVersion,
             flow, expectedFlowVersion,
-            0, NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
+            NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
     }
 
@@ -276,7 +276,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         var heldVersion = flow.Version;
         flow.BeginPlacing(UtcNow(), station.Id);
         var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
-            placeTask, flow, heldVersion, 0, NextCursor(), cancellationToken,
+            placeTask, flow, heldVersion, NextCursor(), cancellationToken,
             opening ? new PlaceTaskCycleStart(station, stationVersion, NextCursor()) : null).ConfigureAwait(false);
         if (placeTaskSeq == 0) throw new DomainRuleException("PlaceTargetUnavailable", "放料任务状态已变化，请重新核对恢复案例。");
         if (opening) matrix?.EnqueueStation(station);

@@ -8,8 +8,7 @@ namespace Domec.DPS.Runtime.Mes;
 public sealed record MesEnrichmentItem(
     string Barcode,
     decimal? GrossWeightKg,
-    decimal? NetWeightKg,
-    long QrReqSeq);
+    decimal? NetWeightKg);
 
 /// <summary>
 /// MES 异步富化队列契约。

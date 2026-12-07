@@ -16,19 +16,9 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     private static readonly string[] ActiveRobotTaskStatuses = ["Submitted", "Executing"];
     private static readonly string[] UnfinishedRobotTaskStatuses = ["Planned", "Submitted", "Executing", "Unknown"];
 
-    private const string QrRequestCursor = InspectionSeqCursors.QrRequest;
-    private const string ScaleRequestCursor = InspectionSeqCursors.ScaleRequest;
-    private const string QrResultCursor = InspectionSeqCursors.QrResult;
-    private const string WeightResultCursor = InspectionSeqCursors.WeightResult;
-    private const string DoneEvidenceCursor = InspectionSeqCursors.DoneEvidence;
-    private const string RoutingRequestCursor = InspectionSeqCursors.RoutingRequest;
-    private const string RoutingResultCursor = InspectionSeqCursors.RoutingResult;
-    private const string RoutingDoneCursor = InspectionSeqCursors.RoutingDone;
-    private const string PickRequestCursor = InspectionSeqCursors.PickRequest;
-    private const string PickAcceptedCursor = InspectionSeqCursors.PickAccepted;
-    private const string PickDoneCursor = InspectionSeqCursors.PickDone;
-    private const string PlaceAcceptedCursor = InspectionSeqCursors.PlaceAccepted;
-    private const string PlaceDoneCursor = InspectionSeqCursors.PlaceDone;
+    private const string QrResultCursor = "qr-result";
+    private const string WeightResultCursor = "weight-result";
+    private const string RoutingResultCursor = "routing-result";
 
     public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken)
     {
@@ -215,49 +205,9 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(items);
     }
 
-    public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var cursor = database.Queryable<InspectionSeqCursorEntity>().InSingle(cursorKey);
-        return ValueTask.FromResult(cursor is not null && cursor.LastSeq >= seq);
-    }
-
-    public ValueTask<bool> TryCommitQrTriggerAsync(long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(ExecuteAtomic(
-            "Inspection QR trigger transaction failed.",
-            () =>
-            {
-                if (AdvanceCursor(QrRequestCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
-                InsertEvent(new InspectionEvent(
-                    Guid.NewGuid(),
-                    InspectionEventKinds.QrTriggered,
-                    seq,
-                    null,
-                    "QrTriggerAccepted",
-                    $"QR arrival request seq {seq} accepted; CAM-01 trigger staged.",
-                    DateTimeOffset.UtcNow));
-                return true;
-            },
-            null));
-    }
-
-    public ValueTask<long> CommitScanIdentityAsync(
-        BarcodeLabel label, long? expectedExistingVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
-        CommitIdentityAsync(label, expectedExistingVersion, seq, cursor, cancellationToken);
-
     public ValueTask<long> CommitBarcodeLabelIdentityAsync(
-        BarcodeLabel label, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
-        CommitIdentityAsync(label, expectedExistingVersion, null, cursor, cancellationToken);
-
-    private ValueTask<long> CommitIdentityAsync(
         BarcodeLabel label,
         long? expectedExistingVersion,
-        long? scanSeq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -267,10 +217,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "BarcodeLabel identity transaction failed.",
             () =>
             {
-                if (scanSeq.HasValue)
-                {
-                    AdvanceCursor(InspectionSeqCursors.QrScanFor(label.Id), scanSeq.Value, CursorNow());
-                }
                 resultSeq = AllocateResultSeq(QrResultCursor);
                 var entity = BarcodeLabelEntity.FromDomain(label, JsonOptions);
                 if (expectedExistingVersion.HasValue)
@@ -365,14 +311,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection QR rejection transaction failed.",
             () =>
             {
-                var existing = database.Queryable<InspectionEventEntity>()
-                    .Where(item => item.Kind == inspectionEvent.Kind && item.Seq == inspectionEvent.Seq)
-                    .First();
-                if (existing is not null)
-                {
-                    resultSeq = existing.ResultSeq ?? 0;
-                    return false;
-                }
                 resultSeq = AllocateResultSeq(QrResultCursor);
                 InsertEvent(inspectionEvent, resultSeq);
                 return true;
@@ -384,7 +322,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     public ValueTask<bool> TryCommitScaleRequestAsync(
         BarcodeLabel flow,
         long expectedVersion,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -393,12 +330,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection scale request transaction failed.",
             () =>
             {
-                var now = CursorNow();
-                if (AdvanceCursor(ScaleRequestCursor, seq, now) == 0)
-                {
-                    return false;
-                }
-                AdvanceCursor(InspectionSeqCursors.ScaleRequestFor(flow.Id), seq, now);
                 var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
@@ -425,14 +356,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection scale rejection transaction failed.",
             () =>
             {
-                var existing = database.Queryable<InspectionEventEntity>()
-                    .Where(item => item.Kind == inspectionEvent.Kind && item.Seq == inspectionEvent.Seq)
-                    .First();
-                if (existing is not null)
-                {
-                    resultSeq = existing.ResultSeq ?? 0;
-                    return false;
-                }
                 resultSeq = AllocateResultSeq(WeightResultCursor);
                 InsertEvent(inspectionEvent, resultSeq);
                 return true;
@@ -474,7 +397,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         BarcodeLabel? flow,
         long? expectedVersion,
         InspectionEvent? inspectionEvent,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -483,10 +405,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection completion evidence transaction failed.",
             () =>
             {
-                if (AdvanceCursor(DoneEvidenceCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 if (flow is not null)
                 {
                     var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
@@ -512,7 +430,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     public ValueTask<bool> TryCommitRoutingRequestAsync(
         BarcodeLabel flow,
         long expectedVersion,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -521,10 +438,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection routing request transaction failed.",
             () =>
             {
-                if (AdvanceCursor(RoutingRequestCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
@@ -551,14 +464,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection routing rejection transaction failed.",
             () =>
             {
-                var existing = database.Queryable<InspectionEventEntity>()
-                    .Where(item => item.Kind == inspectionEvent.Kind && item.Seq == inspectionEvent.Seq)
-                    .First();
-                if (existing is not null)
-                {
-                    resultSeq = existing.ResultSeq ?? 0;
-                    return false;
-                }
                 resultSeq = AllocateResultSeq(RoutingResultCursor);
                 InsertEvent(inspectionEvent, resultSeq);
                 return true;
@@ -600,7 +505,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         BarcodeLabel? flow,
         long? expectedVersion,
         InspectionEvent? inspectionEvent,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -609,10 +513,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection routing completion transaction failed.",
             () =>
             {
-                if (AdvanceCursor(RoutingDoneCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 if (flow is not null)
                 {
                     var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
@@ -639,7 +539,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         PickTask task,
         BarcodeLabel flow,
         long expectedFlowVersion,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -649,10 +548,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Pick task creation transaction failed.",
             () =>
             {
-                if (AdvanceCursor(PickRequestCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 taskSeq = AllocateResultSeq("pick-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
                 database.Insertable(PickTaskEntity.FromDomain(task)).ExecuteCommand();
@@ -878,7 +773,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         PlaceTask task,
         BarcodeLabel flow,
         long expectedFlowVersion,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken,
         PlaceTaskCycleStart? cycleStart = null)
@@ -889,10 +783,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place task creation transaction failed.",
             () =>
             {
-                if (seq > 0 && AdvanceCursor(InspectionSeqCursors.PickDone, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 if (cycleStart is not null)
                 {
                     var station = PalletStationEntity.FromDomain(cycleStart.Station);
@@ -972,7 +862,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         long expectedStationVersion,
         BarcodeLabel flow,
         long expectedFlowVersion,
-        long seq,
         RuntimeEventCursor cursor,
         RuntimeEventCursor stationCursor,
         CancellationToken cancellationToken)
@@ -982,10 +871,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place done atomic commit transaction failed.",
             () =>
             {
-                if (seq > 0 && AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 var taskIdText = task.Id.ToString("D");
                 var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
                     .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
@@ -1044,7 +929,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         BarcodeLabel flow,
         long expectedFlowVersion,
         string blockDetail,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -1053,10 +937,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place failure commit transaction failed.",
             () =>
             {
-                if (seq > 0 && AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 var taskIdText = task.Id.ToString("D");
                 var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
                     .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
@@ -1087,7 +967,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         BarcodeLabel flow,
         long expectedFlowVersion,
         string blockDetail,
-        long seq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -1096,10 +975,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Pick failure commit transaction failed.",
             () =>
             {
-                if (seq > 0 && AdvanceCursor(PickDoneCursor, seq, CursorNow()) == 0)
-                {
-                    return false;
-                }
                 var taskIdText = task.Id.ToString("D");
                 var updatedTask = database.Updateable(PickTaskEntity.FromDomain(task))
                     .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
@@ -1184,31 +1059,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     }
 
 
-    private int AdvanceCursor(string cursorKey, long seq, string now)
-    {
-        var updated = database.Updateable<InspectionSeqCursorEntity>()
-            .SetColumns(item => item.LastSeq == seq)
-            .SetColumns(item => item.UpdatedAt == now)
-            .Where(item => item.CursorKey == cursorKey && item.LastSeq < seq)
-            .ExecuteCommand();
-        if (updated == 1)
-        {
-            return 1;
-        }
-        var existing = database.Queryable<InspectionSeqCursorEntity>().InSingle(cursorKey);
-        if (existing is null)
-        {
-            database.Insertable(new InspectionSeqCursorEntity
-            {
-                CursorKey = cursorKey,
-                LastSeq = seq,
-                UpdatedAt = now,
-            }).ExecuteCommand();
-            return 1;
-        }
-        return 0;
-    }
-
     private long AllocateResultSeq(string cursorKey)
     {
         var existing = database.Queryable<InspectionSeqCursorEntity>().InSingle(cursorKey);
@@ -1233,8 +1083,14 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return next;
     }
 
-    private void InsertEvent(InspectionEvent inspectionEvent, long? resultSeq = null) =>
-        database.Insertable(InspectionEventEntity.FromDomain(inspectionEvent, resultSeq)).ExecuteCommand();
+    private void InsertEvent(InspectionEvent inspectionEvent, long? resultSeq = null)
+    {
+        var eventSeq = inspectionEvent.Seq > 0
+            ? inspectionEvent.Seq
+            : AllocateResultSeq($"event-seq/{inspectionEvent.Kind}");
+        database.Insertable(InspectionEventEntity.FromDomain(
+            inspectionEvent with { Seq = eventSeq }, resultSeq)).ExecuteCommand();
+    }
 
     private static string CursorNow() => DateTimeOffset.UtcNow.ToString("O");
 

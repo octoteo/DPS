@@ -234,7 +234,6 @@ public sealed class PalletizerOrchestrationWorker(
             {
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PickDone,
-                    pickTask.TaskSeq > 0 ? pickTask.TaskSeq : pickTask.PickReqSeq,
                     Decision: "Fail",
                     Area: area), pickTask?.Id, cancellationToken).ConfigureAwait(false);
             }
@@ -242,7 +241,6 @@ public sealed class PalletizerOrchestrationWorker(
             {
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PlaceDone,
-                    placeTask.TaskSeq > 0 ? placeTask.TaskSeq : 1,
                     Decision: "Fail",
                     Area: area), placeTask?.Id, cancellationToken).ConfigureAwait(false);
             }
@@ -309,7 +307,6 @@ public sealed class PalletizerOrchestrationWorker(
             {
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PickDone,
-                    pickTask.TaskSeq > 0 ? pickTask.TaskSeq : pickTask.PickReqSeq,
                     Decision: "Fail",
                     Area: area), pickTask?.Id, cancellationToken).ConfigureAwait(false);
             }
@@ -317,7 +314,6 @@ public sealed class PalletizerOrchestrationWorker(
             {
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PlaceDone,
-                    placeTask.TaskSeq > 0 ? placeTask.TaskSeq : 1,
                     Decision: "Fail",
                     Area: area), placeTask?.Id, cancellationToken).ConfigureAwait(false);
             }
@@ -330,14 +326,12 @@ public sealed class PalletizerOrchestrationWorker(
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.PickAccepted,
-                pickTask.TaskSeq > 0 ? pickTask.TaskSeq : pickTask.PickReqSeq,
                 Area: area), pickTask?.Id, cancellationToken).ConfigureAwait(false);
         }
         else if (sent.CommandId == 15 && placeTask != null)
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.PlaceAccepted,
-                placeTask.TaskSeq > 0 ? placeTask.TaskSeq : 1,
                 Area: area), placeTask?.Id, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -366,26 +360,39 @@ public sealed class PalletizerOrchestrationWorker(
         switch (taskStatus)
         {
             case 10: // 取料完成
+                if (pickTask is null)
+                {
+                    RuntimeLog.PalletizerNoActiveTask(logger, robotId);
+                    return;
+                }
                 RuntimeLog.PalletizerTaskStatusDone(logger, 10, "PickDone", robotId);
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PickDone,
-                    pickTask?.TaskSeq > 0 ? pickTask.TaskSeq : (pickTask?.PickReqSeq ?? 1),
                     Decision: "Ok",
-                    Area: area), pickTask?.Id, cancellationToken).ConfigureAwait(false);
+                    Area: area), pickTask.Id, cancellationToken).ConfigureAwait(false);
                 await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
                 break;
 
             case 20: // 放料完成
+                if (placeTask is null)
+                {
+                    RuntimeLog.PalletizerNoActiveTask(logger, robotId);
+                    return;
+                }
                 RuntimeLog.PalletizerTaskStatusDone(logger, 20, "PlaceDone", robotId);
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PlaceDone,
-                    placeTask?.TaskSeq > 0 ? placeTask.TaskSeq : 1,
                     Decision: "Ok",
-                    Area: area), placeTask?.Id, cancellationToken).ConfigureAwait(false);
+                    Area: area), placeTask.Id, cancellationToken).ConfigureAwait(false);
                 await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
                 break;
 
             case 30: // 取料失败
+                if (pickTask is null)
+                {
+                    RuntimeLog.PalletizerNoActiveTask(logger, robotId);
+                    return;
+                }
                 var errCodePoint = isAreaA ? PalletizerRobotProfile.TaskA.ErrorCode : PalletizerRobotProfile.TaskB.ErrorCode;
                 var errCodeVal = await deviceIo.ReadAsync(plc, errCodePoint, FreshReadOptions, cancellationToken).ConfigureAwait(false);
                 var errDesc = PalletizerErrorCodes.GetDescription(errCodeVal.Value);
@@ -393,9 +400,8 @@ public sealed class PalletizerOrchestrationWorker(
                 RuntimeLog.PalletizerTaskStatusFailed(logger, robotId, errDesc);
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.PickDone,
-                    pickTask?.TaskSeq > 0 ? pickTask.TaskSeq : (pickTask?.PickReqSeq ?? 1),
                     Decision: "Fail",
-                    Area: area), pickTask?.Id, cancellationToken).ConfigureAwait(false);
+                    Area: area), pickTask.Id, cancellationToken).ConfigureAwait(false);
                 await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
                 break;
         }
@@ -451,7 +457,7 @@ public sealed class PalletizerOrchestrationWorker(
             InspectionSignalIdentity.CommandId("system:palletizer", intent),
             CommandTypes.InspectionProcessSignal,
             null,
-            $"Palletizer robot signal {intent.Kind} seq {intent.Seq}",
+            $"Palletizer robot signal {intent.Kind}",
             DateTimeOffset.UtcNow,
             JsonSerializer.Serialize(intent, JsonOptions),
             "system:palletizer",
