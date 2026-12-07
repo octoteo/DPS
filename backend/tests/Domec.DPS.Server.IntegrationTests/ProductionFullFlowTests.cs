@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
@@ -47,10 +48,16 @@ public sealed class ProductionFullFlowTests
         var production = factory.Services.GetRequiredService<IProductionRepository>();
         var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
+        var pallets = factory.Services.GetRequiredService<IPalletRepository>();
+
+        var activePallet = Domec.DPS.Domain.Pallets.Pallet.Create(
+            Guid.NewGuid(), "PLT-FF-1210", "全流程标准托盘", "A",
+            Domec.DPS.Domain.Pallets.PalletStatus.Active, 1200m, 1000m, 150m, 1500m, null, DateTimeOffset.UtcNow);
+        await pallets.SaveAsync(activePallet, null, CancellationToken.None);
 
         var recipe = await SeedPublishedRecipeAsync(recipes);
         var ready = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
-        ready.SetPalletPresence(true, DateTimeOffset.UtcNow, ready.StateVersion);
+        ready.SetPalletPresence(true, DateTimeOffset.UtcNow, ready.StateVersion, activePallet.Id);
         await production.UpdatePalletStationAsync(ready, ready.StateVersion - 1, Cursor(), CancellationToken.None);
         var firstLabel = BarcodeLabel.CreatePreRegistered("BOX-FF-1", LabelSource.Manual, DateTimeOffset.UtcNow,
             recipe: RecipeProductionSnapshot.Capture(recipe), grossWeightKg: 10m);
@@ -61,6 +68,8 @@ public sealed class ProductionFullFlowTests
         Assert.Equal(PalletRoute.Upper, box1.Route);
         Assert.Equal(LinePassStage.Placed, box1.LineStage);
         var station1 = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        Assert.StartsWith("PRD-", station1.CurrentCycle!.DocumentNo, StringComparison.Ordinal);
+        Assert.Equal("PLT-FF-1210", station1.CurrentCycle.Pallet?.Code);
         var firstPosition = box1.Recipe!.Positions.Single(item => item.LayerNumber == 1).GlobalSequence;
         var placement1 = station1.CurrentCycle!.Placements.Single();
         Assert.Equal(firstPosition, placement1.GlobalSequence);

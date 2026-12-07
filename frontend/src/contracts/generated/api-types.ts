@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 227
+// Schemas: 230
 
 export type paths = {
   '/api/v1/materials': {
@@ -3324,6 +3324,130 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/production-orders': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          businessDate?: string
+          status?: components['schemas']['PalletCycleStatus']
+          palletId?: string
+          palletStationId?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ProductionOrderPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/production-orders/{palletCycleId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          palletCycleId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletCycleResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/labels': {
     parameters: {
       query?: never
@@ -5437,6 +5561,21 @@ export type components = {
       enabledForPalletizing: boolean
       labelFace?: null | string
     }
+    PalletBindingSnapshotResponse: {
+      /** Format: uuid */
+      palletId: string
+      code: string
+      name: string
+      area: string
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      /** Format: double */
+      maxLoadKg: null | number | string
+    }
     PalletConfirmClearedPayload: {
       palletStationId: string
       physicalPalletAbsentConfirmed: boolean
@@ -5473,6 +5612,22 @@ export type components = {
       endedAt: null | string
       /** Format: date-time */
       clearedAt: null | string
+      /** @default  */
+      documentNo: string
+      /** @default  */
+      businessDate: string
+      /** Format: uuid */
+      palletId?: null | string
+      palletCode?: null | string
+      palletName?: null | string
+      /** Format: double */
+      palletLengthMm?: null | number | string
+      /** Format: double */
+      palletWidthMm?: null | number | string
+      /** Format: double */
+      palletHeightMm?: null | number | string
+      /** Format: double */
+      palletMaxLoadKg?: null | number | string
     }
     /** @enum {unknown} */
     PalletCycleStatus: 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
@@ -5590,6 +5745,8 @@ export type components = {
     PalletStartCyclePayload: {
       palletStationId: string
       finishedMaterialCode: string
+      /** Format: uuid */
+      palletId?: null | string
     }
     PalletStationCalibrationResponse: {
       stationId: string
@@ -5636,6 +5793,7 @@ export type components = {
       isPalletPresent: boolean
       dispatchMode: components['schemas']['PalletDispatchMode']
       lockedMaterialCode: null | string
+      pallet?: null | components['schemas']['PalletBindingSnapshotResponse']
     }
     /** @enum {unknown} */
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
@@ -5752,6 +5910,26 @@ export type components = {
     }
     /** @enum {unknown} */
     ProductionEligibilityStatus: 'Eligible' | 'Ineligible' | 'NotEvaluated'
+    ProductionOrderPageResponse: {
+      items: components['schemas']['PalletCycleResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+      summary: components['schemas']['ProductionOrderSummaryResponse']
+    }
+    ProductionOrderSummaryResponse: {
+      /** Format: int32 */
+      totalOrders: number | string
+      /** Format: int32 */
+      activeOrders: number | string
+      /** Format: int32 */
+      completedOrders: number | string
+      /** Format: int64 */
+      totalBoxes: number | string
+    }
     RealtimeDeliveryResponse: {
       ready: boolean
       /** Format: date-time */
@@ -6073,10 +6251,14 @@ export type components = {
       /** @enum {unknown} */
       dispatchMode: 'Auto' | 'Locked'
       lockedMaterialCode: null | string
+      /** Format: uuid */
+      palletId?: null | string
     }
     StationSetPalletPresencePayload: {
       palletStationId: string
       isPalletPresent: boolean
+      /** Format: uuid */
+      palletId?: null | string
     }
     SubscriptionAssociatedDevice: {
       deviceId: string
@@ -7596,6 +7778,17 @@ export type PackagingMaterialRevisionSnapshotResponse = {
   labelFace?: string | null
 }
 
+export type PalletBindingSnapshotResponse = {
+  palletId: string
+  code: string
+  name: string
+  area: string
+  lengthMm: number | string | null
+  widthMm: number | string | null
+  heightMm: number | string | null
+  maxLoadKg: number | string | null
+}
+
 export type PalletConfirmClearedPayload = {
   palletStationId: string
   physicalPalletAbsentConfirmed: boolean
@@ -7623,6 +7816,15 @@ export type PalletCycleResponse = {
   updatedAt: string
   endedAt: string | null
   clearedAt: string | null
+  documentNo?: string
+  businessDate?: string
+  palletId?: string | null
+  palletCode?: string | null
+  palletName?: string | null
+  palletLengthMm?: number | string | null
+  palletWidthMm?: number | string | null
+  palletHeightMm?: number | string | null
+  palletMaxLoadKg?: number | string | null
 }
 
 export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
@@ -7714,6 +7916,7 @@ export type PalletSpecificationSnapshotResponse = {
 export type PalletStartCyclePayload = {
   palletStationId: string
   finishedMaterialCode: string
+  palletId?: string | null
 }
 
 export type PalletStationCalibrationResponse = {
@@ -7751,6 +7954,7 @@ export type PalletStationResponse = {
   isPalletPresent: boolean
   dispatchMode: PalletDispatchMode
   lockedMaterialCode: string | null
+  pallet?: null | PalletBindingSnapshotResponse
 }
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
@@ -7843,6 +8047,21 @@ export type ProductionEligibilityResponse = {
 }
 
 export type ProductionEligibilityStatus = 'Eligible' | 'Ineligible' | 'NotEvaluated'
+
+export type ProductionOrderPageResponse = {
+  items: PalletCycleResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+  summary: ProductionOrderSummaryResponse
+}
+
+export type ProductionOrderSummaryResponse = {
+  totalOrders: number | string
+  activeOrders: number | string
+  completedOrders: number | string
+  totalBoxes: number | string
+}
 
 export type RealtimeDeliveryResponse = {
   ready: boolean
@@ -8104,11 +8323,13 @@ export type StationConfigPayload = {
   isEnabled: boolean
   dispatchMode: 'Auto' | 'Locked'
   lockedMaterialCode: string | null
+  palletId?: string | null
 }
 
 export type StationSetPalletPresencePayload = {
   palletStationId: string
   isPalletPresent: boolean
+  palletId?: string | null
 }
 
 export type SubscriptionAssociatedDevice = {

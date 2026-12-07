@@ -542,6 +542,19 @@ export const PalletPlacementSchema = z
   })
   .strict()
 
+export const PalletBindingSnapshotSchema = z
+  .object({
+    palletId: nonEmptyText,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    area: nonEmptyText,
+    lengthMm: z.number().nullable(),
+    widthMm: z.number().nullable(),
+    heightMm: z.number().nullable(),
+    maxLoadKg: z.number().nullable(),
+  })
+  .strict()
+
 export const PalletCycleSchema = z
   .object({
     palletCycleId: nonEmptyText,
@@ -564,6 +577,32 @@ export const PalletCycleSchema = z
     updatedAt: timestamp,
     endedAt: timestamp.nullable(),
     clearedAt: timestamp.nullable(),
+    documentNo: z.string().default(''),
+    businessDate: z.string().default(''),
+    palletId: nonEmptyText.nullable().default(null),
+    palletCode: z.string().nullable().default(null),
+    palletName: z.string().nullable().default(null),
+    palletLengthMm: z.number().nullable().default(null),
+    palletWidthMm: z.number().nullable().default(null),
+    palletHeightMm: z.number().nullable().default(null),
+    palletMaxLoadKg: z.number().nullable().default(null),
+  })
+  .strict()
+
+export const ProductionOrderPageSchema = z
+  .object({
+    items: z.array(PalletCycleSchema),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+    summary: z
+      .object({
+        totalOrders: z.number().int().nonnegative(),
+        activeOrders: z.number().int().nonnegative(),
+        completedOrders: z.number().int().nonnegative(),
+        totalBoxes: z.number().int().nonnegative(),
+      })
+      .strict(),
   })
   .strict()
 
@@ -604,6 +643,7 @@ export const PalletStationSchema = z
     isPalletPresent: z.boolean(),
     dispatchMode: z.enum(['Auto', 'Locked']),
     lockedMaterialCode: nonEmptyText.nullable(),
+    pallet: PalletBindingSnapshotSchema.nullable().optional(),
   })
   .strict()
 

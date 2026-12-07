@@ -40,6 +40,7 @@ public sealed class PalletStationAllocator : IPalletStationAllocator
                      .Where(station => station.Configuration.RouteDomain == routeDomain &&
                          station.Configuration.PlcIndex.HasValue &&
                          station.Configuration.IsEnabled && station.IsPalletPresent &&
+                         (station.State == PalletStationState.Active || station.Configuration.PalletId.HasValue) &&
                          station.AcceptsMaterial(materialCode))
                      .OrderByDescending(station => station.Id == label.ReservedPalletStationId)
                      .ThenByDescending(station => station.State == PalletStationState.Active)

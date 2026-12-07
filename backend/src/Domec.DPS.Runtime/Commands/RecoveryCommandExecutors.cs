@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
@@ -26,7 +28,8 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
     IPalletStationAllocator? stationAllocator = null,
     ForkliftOfflineSafetyService? forkliftSafety = null,
     IPalletStationCalibrationRepository? calibrations = null,
-    IPalletStationMatrixSynchronizer? matrix = null) : ISingleWriterCommandExecutor
+    IPalletStationMatrixSynchronizer? matrix = null,
+    IPalletRepository? palletRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -261,8 +264,19 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         var stationVersion = station.StateVersion;
         if (opening)
         {
-            station.StartCycle(Guid.NewGuid(), flow.Recipe!, new PalletCycleMaterial(null, flow.FinishedMaterialCode!, flow.FinishedMaterialName),
-                command.ActorUserId, UtcNow(), stationVersion);
+            var now = UtcNow();
+            var palletSnapshot = await PalletBindingHelper.ResolveOptionalActivePalletSnapshotAsync(
+                palletRepository, station.Configuration.PalletId, cancellationToken).ConfigureAwait(false);
+            station.StartCycle(
+                Guid.NewGuid(),
+                flow.Recipe!,
+                new PalletCycleMaterial(null, flow.FinishedMaterialCode!, flow.FinishedMaterialName),
+                command.ActorUserId,
+                now,
+                stationVersion,
+                null,
+                now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                palletSnapshot);
         }
         var cycle = station.CurrentCycle!;
         var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)

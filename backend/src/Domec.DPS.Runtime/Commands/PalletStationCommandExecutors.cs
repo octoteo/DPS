@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Materials;
@@ -55,7 +57,8 @@ internal sealed class PalletStartCycleCommandExecutor(
     IMaterialBomRepository bomRepository,
     IInspectionRepository inspectionRepository,
     ForkliftOfflineSafetyService forkliftSafetyService,
-    IPalletStationMatrixSynchronizer stationMatrixSynchronizer) : PalletStationCommandExecutorBase(
+    IPalletStationMatrixSynchronizer stationMatrixSynchronizer,
+    IPalletRepository? palletRepository = null) : PalletStationCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.PalletStartCycle;
@@ -93,8 +96,25 @@ internal sealed class PalletStartCycleCommandExecutor(
                 (!string.Equals(label.FinishedMaterialCode, code, StringComparison.OrdinalIgnoreCase) ||
                     label.Recipe?.ContentHash != recipe.ContentHash)))
                 throw new DomainRuleException("PalletStationReserved", "工位已预占给其他来料，请等待在途纸箱完成码放。");
-            station.StartCycle(Guid.NewGuid(), recipe, new PalletCycleMaterial(material.Id, material.Code, material.Name),
-                command.ActorUserId, TimeProvider.GetUtcNow(), expected);
+            var resolvedPalletId = payload.PalletId is { } explicitId && explicitId != Guid.Empty
+                ? explicitId
+                : station.Configuration.PalletId;
+            var palletSnapshot = palletRepository is not null
+                ? await PalletBindingHelper.RequireActivePalletSnapshotAsync(
+                    palletRepository, resolvedPalletId, cancellationToken).ConfigureAwait(false)
+                : null;
+            var now = TimeProvider.GetUtcNow();
+            var businessDate = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            station.StartCycle(
+                Guid.NewGuid(),
+                recipe,
+                new PalletCycleMaterial(material.Id, material.Code, material.Name),
+                command.ActorUserId,
+                now,
+                expected,
+                null,
+                businessDate,
+                palletSnapshot);
             await ProductionRepository.StartPalletCycleAsync(station, expected, NextCursor(), cancellationToken)
                 .ConfigureAwait(false);
 

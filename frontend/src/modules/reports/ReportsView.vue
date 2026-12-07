@@ -82,7 +82,9 @@ async function refresh() {
       <table class="data-table">
         <thead>
           <tr>
+            <th>单据编号</th>
             <th>工位</th>
+            <th>托盘</th>
             <th>成品</th>
             <th>配方</th>
             <th>箱数</th>
@@ -92,7 +94,13 @@ async function refresh() {
         </thead>
         <tbody>
           <tr v-for="cycle in cycles" :key="cycle.palletCycleId">
+            <td class="mono">{{ cycle.documentNo || '—' }}</td>
             <td class="mono">{{ cycle.palletStationId }}</td>
+            <td>
+              <span v-if="cycle.palletCode" class="mono">{{ cycle.palletCode }}</span>
+              <span v-if="cycle.palletName"> · {{ cycle.palletName }}</span>
+              <span v-if="!cycle.palletCode && !cycle.palletName">—</span>
+            </td>
             <td>
               {{ cycle.finishedMaterialName }} <span class="mono">{{ cycle.finishedMaterialCode }}</span>
             </td>
@@ -110,7 +118,7 @@ async function refresh() {
             <td class="mono">{{ cycle.endedAt ? timeFormat.format(new Date(cycle.endedAt)) : '—' }}</td>
           </tr>
           <tr v-if="!cycles.length">
-            <td colspan="6">{{ loading ? '正在加载…' : '暂无托盘完工记录' }}</td>
+            <td colspan="8">{{ loading ? '正在加载…' : '暂无托盘完工记录' }}</td>
           </tr>
         </tbody>
       </table>

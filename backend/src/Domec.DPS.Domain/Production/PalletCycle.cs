@@ -1,3 +1,4 @@
+using System.Globalization;
 using Domec.DPS.Domain.Common;
 
 namespace Domec.DPS.Domain.Production;
@@ -9,8 +10,12 @@ public sealed class PalletCycle
     private PalletCycle() { }
 
     public Guid Id { get; private set; }
+    public string DocumentNo { get; private set; } = string.Empty;
+    public string BusinessDate { get; private set; } = string.Empty;
+    public bool NeedsFormalDocumentNumber { get; private set; }
     public string PalletStationId { get; private set; } = string.Empty;
     public PalletCycleMaterial Material { get; private set; } = null!;
+    public PalletCyclePalletSnapshot? Pallet { get; private set; }
     public RecipeProductionSnapshot Recipe { get; private set; } = null!;
     public PalletCycleStatus Status { get; private set; }
     public int TotalPlacedCount => _placements.Count;
@@ -33,17 +38,31 @@ public sealed class PalletCycle
         RecipeProductionSnapshot recipe,
         PalletCycleMaterial material,
         string actorUserId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? documentNo = null,
+        string? businessDate = null,
+        PalletCyclePalletSnapshot? pallet = null)
     {
         if (id == Guid.Empty)
         {
             throw new DomainRuleException("PalletCycleIdentityRequired", "PalletCycleId is required.");
         }
+        var localNow = now.ToLocalTime();
+        var resolvedDate = string.IsNullOrWhiteSpace(businessDate)
+            ? localNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : businessDate.Trim();
+        var resolvedDocNo = string.IsNullOrWhiteSpace(documentNo)
+            ? $"PRD-{localNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{id.ToString("N")[..4].ToUpperInvariant()}"
+            : documentNo.Trim();
         return new PalletCycle
         {
             Id = id,
+            DocumentNo = resolvedDocNo,
+            BusinessDate = resolvedDate,
+            NeedsFormalDocumentNumber = string.IsNullOrWhiteSpace(documentNo),
             PalletStationId = palletStationId,
             Material = material,
+            Pallet = pallet,
             Recipe = recipe,
             Status = PalletCycleStatus.Active,
             StartedBy = Required(actorUserId, "StartedBy", 128),
@@ -51,6 +70,12 @@ public sealed class PalletCycle
             StartedAt = now,
             UpdatedAt = now,
         };
+    }
+
+    public void AssignDocumentNo(string documentNo)
+    {
+        DocumentNo = Required(documentNo, "DocumentNo", 64);
+        NeedsFormalDocumentNumber = false;
     }
 
     internal void RecordPlacement(PalletPositionSnapshot position, DateTimeOffset now)
@@ -132,13 +157,24 @@ public sealed class PalletCycle
         DateTimeOffset startedAt,
         DateTimeOffset updatedAt,
         DateTimeOffset? endedAt,
-        DateTimeOffset? clearedAt)
+        DateTimeOffset? clearedAt,
+        string? documentNo = null,
+        string? businessDate = null,
+        PalletCyclePalletSnapshot? pallet = null)
     {
+        var localStart = startedAt.ToLocalTime();
         var cycle = new PalletCycle
         {
             Id = id,
+            DocumentNo = string.IsNullOrWhiteSpace(documentNo)
+                ? $"PRD-{localStart.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{id.ToString("N")[..4].ToUpperInvariant()}"
+                : documentNo.Trim(),
+            BusinessDate = string.IsNullOrWhiteSpace(businessDate)
+                ? localStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : businessDate.Trim(),
             PalletStationId = palletStationId,
             Material = material,
+            Pallet = pallet,
             Recipe = recipe,
             Status = status,
             StartedBy = startedBy,

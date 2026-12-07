@@ -23,6 +23,7 @@ internal sealed class PalletStationEntity
     [SugarColumn(ColumnName = "is_pallet_present")] public bool IsPalletPresent { get; set; }
     [SugarColumn(ColumnName = "dispatch_mode")] public string DispatchMode { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "locked_material_code", IsNullable = true)] public string? LockedMaterialCode { get; set; }
+    [SugarColumn(ColumnName = "pallet_id", IsNullable = true)] public string? PalletId { get; set; }
 
     public static PalletStationEntity FromDomain(PalletStation station) => new()
     {
@@ -39,11 +40,12 @@ internal sealed class PalletStationEntity
         IsPalletPresent = station.IsPalletPresent,
         DispatchMode = station.Configuration.DispatchMode.ToString(),
         LockedMaterialCode = station.Configuration.LockedMaterialCode,
+        PalletId = station.Configuration.PalletId?.ToString("D"),
         CreatedAt = station.CreatedAt.ToString("O"),
         UpdatedAt = station.UpdatedAt.ToString("O"),
     };
 
-    public PalletStation ToDomain(PalletCycle? cycle) => PalletStation.Rehydrate(
+    public PalletStation ToDomain(PalletCycle? cycle, PalletStationPalletBinding? boundPallet = null) => PalletStation.Rehydrate(
         PalletStationId,
         Enum.Parse<PalletStationState>(State, ignoreCase: false),
         StateVersion,
@@ -52,8 +54,10 @@ internal sealed class PalletStationEntity
         BarcodeLabelEntity.Parse(CreatedAt),
         BarcodeLabelEntity.Parse(UpdatedAt),
         new PalletStationConfiguration(Enum.Parse<PalletRouteDomain>(RouteDomain), ZoneName, DisplayOrder, PlcIndex,
-            IsEnabled, Enum.Parse<PalletDispatchMode>(DispatchMode), LockedMaterialCode),
-        IsPalletPresent);
+            IsEnabled, Enum.Parse<PalletDispatchMode>(DispatchMode), LockedMaterialCode,
+            Guid.TryParse(PalletId, out var parsedPalletId) ? parsedPalletId : null),
+        IsPalletPresent,
+        boundPallet);
 }
 
 [SugarTable("pallet_cycles")]
@@ -78,6 +82,15 @@ internal sealed class PalletCycleEntity
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "ended_at", IsNullable = true)] public string? EndedAt { get; set; }
     [SugarColumn(ColumnName = "cleared_at", IsNullable = true)] public string? ClearedAt { get; set; }
+    [SugarColumn(ColumnName = "document_no", IsNullable = true)] public string? DocumentNo { get; set; }
+    [SugarColumn(ColumnName = "business_date", IsNullable = true)] public string? BusinessDate { get; set; }
+    [SugarColumn(ColumnName = "pallet_id", IsNullable = true)] public string? PalletId { get; set; }
+    [SugarColumn(ColumnName = "pallet_code", IsNullable = true)] public string? PalletCode { get; set; }
+    [SugarColumn(ColumnName = "pallet_name", IsNullable = true)] public string? PalletName { get; set; }
+    [SugarColumn(ColumnName = "pallet_dimensions", IsNullable = true)] public string? PalletDimensions { get; set; }
+    [SugarColumn(ColumnName = "pallet_max_load_kg", IsNullable = true)] public double? PalletMaxLoadKg { get; set; }
+
+    private sealed record PalletDimensionsJson(decimal? LengthMm, decimal? WidthMm, decimal? HeightMm);
 
     public static PalletCycleEntity FromDomain(PalletCycle cycle, JsonSerializerOptions options) => new()
     {
@@ -105,27 +118,65 @@ internal sealed class PalletCycleEntity
         UpdatedAt = cycle.UpdatedAt.ToString("O"),
         EndedAt = cycle.EndedAt?.ToString("O"),
         ClearedAt = cycle.ClearedAt?.ToString("O"),
+        DocumentNo = cycle.DocumentNo,
+        BusinessDate = cycle.BusinessDate,
+        PalletId = cycle.Pallet?.PalletId?.ToString("D"),
+        PalletCode = cycle.Pallet?.Code,
+        PalletName = cycle.Pallet?.Name,
+        PalletDimensions = cycle.Pallet is null
+            ? null
+            : JsonSerializer.Serialize(new
+            {
+                lengthMm = cycle.Pallet.LengthMm,
+                widthMm = cycle.Pallet.WidthMm,
+                heightMm = cycle.Pallet.HeightMm,
+            }, options),
+        PalletMaxLoadKg = cycle.Pallet?.MaxLoadKg is { } load ? (double)load : null,
     };
 
     public PalletCycle ToDomain(
         IReadOnlyList<PalletPlacementEntity> placements,
-        JsonSerializerOptions options) => PalletCycle.Rehydrate(
-        Guid.Parse(PalletCycleId),
-        PalletStationId,
-        new PalletCycleMaterial(FinishedMaterialId is null ? null : Guid.Parse(FinishedMaterialId), FinishedMaterialCode, FinishedMaterialName),
-        JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
-            ?? throw new InvalidDataException($"PalletCycle '{PalletCycleId}' has an invalid Recipe snapshot."),
-        Enum.Parse<PalletCycleStatus>(Status, ignoreCase: false),
-        placements.Select(item => item.ToDomain()).ToArray(),
-        StartedBy,
-        ClearReason,
-        ClearedBy,
-        ClearDeviceResult,
-        Version,
-        BarcodeLabelEntity.Parse(StartedAt),
-        BarcodeLabelEntity.Parse(UpdatedAt),
-        BarcodeLabelEntity.ParseNullable(EndedAt),
-        BarcodeLabelEntity.ParseNullable(ClearedAt));
+        JsonSerializerOptions options)
+    {
+        PalletCyclePalletSnapshot? palletSnapshot = null;
+        if (!string.IsNullOrWhiteSpace(PalletCode) || !string.IsNullOrWhiteSpace(PalletId))
+        {
+            PalletDimensionsJson? dims = null;
+            if (!string.IsNullOrWhiteSpace(PalletDimensions))
+            {
+                dims = JsonSerializer.Deserialize<PalletDimensionsJson>(PalletDimensions, options);
+            }
+            palletSnapshot = new PalletCyclePalletSnapshot(
+                Guid.TryParse(PalletId, out var parsedId) ? parsedId : null,
+                PalletCode ?? string.Empty,
+                PalletName ?? string.Empty,
+                dims?.LengthMm,
+                dims?.WidthMm,
+                dims?.HeightMm,
+                PalletMaxLoadKg.HasValue ? (decimal)PalletMaxLoadKg.Value : null);
+        }
+
+        return PalletCycle.Rehydrate(
+            Guid.Parse(PalletCycleId),
+            PalletStationId,
+            new PalletCycleMaterial(FinishedMaterialId is null ? null : Guid.Parse(FinishedMaterialId), FinishedMaterialCode, FinishedMaterialName),
+            JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
+                ?? throw new InvalidDataException($"PalletCycle '{PalletCycleId}' has an invalid Recipe snapshot."),
+            Enum.Parse<PalletCycleStatus>(Status, ignoreCase: false),
+            placements.Select(item => item.ToDomain()).ToArray(),
+            StartedBy,
+            ClearReason,
+            ClearedBy,
+            ClearDeviceResult,
+            Version,
+            BarcodeLabelEntity.Parse(StartedAt),
+            BarcodeLabelEntity.Parse(UpdatedAt),
+            BarcodeLabelEntity.ParseNullable(EndedAt),
+            BarcodeLabelEntity.ParseNullable(ClearedAt),
+            DocumentNo,
+            BusinessDate,
+            palletSnapshot);
+    }
 }
 
 [SugarTable("pallet_placements")]

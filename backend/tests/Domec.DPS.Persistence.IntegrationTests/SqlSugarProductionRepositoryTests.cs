@@ -116,6 +116,71 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
         Assert.Equal(1, changed.TotalPlacedCount);
     }
 
+    [Fact]
+    public async Task DocumentNumberGenerator_and_PalletBinding_Orders_and_DeleteProtection()
+    {
+        var generator = _provider.GetRequiredService<Domec.DPS.Application.Common.IDocumentNumberGenerator>();
+        var pallets = _provider.GetRequiredService<Domec.DPS.Application.Pallets.IPalletRepository>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var recipes = _provider.GetRequiredService<IRecipeRepository>();
+
+        var day1 = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.FromHours(8));
+        var day2 = day1.AddDays(1);
+        Assert.Equal("PRD-20261207-0001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
+        Assert.Equal("PRD-20261207-0002", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
+        Assert.Equal("PRD-20261208-0001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day2, CancellationToken.None));
+
+        var pallet = Domec.DPS.Domain.Pallets.Pallet.Create(
+            Guid.NewGuid(),
+            "PLT-1210",
+            "1200×1000标准托盘",
+            "A",
+            Domec.DPS.Domain.Pallets.PalletStatus.Active,
+            1200m,
+            1000m,
+            150m,
+            1500m,
+            null,
+            Now);
+        await pallets.SaveAsync(pallet, null, CancellationToken.None);
+
+        var recipe = await SavePublishedRecipeAsync(recipes);
+        var station = (await production.FindPalletStationAsync("A102", CancellationToken.None))!;
+        var version = station.StateVersion;
+        station.SetPalletPresence(true, Now, version, pallet.Id);
+        await production.UpdatePalletStationAsync(station, version, Cursor(20), CancellationToken.None);
+
+        var loaded = (await production.FindPalletStationAsync("A102", CancellationToken.None))!;
+        Assert.Equal(pallet.Id, loaded.Configuration.PalletId);
+        Assert.Equal("PLT-1210", loaded.BoundPallet?.Code);
+
+        var docNo = await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None);
+        var palletSnapshot = new PalletCyclePalletSnapshot(
+            pallet.Id, pallet.Code, pallet.Name, pallet.LengthMm, pallet.WidthMm, pallet.HeightMm, pallet.MaxLoadKg);
+        loaded.StartCycle(
+            Guid.NewGuid(),
+            RecipeProductionSnapshot.Capture(recipe),
+            new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, "FG-01", "Finished"),
+            "operator",
+            Now,
+            loaded.StateVersion,
+            docNo,
+            "2026-12-07",
+            palletSnapshot);
+        await production.StartPalletCycleAsync(loaded, loaded.StateVersion - 1, Cursor(21), CancellationToken.None);
+
+        var orderPage = await production.ReadProductionOrdersAsync(
+            new ProductionOrderQuery(1, 20, "2026-12-07", null, pallet.Id, null, docNo),
+            CancellationToken.None);
+        var order = Assert.Single(orderPage.Items);
+        Assert.Equal(docNo, order.DocumentNo);
+        Assert.Equal("PLT-1210", order.Pallet?.Code);
+        Assert.Equal(1, orderPage.Summary.ActiveOrders);
+
+        var refCount = await pallets.CountRuntimeReferencesAsync("PLT-1210", CancellationToken.None);
+        Assert.True(refCount >= 2);
+    }
+
     private static async Task<RecipeVersion> SavePublishedRecipeAsync(IRecipeRepository repository)
     {
         var finishedId = Guid.NewGuid();

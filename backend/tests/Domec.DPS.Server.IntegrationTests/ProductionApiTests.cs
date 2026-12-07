@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Materials;
 using Domec.DPS.Domain.Materials;
@@ -40,12 +41,13 @@ public sealed class ProductionApiTests
         await SetAntiforgeryAsync(client);
 
         const string path = "/api/v1/pallet-stations/C101";
+        var activePalletId = await SeedActivePalletAsync(factory, "PLT-API-1210");
         await SubmitAndWaitAsync(client, CommandTypes.StationRegister, null, null,
             new StationConfigPayload("C101", PalletRouteDomain.ManualOrAgv, "C区", 21, true, PalletDispatchMode.Auto, null));
         var station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
         Assert.False(station.IsPalletPresent);
         Assert.Null(station.PlcIndex);
-        var start = new PalletStartCyclePayload("C101", "FG-API");
+        var start = new PalletStartCyclePayload("C101", "FG-API", activePalletId);
         using var blocked = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.PalletStartCycle}",
             Request(Guid.NewGuid(), station.StateVersion, null, start));
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
@@ -75,11 +77,19 @@ public sealed class ProductionApiTests
         var active = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
         Assert.Equal(PalletStationState.Active, active.State);
         Assert.Equal("FG-API", active.CurrentCycle!.FinishedMaterialCode);
+        Assert.Equal("PLT-API-1210", active.CurrentCycle.PalletCode);
+        Assert.StartsWith("PRD-", active.CurrentCycle.DocumentNo, StringComparison.Ordinal);
         Assert.Equal(recipe.Id, active.CurrentCycle.RecipeVersionId);
         Assert.Equal(recipe.ContentHash, active.CurrentCycle.Recipe.ContentHash);
         Assert.NotEmpty(active.CurrentCycle.Recipe.Positions);
         var summary = await client.GetFromJsonAsync<PalletStationPageResponse>("/api/v1/pallet-stations?search=C101");
         Assert.Empty(Assert.Single(summary!.Items).CurrentCycle!.Recipe.Positions);
+
+        var orderPage = await client.GetFromJsonAsync<ProductionOrderPageResponse>(
+            $"/api/v1/production-orders?businessDate={active.CurrentCycle.BusinessDate}&palletId={activePalletId}");
+        var order = Assert.Single(orderPage!.Items);
+        Assert.Equal(active.CurrentCycle.DocumentNo, order.DocumentNo);
+        Assert.Equal("PLT-API-1210", order.PalletCode);
 
         using (var reauthenticate = await client.PostAsJsonAsync("/api/v1/auth/reauthenticate", new ReauthenticateRequest(password)))
             Assert.Equal(HttpStatusCode.OK, reauthenticate.StatusCode);
@@ -92,6 +102,26 @@ public sealed class ProductionApiTests
         var cleared = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
         Assert.Equal(PalletStationState.Empty, cleared.State);
         Assert.False(cleared.IsPalletPresent);
+    }
+
+    private static async Task<Guid> SeedActivePalletAsync(DpsWebApplicationFactory factory, string code)
+    {
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPalletRepository>();
+        var pallet = Domec.DPS.Domain.Pallets.Pallet.Create(
+            Guid.NewGuid(),
+            code,
+            "集成测试托盘",
+            "A",
+            Domec.DPS.Domain.Pallets.PalletStatus.Active,
+            1200m,
+            1000m,
+            150m,
+            1500m,
+            null,
+            DateTimeOffset.UtcNow);
+        await repository.SaveAsync(pallet, null, CancellationToken.None);
+        return pallet.Id;
     }
 
     private static async Task<RecipeVersion> SeedPublishedRecipeAsync(DpsWebApplicationFactory factory, string? ruleSetVersion = null)

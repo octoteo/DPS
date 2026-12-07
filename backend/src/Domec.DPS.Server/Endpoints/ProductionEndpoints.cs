@@ -33,6 +33,20 @@ internal static class ProductionEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
+        var orders = endpoints.MapGroup("/api/v1/production-orders")
+            .WithTags("Pallets")
+            .RequireAuthorization(Permissions.ProductionRead);
+        orders.MapGet("", ReadProductionOrdersAsync)
+            .Produces<ProductionOrderPageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+        orders.MapGet("/{palletCycleId:guid}", ReadProductionOrderAsync)
+            .Produces<PalletCycleResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
         var labels = endpoints.MapGroup("/api/v1/labels")
             .WithTags("Labels")
             .RequireAuthorization(Permissions.InspectionRead);
@@ -89,6 +103,55 @@ internal static class ProductionEndpoints
             records.Page, records.PageSize, records.Total,
             records.MaterialTotals.Select(item => new CompletedMaterialTotalResponse(item.FinishedMaterialCode, item.FinishedMaterialName,
                 item.Pallets, item.Boxes)).ToArray()));
+    }
+
+    private static async Task<IResult> ReadProductionOrdersAsync(
+        int? page,
+        int? pageSize,
+        string? businessDate,
+        PalletCycleStatus? status,
+        Guid? palletId,
+        string? palletStationId,
+        string? search,
+        IProductionRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var number = page ?? 1;
+        var size = pageSize ?? 20;
+        if (number < 1 || size is < 1 or > 200 || number > int.MaxValue / size)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["pagination"] = ["页码必须从 1 开始，每页显示 1 至 200 条记录。"],
+            });
+        }
+
+        DomainProduction.PalletCycleStatus? domainStatus = status.HasValue
+            ? Enum.Parse<DomainProduction.PalletCycleStatus>(status.Value.ToString(), ignoreCase: false)
+            : null;
+        var result = await repository.ReadProductionOrdersAsync(
+            new ProductionOrderQuery(number, size, businessDate, domainStatus, palletId, palletStationId, search),
+            cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(new ProductionOrderPageResponse(
+            result.Items.Select(cycle => ProductionContractMapper.PalletCycle(cycle, includeLayout: false)).ToArray(),
+            result.Page,
+            result.PageSize,
+            result.Total,
+            new ProductionOrderSummaryResponse(
+                result.Summary.TotalOrders,
+                result.Summary.ActiveOrders,
+                result.Summary.CompletedOrders,
+                result.Summary.TotalBoxes)));
+    }
+
+    private static async Task<IResult> ReadProductionOrderAsync(
+        Guid palletCycleId,
+        IProductionRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var cycle = await repository.FindPalletCycleAsync(palletCycleId, cancellationToken).ConfigureAwait(false);
+        return cycle is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.PalletCycle(cycle, includeLayout: true));
     }
 
     private static async Task<IResult> ReadPalletStationsAsync(
@@ -343,7 +406,18 @@ internal static class ProductionContractMapper
         station.Configuration.IsEnabled,
         station.IsPalletPresent,
         Parse<PalletDispatchMode>(station.Configuration.DispatchMode),
-        station.Configuration.LockedMaterialCode);
+        station.Configuration.LockedMaterialCode,
+        station.BoundPallet is { } pallet
+            ? new PalletBindingSnapshotResponse(
+                pallet.PalletId,
+                pallet.Code,
+                pallet.Name,
+                pallet.Area,
+                pallet.LengthMm,
+                pallet.WidthMm,
+                pallet.HeightMm,
+                pallet.MaxLoadKg)
+            : null);
 
     public static PalletCycleResponse PalletCycle(DomainProduction.PalletCycle cycle, bool includeLayout) => new(
         cycle.Id,
@@ -369,7 +443,16 @@ internal static class ProductionContractMapper
         cycle.StartedAt,
         cycle.UpdatedAt,
         cycle.EndedAt,
-        cycle.ClearedAt);
+        cycle.ClearedAt,
+        cycle.DocumentNo,
+        cycle.BusinessDate,
+        cycle.Pallet?.PalletId,
+        cycle.Pallet?.Code,
+        cycle.Pallet?.Name,
+        cycle.Pallet?.LengthMm,
+        cycle.Pallet?.WidthMm,
+        cycle.Pallet?.HeightMm,
+        cycle.Pallet?.MaxLoadKg);
 
     private static RecipeProductionSnapshotResponse Recipe(DomainProduction.RecipeProductionSnapshot recipe, bool includeLayout = true) => new(
         recipe.RecipeVersionId,

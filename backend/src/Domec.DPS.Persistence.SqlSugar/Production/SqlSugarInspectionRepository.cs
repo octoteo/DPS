@@ -1,14 +1,18 @@
 using System.Text.Json;
+using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Persistence.SqlSugar.Commands;
+using Domec.DPS.Persistence.SqlSugar.Common;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Production;
 
-internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : IInspectionRepository
+internal sealed class SqlSugarInspectionRepository(
+    ISqlSugarClient database,
+    IDocumentNumberGenerator? documentNumberGenerator = null) : IInspectionRepository
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -786,12 +790,21 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 if (cycleStart is not null)
                 {
                     var station = PalletStationEntity.FromDomain(cycleStart.Station);
-                    database.Insertable(PalletCycleEntity.FromDomain(cycleStart.Station.CurrentCycle!, JsonOptions)).ExecuteCommand();
                     if (database.Updateable(station).Where(current => current.PalletStationId == station.PalletStationId &&
                         current.State == "Empty" && current.StateVersion == cycleStart.ExpectedStateVersion).ExecuteCommand() != 1)
                     {
                         throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请刷新工位状态后重试。");
                     }
+                    var cycle = cycleStart.Station.CurrentCycle!;
+                    if (cycle.NeedsFormalDocumentNumber && documentNumberGenerator is not null)
+                    {
+                        var docNo = documentNumberGenerator is SqlSugarDocumentNumberGenerator sqlGen
+                            ? sqlGen.NextSync(DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken)
+                            : documentNumberGenerator.NextAsync(
+                                DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken).AsTask().GetAwaiter().GetResult();
+                        cycle.AssignDocumentNo(docNo);
+                    }
+                    database.Insertable(PalletCycleEntity.FromDomain(cycle, JsonOptions)).ExecuteCommand();
                 }
                 taskSeq = AllocateResultSeq("place-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);

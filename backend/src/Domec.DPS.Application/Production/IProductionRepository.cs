@@ -21,6 +21,9 @@ public interface IProductionRepository
 
     ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken);
 
+    ValueTask<ProductionOrderPage> ReadProductionOrdersAsync(ProductionOrderQuery query, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new ProductionOrderPage([], query.Page, query.PageSize, 0, new ProductionOrderSummary(0, 0, 0, 0)));
+
     ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask StartPalletCycleAsync(
@@ -47,3 +50,25 @@ public sealed record PalletCyclePage(IReadOnlyList<PalletCycle> Items, int Page,
     IReadOnlyList<CompletedMaterialTotal> MaterialTotals);
 
 public sealed record CompletedMaterialTotal(string FinishedMaterialCode, string? FinishedMaterialName, int Pallets, long Boxes);
+
+public sealed record ProductionOrderQuery(
+    int Page,
+    int PageSize,
+    string? BusinessDate = null,
+    PalletCycleStatus? Status = null,
+    Guid? PalletId = null,
+    string? PalletStationId = null,
+    string? Search = null);
+
+public sealed record ProductionOrderSummary(
+    int TotalOrders,
+    int ActiveOrders,
+    int CompletedOrders,
+    long TotalBoxes);
+
+public sealed record ProductionOrderPage(
+    IReadOnlyList<PalletCycle> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    ProductionOrderSummary Summary);

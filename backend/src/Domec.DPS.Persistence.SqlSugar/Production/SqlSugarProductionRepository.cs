@@ -1,15 +1,20 @@
 using System.Text.Json;
+using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Persistence.SqlSugar.Commands;
+using Domec.DPS.Persistence.SqlSugar.Common;
+using Domec.DPS.Persistence.SqlSugar.Pallets;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Production;
 
 internal sealed class SqlSugarProductionRepository(
-    ISqlSugarClient database, DatabasePalletStationTopologyProvider topology) : IProductionRepository
+    ISqlSugarClient database,
+    DatabasePalletStationTopologyProvider topology,
+    IDocumentNumberGenerator? documentNumberGenerator = null) : IProductionRepository
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -26,12 +31,10 @@ internal sealed class SqlSugarProductionRepository(
     public ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<PalletStation> stations = database.Queryable<PalletStationEntity>()
+        var entities = database.Queryable<PalletStationEntity>()
             .OrderBy(entity => entity.PalletStationId, OrderByType.Asc)
-            .ToList()
-            .Select(ToDomain)
-            .ToArray();
-        return ValueTask.FromResult(stations);
+            .ToList();
+        return ValueTask.FromResult<IReadOnlyList<PalletStation>>(ToDomainBatch(entities));
     }
 
     public ValueTask<IReadOnlyList<PalletStation>> ReadBoundPalletStationsAsync(CancellationToken cancellationToken)
@@ -39,13 +42,11 @@ internal sealed class SqlSugarProductionRepository(
         cancellationToken.ThrowIfCancellationRequested();
         var ids = topology.GetBoundStationIds().ToArray();
         if (ids.Length == 0) return ValueTask.FromResult<IReadOnlyList<PalletStation>>([]);
-        IReadOnlyList<PalletStation> stations = database.Queryable<PalletStationEntity>()
+        var entities = database.Queryable<PalletStationEntity>()
             .Where(entity => entity.PlcIndex != null && ids.Contains(entity.PalletStationId))
             .OrderBy(entity => entity.PlcIndex)
-            .ToList()
-            .Select(ToDomain)
-            .ToArray();
-        return ValueTask.FromResult(stations);
+            .ToList();
+        return ValueTask.FromResult<IReadOnlyList<PalletStation>>(ToDomainBatch(entities));
     }
 
     public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken)
@@ -78,6 +79,134 @@ internal sealed class SqlSugarProductionRepository(
         return ValueTask.FromResult(new PalletCyclePage(items, page, pageSize, total, materialTotals));
     }
 
+    public ValueTask<ProductionOrderPage> ReadProductionOrdersAsync(ProductionOrderQuery query, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = ApplyOrderFilters(database.Queryable<PalletCycleEntity>(), query);
+        var total = source.Count();
+        var entities = source
+            .OrderByDescending(entity => entity.StartedAt)
+            .OrderByDescending(entity => entity.PalletCycleId)
+            .ToPageList(query.Page, query.PageSize);
+        var items = ToCycleDomainBatch(entities);
+
+        var summaryCycles = ApplyOrderFilters(database.Queryable<PalletCycleEntity>(), query)
+            .Select(entity => entity.Status)
+            .ToList();
+        var activeCount = summaryCycles.Count(status =>
+            status == nameof(PalletCycleStatus.Active) || status == nameof(PalletCycleStatus.Clearing));
+        var completedCount = summaryCycles.Count(status =>
+            status == nameof(PalletCycleStatus.Completed) || status == nameof(PalletCycleStatus.ForceEnded));
+        var totalBoxes = CountFilteredBoxes(query);
+
+        return ValueTask.FromResult(new ProductionOrderPage(
+            items,
+            query.Page,
+            query.PageSize,
+            total,
+            new ProductionOrderSummary(summaryCycles.Count, activeCount, completedCount, totalBoxes)));
+    }
+
+    private static ISugarQueryable<PalletCycleEntity> ApplyOrderFilters(
+        ISugarQueryable<PalletCycleEntity> source,
+        ProductionOrderQuery query)
+    {
+        if (!string.IsNullOrWhiteSpace(query.BusinessDate))
+        {
+            var date = query.BusinessDate.Trim();
+            source = source.Where(entity => entity.BusinessDate == date);
+        }
+        if (query.Status is { } status)
+        {
+            var statusStr = status.ToString();
+            source = source.Where(entity => entity.Status == statusStr);
+        }
+        if (query.PalletId is { } palletId && palletId != Guid.Empty)
+        {
+            var palletIdStr = palletId.ToString("D");
+            source = source.Where(entity => entity.PalletId == palletIdStr);
+        }
+        if (!string.IsNullOrWhiteSpace(query.PalletStationId))
+        {
+            var stationId = query.PalletStationId.Trim().ToUpperInvariant();
+            source = source.Where(entity => entity.PalletStationId == stationId);
+        }
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim();
+            source = source.Where(entity =>
+                (entity.DocumentNo != null && entity.DocumentNo.Contains(term)) ||
+                entity.PalletStationId.Contains(term) ||
+                entity.FinishedMaterialCode.Contains(term) ||
+                (entity.FinishedMaterialName != null && entity.FinishedMaterialName.Contains(term)) ||
+                (entity.PalletCode != null && entity.PalletCode.Contains(term)) ||
+                (entity.PalletName != null && entity.PalletName.Contains(term)));
+        }
+        return source;
+    }
+
+    private long CountFilteredBoxes(ProductionOrderQuery query)
+    {
+        var conditions = new List<string>();
+        var parameters = new List<SugarParameter>();
+        if (!string.IsNullOrWhiteSpace(query.BusinessDate))
+        {
+            conditions.Add("c.business_date = @businessDate");
+            parameters.Add(new SugarParameter("@businessDate", query.BusinessDate.Trim()));
+        }
+        if (query.Status is { } status)
+        {
+            conditions.Add("c.status = @status");
+            parameters.Add(new SugarParameter("@status", status.ToString()));
+        }
+        if (query.PalletId is { } palletId && palletId != Guid.Empty)
+        {
+            conditions.Add("c.pallet_id = @palletId");
+            parameters.Add(new SugarParameter("@palletId", palletId.ToString("D")));
+        }
+        if (!string.IsNullOrWhiteSpace(query.PalletStationId))
+        {
+            conditions.Add("c.pallet_station_id = @stationId");
+            parameters.Add(new SugarParameter("@stationId", query.PalletStationId.Trim().ToUpperInvariant()));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            conditions.Add(
+                """
+                (INSTR(COALESCE(c.document_no, ''), @search) > 0
+                 OR INSTR(c.pallet_station_id, @search) > 0
+                 OR INSTR(c.finished_material_code, @search) > 0
+                 OR INSTR(COALESCE(c.finished_material_name, ''), @search) > 0
+                 OR INSTR(COALESCE(c.pallet_code, ''), @search) > 0
+                 OR INSTR(COALESCE(c.pallet_name, ''), @search) > 0)
+                """);
+            parameters.Add(new SugarParameter("@search", query.Search.Trim()));
+        }
+        var whereSql = conditions.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", conditions);
+        return database.Ado.GetLong(
+            $"""
+            SELECT COUNT(p.global_sequence)
+            FROM pallet_placements p
+            INNER JOIN pallet_cycles c ON c.pallet_cycle_id = p.pallet_cycle_id
+            {whereSql};
+            """,
+            parameters.ToArray());
+    }
+
+    private PalletCycle[] ToCycleDomainBatch(List<PalletCycleEntity> entities)
+    {
+        if (entities.Count == 0) return [];
+        var cycleIds = entities.Select(entity => entity.PalletCycleId).ToArray();
+        var placementLookup = database.Queryable<PalletPlacementEntity>()
+            .Where(item => cycleIds.Contains(item.PalletCycleId))
+            .OrderBy(item => item.GlobalSequence, OrderByType.Asc)
+            .ToList()
+            .ToLookup(item => item.PalletCycleId, StringComparer.OrdinalIgnoreCase);
+
+        return entities.Select(entity =>
+            entity.ToDomain(placementLookup[entity.PalletCycleId].ToArray(), JsonOptions)).ToArray();
+    }
+
     public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -105,7 +234,6 @@ internal sealed class SqlSugarProductionRepository(
             "PalletCycle start transaction failed.",
             () =>
             {
-                database.Insertable(PalletCycleEntity.FromDomain(cycle, JsonOptions)).ExecuteCommand();
                 var entity = PalletStationEntity.FromDomain(station);
                 var updated = database.Updateable(entity)
                     .Where(current =>
@@ -117,6 +245,15 @@ internal sealed class SqlSugarProductionRepository(
                 {
                     throw PalletVersionConflict(station.Id, expectedStateVersion);
                 }
+                if (cycle.NeedsFormalDocumentNumber && documentNumberGenerator is not null)
+                {
+                    var docNo = documentNumberGenerator is SqlSugarDocumentNumberGenerator sqlGen
+                        ? sqlGen.NextSync(DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken)
+                        : documentNumberGenerator.NextAsync(
+                            DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken).AsTask().GetAwaiter().GetResult();
+                    cycle.AssignDocumentNo(docNo);
+                }
+                database.Insertable(PalletCycleEntity.FromDomain(cycle, JsonOptions)).ExecuteCommand();
             },
             PalletChangedOutbox(station, cursor));
         return ValueTask.CompletedTask;
@@ -170,12 +307,69 @@ internal sealed class SqlSugarProductionRepository(
         public long Boxes { get; set; }
     }
 
+    private PalletStation[] ToDomainBatch(List<PalletStationEntity> entities)
+    {
+        if (entities.Count == 0) return [];
+        var palletIds = entities
+            .Select(entity => entity.PalletId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var palletMap = palletIds.Length == 0
+            ? new Dictionary<string, PalletStationPalletBinding>(StringComparer.OrdinalIgnoreCase)
+            : database.Queryable<PalletEntity>()
+                .Where(p => palletIds.Contains(p.PalletId))
+                .ToList()
+                .ToDictionary(
+                    p => p.PalletId,
+                    p => new PalletStationPalletBinding(
+                        Guid.Parse(p.PalletId),
+                        p.Code,
+                        p.Name,
+                        p.Area,
+                        p.LengthMm is { } l ? (decimal)l : null,
+                        p.WidthMm is { } w ? (decimal)w : null,
+                        p.HeightMm is { } h ? (decimal)h : null,
+                        p.MaxLoadKg is { } m ? (decimal)m : null),
+                    StringComparer.OrdinalIgnoreCase);
+
+        return entities.Select(entity =>
+        {
+            var cycle = entity.CurrentCycleId is null
+                ? null
+                : database.Queryable<PalletCycleEntity>().InSingle(entity.CurrentCycleId);
+            PalletStationPalletBinding? binding = null;
+            if (!string.IsNullOrWhiteSpace(entity.PalletId))
+            {
+                palletMap.TryGetValue(entity.PalletId, out binding);
+            }
+            return entity.ToDomain(cycle is null ? null : ToDomain(cycle), binding);
+        }).ToArray();
+    }
+
     private PalletStation ToDomain(PalletStationEntity station)
     {
         var cycle = station.CurrentCycleId is null
             ? null
             : database.Queryable<PalletCycleEntity>().InSingle(station.CurrentCycleId);
-        return station.ToDomain(cycle is null ? null : ToDomain(cycle));
+        PalletStationPalletBinding? binding = null;
+        if (!string.IsNullOrWhiteSpace(station.PalletId))
+        {
+            var pallet = database.Queryable<PalletEntity>().InSingle(station.PalletId);
+            if (pallet is not null)
+            {
+                binding = new PalletStationPalletBinding(
+                    Guid.Parse(pallet.PalletId),
+                    pallet.Code,
+                    pallet.Name,
+                    pallet.Area,
+                    pallet.LengthMm is { } l ? (decimal)l : null,
+                    pallet.WidthMm is { } w ? (decimal)w : null,
+                    pallet.HeightMm is { } h ? (decimal)h : null,
+                    pallet.MaxLoadKg is { } m ? (decimal)m : null);
+            }
+        }
+        return station.ToDomain(cycle is null ? null : ToDomain(cycle), binding);
     }
 
     private PalletCycle ToDomain(PalletCycleEntity cycle)

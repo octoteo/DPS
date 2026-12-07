@@ -77,6 +77,8 @@
     { "queryType": "RecipeDetail", "method": "GET", "path": "/api/v1/recipes/{recipeVersionId}", "permission": "Recipe.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "RecipeLayoutCandidates", "method": "GET", "path": "/api/v1/recipes/layout-candidates", "permission": "Recipe.Edit", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "CompletedPalletCycleList", "method": "GET", "path": "/api/v1/pallet-cycles/completed", "permission": "Report.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
+    { "queryType": "ProductionOrderList", "method": "GET", "path": "/api/v1/production-orders", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
+    { "queryType": "ProductionOrderDetail", "method": "GET", "path": "/api/v1/production-orders/{palletCycleId}", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "PalletStationList", "method": "GET", "path": "/api/v1/pallet-stations", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "PalletStationDetail", "method": "GET", "path": "/api/v1/pallet-stations/{palletStationId}", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "LabelList", "method": "GET", "path": "/api/v1/labels", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },

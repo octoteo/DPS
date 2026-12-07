@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0048";
+    public const string CurrentVersion = "0049";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -138,7 +138,7 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "pallet_station_id", "state", "state_version", "current_cycle_id", "blocked_reason",
                 "created_at", "updated_at", "route_domain", "zone_name", "display_order", "plc_index",
-                "is_enabled", "is_pallet_present", "dispatch_mode", "locked_material_code",
+                "is_enabled", "is_pallet_present", "dispatch_mode", "locked_material_code", "pallet_id",
             ],
             ["pallet_cycles"] =
             [
@@ -146,7 +146,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "finished_material_id", "finished_material_code", "finished_material_name", "packaging_material_code",
                 "packaging_dimensions", "recipe_snapshot_json", "status", "started_by", "clear_reason",
                 "cleared_by", "clear_device_result", "version", "started_at", "updated_at", "ended_at",
-                "cleared_at",
+                "cleared_at", "document_no", "business_date", "pallet_id", "pallet_code", "pallet_name",
+                "pallet_dimensions", "pallet_max_load_kg",
+            ],
+            ["document_number_sequences"] =
+            [
+                "doc_type", "period_key", "current_seq", "updated_at",
             ],
             ["pallet_placements"] =
             [
@@ -252,7 +257,11 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_recipe_material_dependencies",
         "ix_pallet_cycles_station_started",
         "ix_pallet_cycles_ended",
+        "ix_pallet_cycles_business_date",
+        "ux_pallet_cycles_document_no",
+        "ix_pallet_cycles_pallet_id",
         "ux_pallet_stations_plc_index",
+        "ix_pallet_stations_pallet_id",
         "ux_pallet_placements_cycle_sequence",
         "ix_barcode_labels_status_updated",
         "ix_barcode_labels_binding_source",
@@ -2305,13 +2314,14 @@ internal sealed class BusinessDatabaseMigrator(
                 "56200F08C856F822E4CD2DF6C47BF5E2C61C069C14A40A7234C1E35D9A33202B",
                 "71CE428F12166CBC14F0F43686F6E13557767B25AC908FEA38E087364F3F0838"
             ]),
-        new("0048", "Replace production batches with station scheduling", ReadProductionManagementMigration()),
+        new("0048", "Replace production batches with station scheduling", ReadEmbeddedMigration("0048_production_management_replace_batches.sql")),
+        new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
     ];
 
-    private static string ReadProductionManagementMigration()
+    private static string ReadEmbeddedMigration(string fileName)
     {
         using var stream = typeof(BusinessDatabaseMigrator).Assembly.GetManifestResourceStream(
-            "Domec.DPS.Persistence.SqlSugar.Migrations.0048_production_management_replace_batches.sql")!;
+            $"Domec.DPS.Persistence.SqlSugar.Migrations.{fileName}")!;
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal);
     }

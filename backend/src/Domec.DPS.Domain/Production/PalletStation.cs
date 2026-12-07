@@ -7,6 +7,7 @@ public sealed class PalletStation
     private PalletStation() { }
 
     public PalletStationConfiguration Configuration { get; private set; } = null!;
+    public PalletStationPalletBinding? BoundPallet { get; private set; }
     public bool IsPalletPresent { get; private set; }
 
     public string Id { get; private set; } = string.Empty;
@@ -34,7 +35,10 @@ public sealed class PalletStation
         PalletCycleMaterial material,
         string actorUserId,
         DateTimeOffset now,
-        long expectedStateVersion)
+        long expectedStateVersion,
+        string? documentNo = null,
+        string? businessDate = null,
+        PalletCyclePalletSnapshot? pallet = null)
     {
         EnsureVersion(expectedStateVersion);
         if (State != PalletStationState.Empty)
@@ -50,13 +54,21 @@ public sealed class PalletStation
             throw new DomainRuleException("LockedMaterialMismatch", "工位已锁定其他成品，请核对工位调度设置。");
         }
 
+        if (pallet?.PalletId is { } activePalletId)
+        {
+            Configuration = Configuration with { PalletId = activePalletId };
+        }
+
         CurrentCycle = PalletCycle.Create(
             palletCycleId,
             Id,
             recipe,
             material,
             actorUserId,
-            now);
+            now,
+            documentNo,
+            businessDate,
+            pallet);
         State = PalletStationState.Active;
         BlockedReason = null;
         Touch(now);
@@ -162,11 +174,13 @@ public sealed class PalletStation
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
         PalletStationConfiguration configuration,
-        bool isPalletPresent) => new()
+        bool isPalletPresent,
+        PalletStationPalletBinding? boundPallet = null) => new()
         {
             Id = id,
             State = state,
             Configuration = configuration,
+            BoundPallet = boundPallet,
             IsPalletPresent = isPalletPresent,
             StateVersion = stateVersion,
             CurrentCycle = currentCycle,
@@ -174,6 +188,12 @@ public sealed class PalletStation
             CreatedAt = createdAt,
             UpdatedAt = updatedAt,
         };
+
+    public PalletStation WithBoundPallet(PalletStationPalletBinding? boundPallet)
+    {
+        BoundPallet = boundPallet;
+        return this;
+    }
 
     public bool AcceptsMaterial(string code) => Configuration.DispatchMode == PalletDispatchMode.Auto ||
         string.Equals(Configuration.LockedMaterialCode, code, StringComparison.OrdinalIgnoreCase);
@@ -191,7 +211,7 @@ public sealed class PalletStation
         Touch(now);
     }
 
-    public void SetPalletPresence(bool isPresent, DateTimeOffset now, long expectedStateVersion)
+    public void SetPalletPresence(bool isPresent, DateTimeOffset now, long expectedStateVersion, Guid? palletId = null)
     {
         EnsureVersion(expectedStateVersion);
         if (State != PalletStationState.Empty)
@@ -199,6 +219,10 @@ public sealed class PalletStation
             throw new DomainRuleException("EmptyPalletStationRequired", "请先完成当前托盘清线，再更新空盘在位状态。");
         }
         IsPalletPresent = isPresent;
+        if (palletId.HasValue && palletId.Value != Guid.Empty)
+        {
+            Configuration = Configuration with { PalletId = palletId.Value };
+        }
         Touch(now);
     }
 

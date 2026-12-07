@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
@@ -18,7 +19,8 @@ internal sealed class StationCommandExecutor(
     ForkliftOfflineSafetyService forklift,
     IPalletStationMatrixSynchronizer matrix,
     IRuntimeVersionClock clock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IPalletRepository? palletRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -37,6 +39,7 @@ internal sealed class StationCommandExecutor(
                 if (command.ExpectedVersion.HasValue)
                     return CommandExecutionResult.Failed("UnexpectedVersion", "请重新打开新增工位表单后提交。");
                 var config = Parse<StationConfigIntent>(command);
+                await PalletBindingHelper.EnsureOptionalActivePalletAsync(palletRepository, config.PalletId, cancellationToken).ConfigureAwait(false);
                 var station = PalletStation.Create(config.PalletStationId, config.Configuration(null), now);
                 await repository.RegisterPalletStationAsync(station, NextCursor(), cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
@@ -62,12 +65,14 @@ internal sealed class StationCommandExecutor(
 
             if (presence is not null)
             {
-                existing.SetPalletPresence(presence.IsPalletPresent, now, expected);
+                await PalletBindingHelper.EnsureOptionalActivePalletAsync(palletRepository, presence.PalletId, cancellationToken).ConfigureAwait(false);
+                existing.SetPalletPresence(presence.IsPalletPresent, now, expected, presence.PalletId);
                 await repository.UpdatePalletStationAsync(existing, expected, NextCursor(), cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                existing.Configure(settings!.Configuration(existing.Configuration.PlcIndex), now, expected);
+                await PalletBindingHelper.EnsureOptionalActivePalletAsync(palletRepository, settings!.PalletId, cancellationToken).ConfigureAwait(false);
+                existing.Configure(settings.Configuration(existing.Configuration.PlcIndex), now, expected);
                 await repository.UpdatePalletStationConfigurationAsync(existing, expected, NextCursor(), cancellationToken).ConfigureAwait(false);
             }
 

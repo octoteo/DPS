@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
@@ -134,7 +137,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IMaterialBomRepository? bomRepository = null,
     IDeviceInteractionLogger? interactionLogger = null,
     ISystemConfigReader? configReader = null,
-    IPalletStationAllocator? stationAllocator = null) : ISingleWriterCommandExecutor
+    IPalletStationAllocator? stationAllocator = null,
+    IPalletRepository? palletRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IPalletStationAllocator _stationAllocator = stationAllocator ?? new PalletStationAllocator();
@@ -1166,8 +1170,20 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var materialCode = flow.FinishedMaterialCode!;
             var material = materialRepository is null ? null :
                 await materialRepository.FindByCodeAsync(materialCode, cancellationToken).ConfigureAwait(false);
-            target.StartCycle(Guid.NewGuid(), recipe, new PalletCycleMaterial(material?.Id, materialCode, flow.FinishedMaterialName ?? material?.Name),
-                command.ActorUserId, UtcNow(), stationVersion);
+            var now = UtcNow();
+            var palletSnapshot = await PalletBindingHelper.ResolveOptionalActivePalletSnapshotAsync(
+                palletRepository, target.Configuration.PalletId, cancellationToken).ConfigureAwait(false);
+            var businessDate = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            target.StartCycle(
+                Guid.NewGuid(),
+                recipe,
+                new PalletCycleMaterial(material?.Id, materialCode, flow.FinishedMaterialName ?? material?.Name),
+                command.ActorUserId,
+                now,
+                stationVersion,
+                null,
+                businessDate,
+                palletSnapshot);
         }
         var cycle = target.CurrentCycle!;
         var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)

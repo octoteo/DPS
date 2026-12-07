@@ -37,6 +37,8 @@ import type {
   DeploymentSettings,
   PalletStation,
   PalletCycle,
+  ProductionOrderPage,
+  ProductionOrderQueryRequest,
   CompletedMaterialTotal,
   RecoveryCasePage,
   SystemConfigs,
@@ -116,6 +118,8 @@ import {
   RecipeVersionSchema,
   PalletStationPageSchema,
   PalletStationSchema,
+  PalletCycleSchema,
+  ProductionOrderPageSchema,
   CompletedPalletCyclePageSchema,
   BarcodeLabelSchema,
   BarcodeLabelPageSchema,
@@ -216,6 +220,8 @@ export interface QueryPort {
   completedPalletCycles(
     request?: PageRequest,
   ): Promise<PagedResult<PalletCycle> & { materialTotals: CompletedMaterialTotal[] }>
+  productionOrders(request?: ProductionOrderQueryRequest): Promise<ProductionOrderPage>
+  productionOrder(palletCycleId: string): Promise<PalletCycle>
   labels(request?: LabelPageRequest): Promise<BarcodeLabelPage>
   label(barcode: string): Promise<BarcodeLabel>
   previewMesWorkOrderLabels(workOrderCode: string): Promise<MesWorkOrderLabelsPreviewResponse>
@@ -321,7 +327,10 @@ export class QueryClient implements QueryPort {
 
   async materials(request: MaterialPageRequest = {}): Promise<PagedResult<Material>> {
     assertQueryActive('MaterialList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.kind) params.set('kind', request.kind)
     if (request.status) params.set('status', request.status)
     if (request.search?.trim()) params.set('search', request.search.trim())
@@ -338,7 +347,10 @@ export class QueryClient implements QueryPort {
 
   async materialRecipeUsages(id: string, request: PageRequest = {}): Promise<MaterialRecipeUsagePage> {
     assertQueryActive('MaterialRecipeUsages')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     return await this.http.request(
       `/api/v1/materials/${encodeURIComponent(id)}/recipe-usages?${params.toString()}`,
       MaterialRecipeUsagePageSchema,
@@ -347,7 +359,10 @@ export class QueryClient implements QueryPort {
 
   async boms(request: BomHeaderPageRequest = {}): Promise<BomHeaderPageResponse> {
     assertQueryActive('BomList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
     if (request.isEnabled !== undefined) params.set('isEnabled', String(request.isEnabled))
     if (request.hasRecipe !== undefined) params.set('hasRecipe', String(request.hasRecipe))
@@ -363,7 +378,10 @@ export class QueryClient implements QueryPort {
     request: PageRequest & { keyword?: string | undefined } = {},
   ): Promise<UnboundFinishedMaterialPageResponse> {
     assertQueryActive('BomUnboundFinishedMaterials')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
     return await this.http.request(
       `/api/v1/boms/unbound-finished-materials?${params.toString()}`,
@@ -381,7 +399,10 @@ export class QueryClient implements QueryPort {
 
   async pallets(request: PalletPageRequest = {}): Promise<PagedResult<Pallet>> {
     assertQueryActive('PalletList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.area?.trim()) params.set('area', request.area.trim())
     if (request.status) params.set('status', request.status)
     if (request.search?.trim()) params.set('search', request.search.trim())
@@ -395,7 +416,10 @@ export class QueryClient implements QueryPort {
 
   async recipes(request: RecipePageRequest = {}): Promise<PagedResult<RecipeSummary>> {
     assertQueryActive('RecipeList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.lifecycle) params.set('lifecycle', request.lifecycle)
     if (request.search?.trim()) params.set('search', request.search.trim())
     return await this.http.request(
@@ -439,9 +463,37 @@ export class QueryClient implements QueryPort {
     )
   }
 
+  async productionOrders(request: ProductionOrderQueryRequest = {}): Promise<ProductionOrderPage> {
+    assertQueryActive('ProductionOrderList')
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
+    if (request.businessDate?.trim()) params.set('businessDate', request.businessDate.trim())
+    if (request.status) params.set('status', request.status)
+    if (request.palletId?.trim()) params.set('palletId', request.palletId.trim())
+    if (request.palletStationId?.trim()) params.set('palletStationId', request.palletStationId.trim())
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(
+      `/api/v1/production-orders?${params.toString()}`,
+      ProductionOrderPageSchema,
+    )
+  }
+
+  async productionOrder(palletCycleId: string): Promise<PalletCycle> {
+    assertQueryActive('ProductionOrderDetail')
+    return await this.http.request(
+      `/api/v1/production-orders/${encodeURIComponent(palletCycleId)}`,
+      PalletCycleSchema,
+    )
+  }
+
   async labels(request: LabelPageRequest = {}): Promise<BarcodeLabelPage> {
     assertQueryActive('LabelList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
     if (request.source) params.set('source', request.source)
     if (request.bindingStatus) params.set('bindingStatus', request.bindingStatus)
@@ -481,7 +533,10 @@ export class QueryClient implements QueryPort {
 
   async recoveryCases(request: PageRequest = {}): Promise<RecoveryCasePage> {
     assertQueryActive('RecoveryCaseList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     return await this.http.request(
       `/api/v1/recovery-cases?${params.toString()}`,
       PagedResultSchema(RecoveryCaseSchema),
@@ -505,7 +560,10 @@ export class QueryClient implements QueryPort {
 
   async systemConfigs(request: SystemConfigPageRequest = {}): Promise<SystemConfigs> {
     assertQueryActive('SystemConfigs')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.group?.trim()) params.set('group', request.group.trim())
     if (request.search?.trim()) params.set('search', request.search.trim())
     return await this.http.request(`/api/v1/system/configs?${params.toString()}`, SystemConfigsSchema)
@@ -513,7 +571,10 @@ export class QueryClient implements QueryPort {
 
   async dictTypes(request: DictTypePageRequest = {}): Promise<DictTypesResponse> {
     assertQueryActive('DictTypes')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.search?.trim()) params.set('search', request.search.trim())
     return await this.http.request(`/api/v1/system/dict-types?${params.toString()}`, DictTypesResponseSchema)
   }
@@ -556,7 +617,10 @@ export class QueryClient implements QueryPort {
 
   async deviceLedger(request: DeviceLedgerPageRequest = {}): Promise<DeviceLedgerPageResponse> {
     assertQueryActive('DeviceLedgerList')
-    const params = pageParams(request)
+    const params = pageParams({
+      ...(request.page !== undefined ? { page: request.page } : {}),
+      ...(request.pageSize !== undefined ? { pageSize: request.pageSize } : {}),
+    })
     if (request.search?.trim()) params.set('search', request.search.trim())
     if (request.enabled !== undefined) params.set('enabled', String(request.enabled))
     if (request.deviceType?.trim()) params.set('deviceType', request.deviceType.trim())

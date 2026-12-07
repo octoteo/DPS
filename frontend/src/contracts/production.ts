@@ -47,6 +47,17 @@ export interface PalletPlacement {
   committedAt: string
 }
 
+export interface PalletBindingSnapshot {
+  palletId: string
+  code: string
+  name: string
+  area: string
+  lengthMm: number | null
+  widthMm: number | null
+  heightMm: number | null
+  maxLoadKg: number | null
+}
+
 export interface PalletCycle {
   palletCycleId: string
   palletStationId: string
@@ -68,6 +79,40 @@ export interface PalletCycle {
   updatedAt: string
   endedAt: string | null
   clearedAt: string | null
+  documentNo?: string
+  businessDate?: string
+  palletId?: string | null
+  palletCode?: string | null
+  palletName?: string | null
+  palletLengthMm?: number | null
+  palletWidthMm?: number | null
+  palletHeightMm?: number | null
+  palletMaxLoadKg?: number | null
+}
+
+export interface ProductionOrderSummary {
+  totalOrders: number
+  activeOrders: number
+  completedOrders: number
+  totalBoxes: number
+}
+
+export interface ProductionOrderPage {
+  items: PalletCycle[]
+  page: number
+  pageSize: number
+  total: number
+  summary: ProductionOrderSummary
+}
+
+export interface ProductionOrderQueryRequest {
+  page?: number | undefined
+  pageSize?: number | undefined
+  businessDate?: string | undefined
+  status?: PalletCycleStatus | undefined
+  palletId?: string | undefined
+  palletStationId?: string | undefined
+  search?: string | undefined
 }
 
 export interface CompletedMaterialTotal {
@@ -94,6 +139,7 @@ export interface PalletStation {
   isPalletPresent: boolean
   dispatchMode: PalletDispatchMode
   lockedMaterialCode: string | null
+  pallet?: PalletBindingSnapshot | null | undefined
 }
 
 export type PalletRouteDomain = 'Upper' | 'Lower' | 'ManualOrAgv'
@@ -107,11 +153,13 @@ export interface StationConfigPayload {
   isEnabled: boolean
   dispatchMode: PalletDispatchMode
   lockedMaterialCode: string | null
+  palletId?: string | null | undefined
 }
 
 export interface PalletStartCyclePayload {
   palletStationId: string
   finishedMaterialCode: string
+  palletId?: string | null | undefined
 }
 
 export interface PalletRequestClearPayload {

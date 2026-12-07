@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Auditing;
 using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Application.Dicts;
 using Domec.DPS.Application.Materials;
@@ -14,6 +15,7 @@ using Domec.DPS.Persistence.SqlSugar.Auditing;
 using Domec.DPS.Persistence.SqlSugar.Backup;
 using Domec.DPS.Persistence.SqlSugar.Capabilities;
 using Domec.DPS.Persistence.SqlSugar.Commands;
+using Domec.DPS.Persistence.SqlSugar.Common;
 using Domec.DPS.Persistence.SqlSugar.Alarms;
 using Domec.DPS.Persistence.SqlSugar.Devices;
 using Domec.DPS.Persistence.SqlSugar.Dicts;
@@ -77,6 +79,7 @@ public static class DependencyInjection
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
         services.AddSingleton<IMaterialBomRepository, SqlSugarMaterialBomRepository>();
         services.AddSingleton<IPalletRepository, SqlSugarPalletRepository>();
+        services.AddSingleton<IDocumentNumberGenerator, SqlSugarDocumentNumberGenerator>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();
         services.AddSingleton<ICapabilityImpactReader, SqlSugarCapabilityImpactReader>();
         services.AddSingleton<IRealtimeOutboxStore, SqlSugarRealtimeOutboxStore>();

@@ -44,7 +44,7 @@ public sealed class PalletStationRuntimeTests
 
     private static PalletStation ReadyStation(string id, PalletRouteDomain domain, int index)
     {
-        var station = PalletStation.Create(id, new(domain, id[..1], index, index, true, PalletDispatchMode.Auto, null), Now);
+        var station = PalletStation.Create(id, new(domain, id[..1], index, index, true, PalletDispatchMode.Auto, null, Guid.NewGuid()), Now);
         station.SetPalletPresence(true, Now, station.StateVersion);
         return station;
     }

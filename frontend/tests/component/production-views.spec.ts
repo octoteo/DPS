@@ -139,7 +139,19 @@ describe('Production and Pallet views', () => {
       updatedAt: timestamp,
     }
     const palletStation = vi.fn().mockResolvedValue(station)
-    const services = servicesWith({ palletStations: vi.fn().mockResolvedValue([station]), palletStation })
+    const productionOrders = vi.fn().mockResolvedValue({
+      items: [],
+      page: 1,
+      pageSize: 20,
+      total: 0,
+      summary: { totalOrders: 0, activeOrders: 0, completedOrders: 0, totalBoxes: 0 },
+    })
+    const services = servicesWith({
+      palletStations: vi.fn().mockResolvedValue([station]),
+      palletStation,
+      productionOrders,
+      pallets: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+    })
     const wrapper = mount(ProductionView, {
       global: {
         plugins: [pinia],
@@ -148,7 +160,12 @@ describe('Production and Pallet views', () => {
       },
     })
     await flushPromises()
+    expect(productionOrders).toHaveBeenCalled()
     expect(palletStation).not.toHaveBeenCalled()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '工位实时监控')!
+      .trigger('click')
     expect(wrapper.text()).toContain('未放盘')
     await wrapper
       .findAll('button')

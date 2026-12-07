@@ -64,6 +64,16 @@ public sealed record PalletPlacementResponse(
     Guid PlacementId,
     DateTimeOffset CommittedAt);
 
+public sealed record PalletBindingSnapshotResponse(
+    Guid PalletId,
+    string Code,
+    string Name,
+    string Area,
+    decimal? LengthMm,
+    decimal? WidthMm,
+    decimal? HeightMm,
+    decimal? MaxLoadKg);
+
 public sealed record PalletCycleResponse(
     Guid PalletCycleId,
     string PalletStationId,
@@ -84,7 +94,16 @@ public sealed record PalletCycleResponse(
     DateTimeOffset StartedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? EndedAt,
-    DateTimeOffset? ClearedAt);
+    DateTimeOffset? ClearedAt,
+    string DocumentNo = "",
+    string BusinessDate = "",
+    Guid? PalletId = null,
+    string? PalletCode = null,
+    string? PalletName = null,
+    decimal? PalletLengthMm = null,
+    decimal? PalletWidthMm = null,
+    decimal? PalletHeightMm = null,
+    decimal? PalletMaxLoadKg = null);
 
 public sealed record PalletStationResponse(
     string PalletStationId,
@@ -102,7 +121,8 @@ public sealed record PalletStationResponse(
     bool IsEnabled,
     bool IsPalletPresent,
     PalletDispatchMode DispatchMode,
-    string? LockedMaterialCode);
+    string? LockedMaterialCode,
+    PalletBindingSnapshotResponse? Pallet = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<PalletRouteDomain>))]
 public enum PalletRouteDomain { Upper, Lower, ManualOrAgv }
@@ -115,12 +135,21 @@ public sealed record CompletedPalletCyclePageResponse(IReadOnlyList<PalletCycleR
 
 public sealed record CompletedMaterialTotalResponse(string FinishedMaterialCode, string? FinishedMaterialName, int Pallets, long Boxes);
 
+public sealed record ProductionOrderSummaryResponse(int TotalOrders, int ActiveOrders, int CompletedOrders, long TotalBoxes);
+
+public sealed record ProductionOrderPageResponse(
+    IReadOnlyList<PalletCycleResponse> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    ProductionOrderSummaryResponse Summary);
+
 public sealed record StationConfigPayload(string PalletStationId, PalletRouteDomain RouteDomain, string ZoneName,
-    int DisplayOrder, bool IsEnabled, PalletDispatchMode DispatchMode, string? LockedMaterialCode);
+    int DisplayOrder, bool IsEnabled, PalletDispatchMode DispatchMode, string? LockedMaterialCode, Guid? PalletId = null);
 
-public sealed record StationSetPalletPresencePayload(string PalletStationId, bool IsPalletPresent);
+public sealed record StationSetPalletPresencePayload(string PalletStationId, bool IsPalletPresent, Guid? PalletId = null);
 
-public sealed record PalletStartCyclePayload(string PalletStationId, string FinishedMaterialCode);
+public sealed record PalletStartCyclePayload(string PalletStationId, string FinishedMaterialCode, Guid? PalletId = null);
 
 public sealed record PalletStationPageResponse(IReadOnlyList<PalletStationResponse> Items);
 

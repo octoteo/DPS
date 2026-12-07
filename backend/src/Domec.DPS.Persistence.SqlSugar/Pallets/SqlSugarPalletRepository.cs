@@ -152,14 +152,23 @@ internal sealed class SqlSugarPalletRepository(ISqlSugarClient database) : IPall
     private int CountRuntimeReferencesCore(string code)
     {
         var normalized = code.Trim().ToUpperInvariant();
+        var palletId = database.Queryable<PalletEntity>()
+            .Where(x => x.CodeNormalized == normalized)
+            .Select(x => x.PalletId)
+            .First();
+
         return database.Ado.GetInt(
             """
             SELECT
-                (SELECT COUNT(*) FROM pallet_stations WHERE pallet_station_id = @code AND (state <> 'Empty' OR current_cycle_id IS NOT NULL))
-              + (SELECT COUNT(*) FROM pallet_cycles WHERE pallet_station_id = @code)
+                (SELECT COUNT(*) FROM pallet_stations
+                 WHERE (@palletId IS NOT NULL AND pallet_id = @palletId)
+                    OR (pallet_station_id = @code AND (state <> 'Empty' OR current_cycle_id IS NOT NULL)))
+              + (SELECT COUNT(*) FROM pallet_cycles
+                 WHERE (@palletId IS NOT NULL AND pallet_id = @palletId)
+                    OR pallet_station_id = @code)
               + (SELECT COUNT(*) FROM place_tasks WHERE pallet_station_id = @code);
             """,
-            new { code = normalized });
+            new { code = normalized, palletId });
     }
 
     private static bool IsUniqueConstraint(Exception exception) =>

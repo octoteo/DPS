@@ -216,6 +216,22 @@ const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
     updatedAt: timestamp,
   }
 })
+pallets.push({
+  id: '00000000-0000-0000-0000-000000000299',
+  version: 1,
+  code: 'PLT-1210',
+  name: '1200×1000 标准木托盘',
+  area: 'A',
+  status: 'Active',
+  dimensionsMm: { length: 1200, width: 1000, height: 150 },
+  lengthMm: 1200,
+  widthMm: 1000,
+  heightMm: 150,
+  maxLoadKg: 1500,
+  notes: '生产默认启用托盘',
+  createdAt: timestamp,
+  updatedAt: timestamp,
+})
 
 const materials: Material[] = [
   {
@@ -2628,6 +2644,74 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
+  productionOrders(
+    request: {
+      page?: number | undefined
+      pageSize?: number | undefined
+      businessDate?: string | undefined
+      status?: PalletCycle['status'] | undefined
+      palletId?: string | undefined
+      palletStationId?: string | undefined
+      search?: string | undefined
+    } = {},
+  ) {
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 20
+    const activeCycles = this.state.stations
+      .filter((s) => s.state !== 'Empty' && s.currentCycle)
+      .map((s) => s.currentCycle)
+      .filter((cycle): cycle is PalletCycle => cycle !== null)
+    const all = [...activeCycles, ...this.state.completedCycles].sort((a, b) =>
+      b.startedAt.localeCompare(a.startedAt),
+    )
+    const filtered = all.filter((cycle) => {
+      if (request.businessDate?.trim() && cycle.businessDate !== request.businessDate.trim()) return false
+      if (request.status && cycle.status !== request.status) return false
+      if (request.palletId?.trim() && cycle.palletId !== request.palletId.trim()) return false
+      if (request.palletStationId?.trim() && cycle.palletStationId !== request.palletStationId.trim())
+        return false
+      if (request.search?.trim()) {
+        const term = request.search.trim().toLowerCase()
+        const haystack = [
+          cycle.documentNo,
+          cycle.palletStationId,
+          cycle.finishedMaterialCode,
+          cycle.finishedMaterialName,
+          cycle.palletCode,
+          cycle.palletName,
+        ]
+        if (!haystack.some((v) => v?.toLowerCase().includes(term))) return false
+      }
+      return true
+    })
+    const activeOrders = all.filter((c) => c.status === 'Active' || c.status === 'Clearing').length
+    const completedOrders = all.filter((c) => c.status === 'Completed' || c.status === 'ForceEnded').length
+    const totalBoxes = all.reduce((sum, c) => sum + c.totalPlacedCount, 0)
+    const start = (page - 1) * pageSize
+    return Promise.resolve({
+      items: filtered.slice(start, start + pageSize).map(palletCycleSummary),
+      page,
+      pageSize,
+      total: filtered.length,
+      summary: {
+        totalOrders: all.length,
+        activeOrders,
+        completedOrders,
+        totalBoxes,
+      },
+    })
+  }
+
+  productionOrder(palletCycleId: string): Promise<PalletCycle> {
+    const active = this.state.stations.find(
+      (s) => s.currentCycle?.palletCycleId === palletCycleId,
+    )?.currentCycle
+    const found = active ?? this.state.completedCycles.find((c) => c.palletCycleId === palletCycleId)
+    return found
+      ? Promise.resolve(structuredClone(found))
+      : Promise.reject(new Error('ProductionOrderNotFound'))
+  }
+
   palletStations(): Promise<PalletStation[]> {
     return Promise.resolve(
       this.state.stations.map((station) => ({
@@ -4020,6 +4104,23 @@ class SimulatorCommands implements CommandPort {
   ): string | null {
     const id = payload.palletStationId.trim().toUpperCase()
     const station = this.state.stations.find((item) => item.palletStationId === id)
+    let palletBinding = station?.pallet ?? null
+    if (payload.palletId) {
+      const foundPallet = pallets.find((p) => p.id === payload.palletId && p.status === 'Active')
+      if (!foundPallet) return '所选托盘不存在或未启用，请在「托盘管理」中启用后再关联。'
+      palletBinding = {
+        palletId: foundPallet.id,
+        code: foundPallet.code,
+        name: foundPallet.name,
+        area: foundPallet.area,
+        lengthMm: foundPallet.lengthMm,
+        widthMm: foundPallet.widthMm,
+        heightMm: foundPallet.heightMm,
+        maxLoadKg: foundPallet.maxLoadKg,
+      }
+    } else if (payload.palletId === null) {
+      palletBinding = null
+    }
     if (type === 'Station.Register') {
       if (station || !/^[A-Z0-9_-]{1,32}$/.test(id)) return '工位号已使用或格式不正确。'
       const created: PalletStation = {
@@ -4033,6 +4134,7 @@ class SimulatorCommands implements CommandPort {
         updatedAt: timestamp,
         currentCycle: null,
         blockedReason: null,
+        pallet: palletBinding,
       }
       this.state.stations.push(created)
       this.state.emitStation(created)
@@ -4040,18 +4142,36 @@ class SimulatorCommands implements CommandPort {
     }
     if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
       return '工位状态已变化，请刷新。'
-    Object.assign(station, payload, { palletStationId: id, stateVersion: station.stateVersion + 1 })
+    Object.assign(station, payload, {
+      palletStationId: id,
+      pallet: palletBinding,
+      stateVersion: station.stateVersion + 1,
+    })
     this.state.emitStation(station)
     return null
   }
 
   private setStationPresence(
-    payload: { palletStationId: string; isPalletPresent: boolean },
+    payload: { palletStationId: string; isPalletPresent: boolean; palletId?: string | null },
     expectedVersion?: number,
   ): string | null {
     const station = this.state.stations.find((item) => item.palletStationId === payload.palletStationId)
     if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
       return '工位状态已变化，请刷新。'
+    if (payload.palletId) {
+      const foundPallet = pallets.find((p) => p.id === payload.palletId && p.status === 'Active')
+      if (!foundPallet) return '所选托盘不存在或未启用，请在「托盘管理」中启用后再关联。'
+      station.pallet = {
+        palletId: foundPallet.id,
+        code: foundPallet.code,
+        name: foundPallet.name,
+        area: foundPallet.area,
+        lengthMm: foundPallet.lengthMm,
+        widthMm: foundPallet.widthMm,
+        heightMm: foundPallet.heightMm,
+        maxLoadKg: foundPallet.maxLoadKg,
+      }
+    }
     station.isPalletPresent = payload.isPalletPresent
     station.stateVersion += 1
     this.state.emitStation(station)
@@ -4067,6 +4187,21 @@ class SimulatorCommands implements CommandPort {
     if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
       return '工位状态已变化，请刷新。'
     if (!station.isEnabled || !station.isPalletPresent) return '请启用工位并确认空托盘在位。'
+    const resolvedPalletId = payload.palletId || station.pallet?.palletId
+    const selectedPallet = resolvedPalletId
+      ? pallets.find((p) => p.id === resolvedPalletId && p.status === 'Active')
+      : undefined
+    if (!selectedPallet) return '开工前必须从「托盘管理」中选中一个启用状态的托盘。'
+    station.pallet = {
+      palletId: selectedPallet.id,
+      code: selectedPallet.code,
+      name: selectedPallet.name,
+      area: selectedPallet.area,
+      lengthMm: selectedPallet.lengthMm,
+      widthMm: selectedPallet.widthMm,
+      heightMm: selectedPallet.heightMm,
+      maxLoadKg: selectedPallet.maxLoadKg,
+    }
     const code = payload.finishedMaterialCode.trim().toUpperCase()
     if (station.dispatchMode === 'Locked' && station.lockedMaterialCode?.toUpperCase() !== code)
       return '请选择工位锁定的成品。'
@@ -4090,9 +4225,22 @@ class SimulatorCommands implements CommandPort {
       })),
     )
     const now = new Date().toISOString()
+    const businessDate = now.slice(0, 10)
+    const seq =
+      this.state.completedCycles.length + this.state.stations.filter((s) => s.currentCycle).length + 1
+    const documentNo = `PRD-${businessDate.replaceAll('-', '')}-${String(seq).padStart(4, '0')}`
     station.currentCycle = {
       palletCycleId: id,
       palletStationId: station.palletStationId,
+      documentNo,
+      businessDate,
+      palletId: selectedPallet.id,
+      palletCode: selectedPallet.code,
+      palletName: selectedPallet.name,
+      palletLengthMm: selectedPallet.lengthMm,
+      palletWidthMm: selectedPallet.widthMm,
+      palletHeightMm: selectedPallet.heightMm,
+      palletMaxLoadKg: selectedPallet.maxLoadKg,
       finishedMaterialCode: material.code,
       finishedMaterialName: material.name,
       recipeVersionId: recipe.id,
@@ -4173,7 +4321,10 @@ class SimulatorCommands implements CommandPort {
     station.updatedAt = now
     cycle.version += 1
     cycle.updatedAt = now
-    if (commandType === 'Pallet.ConfirmCleared') this.state.completedCycles.unshift(structuredClone(cycle))
+    if (commandType === 'Pallet.ConfirmCleared') {
+      this.state.completedCycles.unshift(structuredClone(cycle))
+      station.currentCycle = null
+    }
     this.state.emitStation(station)
     return null
   }
