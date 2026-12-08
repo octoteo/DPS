@@ -326,27 +326,56 @@ internal sealed class InspectionOrchestrationWorker(
             return;
         }
     }
-    private sealed record PlcArrival(string Station, string TraceId, CancellationTokenSource Cancellation, Task Submission);
+    private sealed record PlcArrival(string Station, string TraceId, string Kind, CommandSubmission Command)
+    {
+        public (CancellationTokenSource Cancellation, Task<bool> Submission)? Pending { get; set; }
+        public bool Submitted { get; set; }
+    }
 
     private readonly Dictionary<string, PlcArrival> _plcArrivals = new(StringComparer.Ordinal);
 
-    private async Task ClosePlcArrivalAsync(PlcArrival arrival)
+    private void ResumePlcArrival(PlcArrival arrival, CancellationToken stoppingToken)
     {
-        using var cancellation = arrival.Cancellation;
-        await cancellation.CancelAsync().ConfigureAwait(false);
-        Traces.Close(arrival.Station, arrival.TraceId);
-        await arrival.Submission.ConfigureAwait(false);
+        if (arrival.Submitted || arrival.Pending is not null)
+        {
+            return;
+        }
+
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        arrival.Pending = (cancellation, SubmitPendingPlcArrivalAsync(arrival, cancellation.Token));
     }
 
-    private async Task SubmitPendingPlcArrivalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken)
+    private static async Task PausePlcArrivalAsync(PlcArrival arrival)
+    {
+        if (arrival.Pending is not { } pending)
+        {
+            return;
+        }
+
+        using (pending.Cancellation)
+        {
+            await pending.Cancellation.CancelAsync().ConfigureAwait(false);
+            arrival.Submitted = await pending.Submission.ConfigureAwait(false);
+        }
+        arrival.Pending = null;
+    }
+
+    private async Task ClosePlcArrivalAsync(PlcArrival arrival)
+    {
+        await PausePlcArrivalAsync(arrival).ConfigureAwait(false);
+        Traces.Close(arrival.Station, arrival.TraceId);
+    }
+
+    private async Task<bool> SubmitPendingPlcArrivalAsync(PlcArrival arrival, CancellationToken cancellationToken)
     {
         try
         {
-            await SubmitSignalAsync(intent, cancellationToken, retryIndependentArrival: true).ConfigureAwait(false);
+            await SubmitSignalAsync(arrival.Command, arrival.Kind, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // 请求下降沿或服务停止后结束待受理提交。
+            return false;
         }
     }
 
@@ -400,10 +429,11 @@ internal sealed class InspectionOrchestrationWorker(
                 var read = await io.ReadAsync(change.DeviceId, barcodePoint, readOptions, cancellationToken).ConfigureAwait(false);
                 barcode = read.Quality == DeviceQuality.Good ? read.Value : null;
             }
-            var pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var intent = new InspectionSignalIntent(kind, Barcode: barcode, Area: area, CycleId: cycleId);
-            var submission = SubmitPendingPlcArrivalAsync(intent, pending.Token);
-            _plcArrivals.Add(point, new PlcArrival(station, traceId, pending, submission));
+            var command = CreateSignalSubmission(intent) with { CancelBeforeAcceptance = true };
+            var arrival = new PlcArrival(station, traceId, kind, command);
+            _plcArrivals.Add(point, arrival);
+            ResumePlcArrival(arrival, cancellationToken);
         }
         catch
         {
@@ -503,6 +533,8 @@ internal sealed class InspectionOrchestrationWorker(
         }
         finally
         {
+            // 会话失去观察覆盖时立即暂停所有待受理提交，下一次可信电平再决定是否恢复。
+            await Task.WhenAll(_plcArrivals.Values.Select(PausePlcArrivalAsync)).ConfigureAwait(false);
             await scanCancellation.CancelAsync().ConfigureAwait(false);
             try
             {
@@ -526,6 +558,10 @@ internal sealed class InspectionOrchestrationWorker(
         var wasHigh = highPoints.Contains(pointKey);
         if (isHigh == wasHigh)
         {
+            if (isHigh && _plcArrivals.TryGetValue(pointKey, out var held))
+            {
+                ResumePlcArrival(held, stoppingToken);
+            }
             return;
         }
         if (!isHigh)
@@ -992,10 +1028,8 @@ internal sealed class InspectionOrchestrationWorker(
             CycleId: payload.CycleId), cancellationToken);
     }
 
-    private async ValueTask SubmitSignalAsync(
-        InspectionSignalIntent intent, CancellationToken cancellationToken, bool retryIndependentArrival = false)
-    {
-        var submission = new CommandSubmission(
+    private static CommandSubmission CreateSignalSubmission(InspectionSignalIntent intent) =>
+        new(
             InspectionSignalIdentity.CommandId("system:inspection", intent),
             CommandTypes.InspectionProcessSignal,
             null,
@@ -1003,10 +1037,14 @@ internal sealed class InspectionOrchestrationWorker(
             DateTimeOffset.UtcNow,
             JsonSerializer.Serialize(intent, JsonOptions),
             "system:inspection",
-            Guid.NewGuid().ToString("N"))
-        {
-            CancelBeforeAcceptance = retryIndependentArrival,
-        };
+            Guid.NewGuid().ToString("N"));
+
+    private ValueTask SubmitSignalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken) =>
+        SubmitSignalAsync(CreateSignalSubmission(intent), intent.Kind, cancellationToken, intent.ConveyorPoint is not null);
+
+    private async ValueTask SubmitSignalAsync(
+        CommandSubmission submission, string kind, CancellationToken cancellationToken, bool conveyorSignal = false)
+    {
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1019,10 +1057,10 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 await Task.Delay(100, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException && intent.ConveyorPoint is null)
+            catch (Exception exception) when (exception is not OperationCanceledException && !conveyorSignal)
             {
-                RuntimeLog.InspectionSignalSubmitFailed(logger, intent.Kind, 0, exception);
-                if (!retryIndependentArrival)
+                RuntimeLog.InspectionSignalSubmitFailed(logger, kind, 0, exception);
+                if (!submission.CancelBeforeAcceptance)
                 {
                     return;
                 }

@@ -687,6 +687,7 @@ public sealed class Station3011And3012InteractionTests
         public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
         public Channel<DeviceChange> IndependentPlcChanges { get; } = Channel.CreateUnbounded<DeviceChange>();
         public Func<DevicePointKey, CancellationToken, Task>? BeforeReadAsync { get; init; }
+        public Action? OnIndependentPlcSubscribe { get; init; }
         private bool _independentPlcSubscribed;
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
@@ -761,6 +762,7 @@ public sealed class Station3011And3012InteractionTests
             if (points.Contains(PlcHandshakeProfile.Inspection.QrRequest.Key))
             {
                 _independentPlcSubscribed = true;
+                OnIndependentPlcSubscribe?.Invoke();
                 foreach (var change in QueuedChanges)
                 {
                     IndependentPlcChanges.Writer.TryWrite(change);
@@ -1034,6 +1036,119 @@ public sealed class Station3011And3012InteractionTests
         var dispatched = Assert.Single(accepted);
         Assert.Equal(InspectionSignalKinds.QrRequest,
             JsonSerializer.Deserialize<InspectionSignalIntent>(dispatched.PayloadJson, JsonOptions)!.Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IndependentPlcPausesUnacceptedArrivalAcrossObservationFailure(bool highAfterReconnect)
+    {
+        var plc = new DeviceId("PLC-01");
+        var now = DateTimeOffset.UtcNow;
+        var pick = new DeviceChange(plc, PlcHandshakeProfile.Inspection.PickRequest.Key, true,
+            DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var sessionCount = 0;
+        var resubscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serviceRecovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryStarted = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var qrAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var accepted = new System.Collections.Concurrent.ConcurrentQueue<CommandSubmission>();
+        var io = new RecordingDeviceIo
+        {
+            OnIndependentPlcSubscribe = () =>
+            {
+                if (Interlocked.Increment(ref sessionCount) == 2) resubscribed.TrySetResult();
+            },
+            BeforeReadAsync = (point, _) => point == PlcHandshakeProfile.Inspection.DoneDecision.Key
+                ? Task.FromException(new DeviceIoException(DeviceIoFaultKind.Timeout, "PLC result point is unavailable."))
+                : Task.CompletedTask,
+            StringReads = { [PlcHandshakeProfile.Inspection.PickArea.Key.Key] = "Upper",
+                [PlcHandshakeProfile.Inspection.PickBarcode.Key.Key] = "BOX-HELD" },
+        };
+        var pickAttempts = 0;
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = async (command, token) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(command.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickRequest)
+                {
+                    var attempt = Interlocked.Increment(ref pickAttempts);
+                    if (attempt == 1)
+                    {
+                        throw new IOException("Temporary command store failure.");
+                    }
+                    if (attempt == 2)
+                    {
+                        retryStarted.TrySetResult(command);
+                        try
+                        {
+                            await serviceRecovered.Task.WaitAsync(token);
+                        }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested)
+                        {
+                            pendingCanceled.TrySetResult();
+                            throw;
+                        }
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                accepted.Enqueue(command);
+                if (intent.Kind == InspectionSignalKinds.PickRequest) resumed.TrySetResult(command);
+                if (intent.Kind == InspectionSignalKinds.QrRequest) qrAccepted.TrySetResult();
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<TraceRegistry>().AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>()
+            .BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions { PlcDeviceId = plc.Value }),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var changes = io.IndependentPlcChanges.Writer;
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await changes.WriteAsync(pick, timeout.Token);
+            var previous = await retryStarted.Task.WaitAsync(timeout.Token);
+            await changes.WriteAsync(pick with { Point = PlcHandshakeProfile.Inspection.Done.Key }, timeout.Token);
+            await pendingCanceled.Task.WaitAsync(timeout.Token);
+
+            // 观察空窗内 PLC 改变电平，只在重订阅后的可信样本中得到该电平。
+            var latestLevel = pick with { Value = highAfterReconnect, ConnectionEpoch = 2 };
+            Assert.False(resubscribed.Task.IsCompleted);
+            serviceRecovered.SetResult();
+            await resubscribed.Task.WaitAsync(timeout.Token);
+            Assert.False(resumed.Task.IsCompleted);
+
+            await changes.WriteAsync(latestLevel with { Value = true, Freshness = DeviceFreshness.Stale }, timeout.Token);
+            await changes.WriteAsync(latestLevel with { Point = PlcHandshakeProfile.Inspection.QrRequest.Key, Value = true }, timeout.Token);
+            await qrAccepted.Task.WaitAsync(timeout.Token);
+            Assert.False(resumed.Task.IsCompleted);
+
+            await changes.WriteAsync(latestLevel, timeout.Token);
+            if (highAfterReconnect)
+            {
+                Assert.Equal(previous, await resumed.Task.WaitAsync(timeout.Token));
+            }
+            else
+            {
+                // 用后续上升沿作为处理屏障，确认旧周期已被低电平结束。
+                await changes.WriteAsync(latestLevel with { Value = true }, timeout.Token);
+                var next = await resumed.Task.WaitAsync(timeout.Token);
+                Assert.NotEqual(previous.CommandId, next.CommandId);
+                Assert.DoesNotContain(accepted, command => command.CommandId == previous.CommandId);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(3, pickAttempts);
+        Assert.Equal(2, accepted.Count);
     }
 
     [Theory]
