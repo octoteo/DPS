@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Application.Production;
@@ -684,6 +685,7 @@ public sealed class Station3011And3012InteractionTests
         public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
         public List<DeviceChange> QueuedChanges { get; } = [];
         public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
+        public ChannelReader<DeviceChange>? IndependentPlcChanges { get; init; }
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
         public bool FailWeightRead { get; init; }
@@ -741,7 +743,9 @@ public sealed class Station3011And3012InteractionTests
                 }
                 OnConveyorSubscriptionsExhausted?.Invoke();
             }
-            return StreamChanges(QueuedChanges, complete: false, cancellationToken);
+            return IndependentPlcChanges is not null && points.Contains(PlcHandshakeProfile.Inspection.QrRequest.Key)
+                ? IndependentPlcChanges.ReadAllAsync(cancellationToken)
+                : StreamChanges(QueuedChanges, complete: false, cancellationToken);
         }
 
         public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
@@ -893,6 +897,94 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(TraceRegistry.FormatTraceId("3011", signals[0].CycleId!.Value), arrival.CorrelationId);
     }
 
+    [Fact]
+    public async Task IndependentPlcWithdrawsFailedArrivalWhileAnotherPointStillAdvances()
+    {
+        var plc = new DeviceId("PLC-01");
+        var now = DateTimeOffset.UtcNow;
+        var pickHigh = new DeviceChange(plc, PlcHandshakeProfile.Inspection.PickRequest.Key, true,
+            DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var qrHigh = pickHigh with { Point = PlcHandshakeProfile.Inspection.QrRequest.Key };
+        var changes = Channel.CreateUnbounded<DeviceChange>();
+        var io = new RecordingDeviceIo
+        {
+            IndependentPlcChanges = changes.Reader,
+            StringReads = { [PlcHandshakeProfile.Inspection.PickArea.Key.Key] = "Upper",
+                [PlcHandshakeProfile.Inspection.PickBarcode.Key.Key] = "BOX-OLD" },
+        };
+        var firstFailure = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryStarted = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var qrAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var accepted = new System.Collections.Concurrent.ConcurrentQueue<CommandSubmission>();
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = async (command, token) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(command.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickRequest)
+                {
+                    if (firstFailure.TrySetResult(command))
+                    {
+                        throw new IOException("Temporary command store failure.");
+                    }
+
+                    retryStarted.TrySetResult(command);
+                    try
+                    {
+                        await recovered.Task.WaitAsync(token);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        oldCanceled.TrySetResult();
+                        throw;
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                accepted.Enqueue(command);
+                if (intent.Kind == InspectionSignalKinds.QrRequest) qrAccepted.TrySetResult();
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<TraceRegistry>().AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>()
+            .BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions { PlcDeviceId = plc.Value }),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await changes.Writer.WriteAsync(pickHigh, timeout.Token);
+            var first = await firstFailure.Task.WaitAsync(timeout.Token);
+            var retry = await retryStarted.Task.WaitAsync(timeout.Token);
+            Assert.Equal(first, retry);
+            Assert.True(retry.CancelBeforeAcceptance);
+            await changes.Writer.WriteAsync(pickHigh with { Value = false, Freshness = DeviceFreshness.Stale }, timeout.Token);
+            await changes.Writer.WriteAsync(qrHigh, timeout.Token);
+            await qrAccepted.Task.WaitAsync(timeout.Token);
+            Assert.False(oldCanceled.Task.IsCompleted);
+
+            await changes.Writer.WriteAsync(pickHigh with { Value = false }, timeout.Token);
+            await oldCanceled.Task.WaitAsync(timeout.Token);
+            recovered.SetResult();
+
+            var traceId = TraceRegistry.FormatTraceId("3028",
+                JsonSerializer.Deserialize<InspectionSignalIntent>(first.PayloadJson, JsonOptions)!.CycleId!.Value);
+            Assert.Single(provider.GetRequiredService<IDeviceInteractionLogger>().GetRecentInMemory(),
+                log => log.CorrelationId == traceId && log.InteractionType == DeviceInteractionType.ArrivalRequest);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var dispatched = Assert.Single(accepted);
+        Assert.Equal(InspectionSignalKinds.QrRequest,
+            JsonSerializer.Deserialize<InspectionSignalIntent>(dispatched.PayloadJson, JsonOptions)!.Kind);
+    }
+
     [Theory]
     [InlineData("Upper", "3028", false)]
     [InlineData("Lower", "3032", false)]
@@ -1018,22 +1110,32 @@ public sealed class Station3011And3012InteractionTests
         public List<CommandSubmission> Submitted { get; } = [];
         public Action? OnSubmit { get; set; }
         public bool FailFirstSubmission { get; init; }
+        public Func<CommandSubmission, CancellationToken, ValueTask>? BeforeSubmitAsync { get; init; }
 
-        public ValueTask<CommandReceipt> SubmitAsync(CommandSubmission submission, CancellationToken cancellationToken)
+        public async ValueTask<CommandReceipt> SubmitAsync(CommandSubmission submission, CancellationToken cancellationToken)
         {
-            Submitted.Add(submission);
-            if (FailFirstSubmission && Submitted.Count == 1)
+            int attempt;
+            lock (Submitted)
+            {
+                Submitted.Add(submission);
+                attempt = Submitted.Count;
+            }
+            if (FailFirstSubmission && attempt == 1)
             {
                 throw new IOException("Temporary command store failure.");
             }
+            if (BeforeSubmitAsync is not null)
+            {
+                await BeforeSubmitAsync(submission, cancellationToken);
+            }
             OnSubmit?.Invoke();
-            return ValueTask.FromResult(new CommandReceipt(
-                Guid.NewGuid(),
+            return new CommandReceipt(
+                submission.CommandId,
                 submission.CorrelationId,
                 ProductionCommandStatus.Accepted,
                 DateTimeOffset.UtcNow,
                 1,
-                false));
+                false);
         }
 
         public ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken) =>

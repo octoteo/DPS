@@ -67,6 +67,50 @@ public sealed class ProductionCoordinatorTests
         }
     }
 
+    [Fact]
+    public async Task CancelBeforeAcceptance_SkipsQueuedCommandAndAllowsNextSubmission()
+    {
+        var builder = Host.CreateApplicationBuilder();
+        var outbox = new InMemoryRealtimeOutboxStore();
+        var store = new InMemoryCommandStore(outbox);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<ICommandStore>(store);
+        builder.Services.AddSingleton<IRealtimeOutboxStore>(outbox);
+        builder.Services.AddSingleton<IRealtimeEventPublisher, RecordingRealtimePublisher>();
+        builder.Services.AddDpsRuntime(builder.Configuration);
+
+        using var host = builder.Build();
+        await host.StartAsync();
+        try
+        {
+            var coordinator = host.Services.GetRequiredService<IProductionCoordinator>();
+            var gate = host.Services.GetRequiredService<RuntimeConsistencyGate>();
+            var withdrawn = CreateSubmission(Guid.NewGuid(), "{}") with { CancelBeforeAcceptance = true };
+            using var request = new CancellationTokenSource();
+            await gate.EnterAsync(CancellationToken.None);
+            try
+            {
+                var queued = coordinator.SubmitAsync(withdrawn, request.Token).AsTask();
+                Assert.False(queued.IsCompleted);
+                await request.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+            }
+            finally
+            {
+                gate.Exit();
+            }
+
+            var next = CreateSubmission(Guid.NewGuid(), "{}");
+            var receipt = await coordinator.SubmitAsync(next, CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(ProductionCommandStatus.Accepted, receipt.State);
+            Assert.Null(await coordinator.FindAsync(withdrawn.CommandId, CancellationToken.None));
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None);
+        }
+    }
+
     private static CommandSubmission CreateSubmission(Guid commandId, string payload) => new(
         commandId,
         "System.Ping",

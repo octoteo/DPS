@@ -34,13 +34,16 @@ internal sealed class SqlSugarCommandStore(ISqlSugarClient database) : ICommandS
         var outbox = CommandRealtimeOutboxFactory.Create(command, "CommandAccepted", cursor);
         var result = database.Ado.UseTran(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             database.Insertable(entity).ExecuteCommand();
             SqlSugarConveyorCheckpoints.Record(database, command);
             database.Insertable(outbox).ExecuteCommand();
+            cancellationToken.ThrowIfCancellationRequested();
         });
 
         if (!result.IsSuccess)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidOperationException("Failed to accept the production command transaction.", result.ErrorException);
         }
 

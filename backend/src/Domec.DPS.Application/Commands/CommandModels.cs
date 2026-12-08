@@ -11,7 +11,10 @@ public sealed record CommandSubmission(
     string PayloadJson,
     string ActorUserId,
     string CorrelationId,
-    string? TerminalId = null);
+    string? TerminalId = null)
+{
+    public bool CancelBeforeAcceptance { get; init; }
+}
 
 public sealed record CommandReceipt(
     Guid CommandId,

@@ -54,7 +54,9 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         CancellationToken cancellationToken)
     {
         var completion = NewCompletion<CommandReceipt>();
-        if (!_channel.Writer.TryWrite(new SubmitWorkItem(submission, completion)))
+        var acceptanceCancellation = submission.CancelBeforeAcceptance ? cancellationToken : CancellationToken.None;
+        acceptanceCancellation.ThrowIfCancellationRequested();
+        if (!_channel.Writer.TryWrite(new SubmitWorkItem(submission, completion, acceptanceCancellation)))
         {
             throw new QueueCapacityExceededException();
         }
@@ -110,6 +112,10 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
             {
                 workItem.Cancel(stoppingToken);
             }
+            catch (OperationCanceledException) when (workItem is SubmitWorkItem canceled && canceled.AcceptanceCancellation.IsCancellationRequested)
+            {
+                workItem.Cancel(canceled.AcceptanceCancellation);
+            }
             catch (DpsApplicationException exception)
             {
                 workItem.Fail(exception);
@@ -155,6 +161,12 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
 
     private async Task ProcessSubmissionAsync(SubmitWorkItem workItem, CancellationToken cancellationToken)
     {
+        using var acceptanceScope = workItem.AcceptanceCancellation.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, workItem.AcceptanceCancellation)
+            : null;
+        var acceptanceCancellation = acceptanceScope?.Token ?? cancellationToken;
+        acceptanceCancellation.ThrowIfCancellationRequested();
+
         var submission = workItem.Submission;
         if (!_executors.TryGet(submission.CommandType, out _))
         {
@@ -179,10 +191,10 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         command.TransitionTo(ProductionCommandStatus.Accepted, now);
 
         CommandAcceptance acceptance;
-        await _consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        await _consistencyGate.EnterAsync(acceptanceCancellation).ConfigureAwait(false);
         try
         {
-            var existing = await _store.FindAsync(command.Id, cancellationToken).ConfigureAwait(false);
+            var existing = await _store.FindAsync(command.Id, acceptanceCancellation).ConfigureAwait(false);
             if (existing is not null)
             {
                 var kind = existing.MatchesRequest(
@@ -200,7 +212,7 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
                 acceptance = await _store.AcceptAsync(
                     command,
                     NextCursor(),
-                    cancellationToken).ConfigureAwait(false);
+                    acceptanceCancellation).ConfigureAwait(false);
             }
         }
         finally
@@ -408,7 +420,8 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
 
     private sealed record SubmitWorkItem(
         CommandSubmission Submission,
-        TaskCompletionSource<CommandReceipt> Completion) : CoordinatorWorkItem
+        TaskCompletionSource<CommandReceipt> Completion,
+        CancellationToken AcceptanceCancellation) : CoordinatorWorkItem
     {
         public override void Fail(Exception exception) => Completion.TrySetException(exception);
 
