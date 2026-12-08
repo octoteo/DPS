@@ -23,6 +23,10 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
     {
         WriteIndented = false,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private static readonly JsonSerializerOptions RawJsonOptions = new()
+    {
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
@@ -424,7 +428,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                 sourceTimestampUtc = result.SourceTimestamp,
                 receivedAtUtc = result.ReceivedAt,
                 protocolStatus = result.ProtocolStatus,
-            }, JsonOptions);
+            }, RawJsonOptions);
         }
         catch
         {
