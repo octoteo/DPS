@@ -2,8 +2,8 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "device-interaction-log",
-    "testedCommit":  "4c854eca8cfc7362b19b8e8b9394b114ca30a48f",
-    "capturedAtUtc":  "2026-12-08T10:27:18.2178950Z",
+    "testedCommit":  "5097b4a40b4d019a51e3f0f940119cd9d5bb3bc6",
+    "capturedAtUtc":  "2026-12-08T11:04:22.4978126Z",
     "cleanWorktree":  true,
     "profile":  "Full",
     "overallStatus":  "PASS",
@@ -11,42 +11,42 @@
                     {
                         "lane":  "bootstrap",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\bootstrap.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "backend",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\verify-backend.ps1 Full",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\verify-backend.ps1 Full",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "frontend",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\verify-frontend.ps1 Full 2.7.0-engineering-build 4.0.0-candidate",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\verify-frontend.ps1 Full 2.7.0-engineering-build 4.0.0-candidate",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "documents",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\check-docs.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\check-docs.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "contracts",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\verify-contracts.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\verify-contracts.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "architecture",
@@ -54,7 +54,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "migration",
@@ -62,31 +62,31 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "system",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\verify-system.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\verify-system.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "secrets",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\check-secrets.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\check-secrets.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     },
                     {
                         "lane":  "tbc-engineering",
                         "status":  "PASS",
-                        "command":  "D:\\Worktree\\Codex\\device-interaction-log-evidence\\DPS\\eng\\check-tbc.ps1",
+                        "command":  "D:\\Worktree\\device-interaction-log-evidence\\eng\\check-tbc.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T101308Z/verify.log"
+                        "logPath":  "artifacts/evidence/device-interaction-log-20261208T105348Z/verify.log"
                     }
                 ]
 }
