@@ -80,25 +80,6 @@ internal sealed class InspectionOrchestrationWorker(
         {
             return;
         }
-        // 恢复扫描与观察订阅都允许反复重试：设备台账/连接尚未就绪时保持等待。
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                await RecoverStartupSequencesAsync(deviceIo, stoppingToken).ConfigureAwait(false);
-                break;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                RuntimeLog.InspectionOrchestrationRetry(logger, "startup-recovery", exception);
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
-            }
-        }
-
         var plcTask = ObservePlcAsync(deviceIo, stoppingToken);
         var conveyorTask = ObserveConveyorAsync(deviceIo, stoppingToken);
         var qrPollTask = PollQrCameraAsync(deviceIo, stoppingToken);
@@ -431,55 +412,36 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
-    private async ValueTask RecoverPlcArrivalAsync(IDeviceIo io, DeviceId plc, DevicePoint<bool> point, CancellationToken cancellationToken)
+    private async Task ScanIndependentPlcAsync(IDeviceIo deviceIo, DeviceId plc, CancellationToken stoppingToken)
     {
-        var read = await io.ReadAsync(plc, point, FreshReadOptions, cancellationToken).ConfigureAwait(false);
-        if (read is { Value: true, Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh })
+        var points = new[]
         {
-            await BeginPlcArrivalAsync(io, new DeviceChange(plc, point.Key, true, read.Quality, read.Freshness,
-                read.SourceTimestamp, read.ReceivedAt, read.ConnectionEpoch, read.Version), cancellationToken).ConfigureAwait(false);
-        }
-    }
+            PlcHandshakeProfile.Inspection.QrRequest,
+            PlcHandshakeProfile.Inspection.ScaleRequest,
+            PlcHandshakeProfile.Inspection.Done,
+            PlcHandshakeProfile.Inspection.RoutingRequest,
+            PlcHandshakeProfile.Inspection.RoutingDone,
+            PlcHandshakeProfile.Inspection.PickRequest,
+            PlcHandshakeProfile.Inspection.PickDone,
+            PlcHandshakeProfile.Inspection.PlaceDone,
+        };
 
-    /// <summary>启动扫描：检查当前 PLC 布尔握手点位，高电平则补发信号。</summary>
-    private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
-    {
-        var plc = new DeviceId(options.Value.PlcDeviceId);
-        if (string.Equals(plc.Value, options.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase))
+        // 新鲜读取由 DeviceRuntime 发布到同一观察流。扫描只读取，电平由订阅统一消费。
+        foreach (var point in points)
         {
-            // 真实输送线模式：由 ObserveConveyorAsync 实时驱动
-            return;
-        }
-        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.QrRequest, stoppingToken).ConfigureAwait(false);
-
-        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.ScaleRequest, stoppingToken).ConfigureAwait(false);
-
-        var done = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.Done, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (done.Value is true && done.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-        }
-
-        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.RoutingRequest, stoppingToken).ConfigureAwait(false);
-
-        var routingDone = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (routingDone.Value is true && routingDone.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-        }
-
-        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.PickRequest, stoppingToken).ConfigureAwait(false);
-
-        var pickDone = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (pickDone.Value is true && pickDone.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
-        }
-
-        var placeDone = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PlaceDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (placeDone.Value is true && placeDone.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await deviceIo.ReadAsync(plc, point, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                    break;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    RuntimeLog.InspectionOrchestrationRetry(logger, "startup-recovery", exception);
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+                }
+            }
         }
     }
 
@@ -488,7 +450,7 @@ internal sealed class InspectionOrchestrationWorker(
         var plc = new DeviceId(options.Value.PlcDeviceId);
         if (string.Equals(plc.Value, options.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase))
         {
-            // 真实输送线模式由 ObserveConveyorAsync 负责监听
+            // 真实输送线模式由 ObserveConveyorAsync 负责监听。
             return;
         }
         var keys = new[]
@@ -504,60 +466,105 @@ internal sealed class InspectionOrchestrationWorker(
             PlcHandshakeProfile.Inspection.PlaceAccepted.Key,
             PlcHandshakeProfile.Inspection.PlaceDone.Key,
         };
-        var highPoints = new HashSet<string>(_plcArrivals.Keys, StringComparer.Ordinal);
-        await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
+        var highPoints = new HashSet<string>(StringComparer.Ordinal);
+        while (!stoppingToken.IsCancellationRequested)
         {
-            if (change.Value is not bool isHigh || change.Quality != DeviceQuality.Good || change.Freshness != DeviceFreshness.Fresh)
+            try
             {
-                continue;
+                await ObserveIndependentPlcSessionAsync(deviceIo, plc, keys, highPoints, stoppingToken).ConfigureAwait(false);
             }
-            var pointKey = change.Point.Key;
-            var wasHigh = highPoints.Contains(pointKey);
-            if (isHigh == wasHigh)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                continue;
+                RuntimeLog.InspectionOrchestrationRetry(logger, "plc-observe", exception);
             }
-            if (isHigh)
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ObserveIndependentPlcSessionAsync(
+        IDeviceIo deviceIo, DeviceId plc, DevicePointKey[] keys, HashSet<string> highPoints, CancellationToken stoppingToken)
+    {
+        using var scanCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        await using var changes = deviceIo.ObserveAsync(plc, keys, stoppingToken).GetAsyncEnumerator(stoppingToken);
+        // 先开始消费，底层在等待首个样本前就登记订阅。扫描结果和实时变更进入同一队列。
+        var next = changes.MoveNextAsync().AsTask();
+        if (next.IsCompleted && !await next.ConfigureAwait(false))
+        {
+            return;
+        }
+        var scan = ScanIndependentPlcAsync(deviceIo, plc, scanCancellation.Token);
+        try
+        {
+            while (await next.ConfigureAwait(false))
             {
-                highPoints.Add(pointKey);
-            }
-            else
-            {
-                highPoints.Remove(pointKey);
-                if (_plcArrivals.Remove(pointKey, out var closed))
-                {
-                    await ClosePlcArrivalAsync(closed).ConfigureAwait(false);
-                }
-                continue;
-            }
-            switch (pointKey)
-            {
-                case "Inspection.QrRequest":
-                case "Inspection.ScaleRequest":
-                case "Inspection.RoutingRequest":
-                case "Inspection.PickRequest":
-                    await BeginPlcArrivalAsync(deviceIo, change, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.Done":
-                    await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.RoutingDone":
-                    await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.PickAccepted":
-                    await SubmitAreaSignalAsync(deviceIo, plc, InspectionSignalKinds.PickAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.PickDone":
-                    await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.PlaceAccepted":
-                    await SubmitAreaSignalAsync(deviceIo, plc, InspectionSignalKinds.PlaceAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.PlaceDone":
-                    await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
-                    break;
+                await HandleIndependentPlcChangeAsync(deviceIo, changes.Current, highPoints, stoppingToken).ConfigureAwait(false);
+                next = changes.MoveNextAsync().AsTask();
             }
         }
+        finally
+        {
+            await scanCancellation.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await scan.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (scanCancellation.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private async ValueTask HandleIndependentPlcChangeAsync(
+        IDeviceIo deviceIo, DeviceChange change, HashSet<string> highPoints, CancellationToken stoppingToken)
+    {
+        var plc = change.DeviceId;
+        if (change.Value is not bool isHigh || change.Quality != DeviceQuality.Good || change.Freshness != DeviceFreshness.Fresh)
+        {
+            return;
+        }
+        var pointKey = change.Point.Key;
+        var wasHigh = highPoints.Contains(pointKey);
+        if (isHigh == wasHigh)
+        {
+            return;
+        }
+        if (!isHigh)
+        {
+            highPoints.Remove(pointKey);
+            if (_plcArrivals.Remove(pointKey, out var closed))
+            {
+                await ClosePlcArrivalAsync(closed).ConfigureAwait(false);
+            }
+            return;
+        }
+        switch (pointKey)
+        {
+            case "Inspection.QrRequest":
+            case "Inspection.ScaleRequest":
+            case "Inspection.RoutingRequest":
+            case "Inspection.PickRequest":
+                await BeginPlcArrivalAsync(deviceIo, change, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.Done":
+                await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.RoutingDone":
+                await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.PickAccepted":
+                await SubmitAreaSignalAsync(deviceIo, plc, InspectionSignalKinds.PickAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.PickDone":
+                await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.PlaceAccepted":
+                await SubmitAreaSignalAsync(deviceIo, plc, InspectionSignalKinds.PlaceAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+                break;
+            case "Inspection.PlaceDone":
+                await SubmitRobotDoneSignalAsync(deviceIo, plc, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
+                break;
+        }
+        highPoints.Add(pointKey);
     }
 
     /// <summary>

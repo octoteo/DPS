@@ -685,7 +685,9 @@ public sealed class Station3011And3012InteractionTests
         public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
         public List<DeviceChange> QueuedChanges { get; } = [];
         public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
-        public ChannelReader<DeviceChange>? IndependentPlcChanges { get; init; }
+        public Channel<DeviceChange> IndependentPlcChanges { get; } = Channel.CreateUnbounded<DeviceChange>();
+        public Func<DevicePointKey, CancellationToken, Task>? BeforeReadAsync { get; init; }
+        private bool _independentPlcSubscribed;
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
         public bool FailWeightRead { get; init; }
@@ -712,8 +714,21 @@ public sealed class Station3011And3012InteractionTests
         public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Read(device, point, null, cancellationToken));
 
-        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Read(device, point, options, cancellationToken));
+        public async ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default)
+        {
+            if (BeforeReadAsync is not null)
+            {
+                await BeforeReadAsync(point.Key, cancellationToken);
+            }
+            var read = Read(device, point, options, cancellationToken);
+            // 模拟统一 I/O 将启动扫描的高电平样本发布到已登记的观察流。
+            if (_independentPlcSubscribed && options.ReadMode == ReadMode.RequireFresh && read.Value is true)
+            {
+                await IndependentPlcChanges.Writer.WriteAsync(new DeviceChange(device, point.Key, true,
+                    read.Quality, read.Freshness, read.SourceTimestamp, read.ReceivedAt, read.ConnectionEpoch, read.Version), cancellationToken);
+            }
+            return read;
+        }
 
         public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -743,9 +758,16 @@ public sealed class Station3011And3012InteractionTests
                 }
                 OnConveyorSubscriptionsExhausted?.Invoke();
             }
-            return IndependentPlcChanges is not null && points.Contains(PlcHandshakeProfile.Inspection.QrRequest.Key)
-                ? IndependentPlcChanges.ReadAllAsync(cancellationToken)
-                : StreamChanges(QueuedChanges, complete: false, cancellationToken);
+            if (points.Contains(PlcHandshakeProfile.Inspection.QrRequest.Key))
+            {
+                _independentPlcSubscribed = true;
+                foreach (var change in QueuedChanges)
+                {
+                    IndependentPlcChanges.Writer.TryWrite(change);
+                }
+                return IndependentPlcChanges.Reader.ReadAllAsync(cancellationToken);
+            }
+            return StreamChanges(QueuedChanges, complete: false, cancellationToken);
         }
 
         public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
@@ -897,21 +919,40 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(TraceRegistry.FormatTraceId("3011", signals[0].CycleId!.Value), arrival.CorrelationId);
     }
 
-    [Fact]
-    public async Task IndependentPlcWithdrawsFailedArrivalWhileAnotherPointStillAdvances()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IndependentPlcWithdrawsFailedArrivalWhileAnotherPointStillAdvances(bool duringStartup)
     {
         var plc = new DeviceId("PLC-01");
         var now = DateTimeOffset.UtcNow;
         var pickHigh = new DeviceChange(plc, PlcHandshakeProfile.Inspection.PickRequest.Key, true,
             DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
         var qrHigh = pickHigh with { Point = PlcHandshakeProfile.Inspection.QrRequest.Key };
-        var changes = Channel.CreateUnbounded<DeviceChange>();
+        var scanPaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var io = new RecordingDeviceIo
         {
-            IndependentPlcChanges = changes.Reader,
+            BeforeReadAsync = async (point, token) =>
+            {
+                if (duringStartup && point == PlcHandshakeProfile.Inspection.Done.Key)
+                {
+                    scanPaused.TrySetResult();
+                    await finishScan.Task.WaitAsync(token);
+                }
+                if (point == PlcHandshakeProfile.Inspection.PlaceDone.Key)
+                {
+                    scanFinished.TrySetResult();
+                }
+            },
             StringReads = { [PlcHandshakeProfile.Inspection.PickArea.Key.Key] = "Upper",
                 [PlcHandshakeProfile.Inspection.PickBarcode.Key.Key] = "BOX-OLD" },
         };
+        var oldKind = duringStartup ? InspectionSignalKinds.ScaleRequest : InspectionSignalKinds.PickRequest;
+        var oldPoint = duringStartup ? pickHigh with { Point = PlcHandshakeProfile.Inspection.ScaleRequest.Key } : pickHigh;
+        if (duringStartup) io.HighReads.Add(oldPoint.Point);
+        var changes = io.IndependentPlcChanges;
         var firstFailure = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
         var retryStarted = new TaskCompletionSource<CommandSubmission>(TaskCreationOptions.RunContinuationsAsynchronously);
         var qrAccepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -923,7 +964,7 @@ public sealed class Station3011And3012InteractionTests
             BeforeSubmitAsync = async (command, token) =>
             {
                 var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(command.PayloadJson, JsonOptions)!;
-                if (intent.Kind == InspectionSignalKinds.PickRequest)
+                if (intent.Kind == oldKind)
                 {
                     if (firstFailure.TrySetResult(command))
                     {
@@ -956,21 +997,31 @@ public sealed class Station3011And3012InteractionTests
         await worker.StartAsync(CancellationToken.None);
         try
         {
-            await changes.Writer.WriteAsync(pickHigh, timeout.Token);
+            if (duringStartup)
+            {
+                await scanPaused.Task.WaitAsync(timeout.Token);
+            }
+            else
+            {
+                await changes.Writer.WriteAsync(oldPoint, timeout.Token);
+            }
             var first = await firstFailure.Task.WaitAsync(timeout.Token);
             var retry = await retryStarted.Task.WaitAsync(timeout.Token);
             Assert.Equal(first, retry);
             Assert.True(retry.CancelBeforeAcceptance);
-            await changes.Writer.WriteAsync(pickHigh with { Value = false, Freshness = DeviceFreshness.Stale }, timeout.Token);
+            await changes.Writer.WriteAsync(oldPoint with { Value = false, Freshness = DeviceFreshness.Stale }, timeout.Token);
             await changes.Writer.WriteAsync(qrHigh, timeout.Token);
             await qrAccepted.Task.WaitAsync(timeout.Token);
             Assert.False(oldCanceled.Task.IsCompleted);
 
-            await changes.Writer.WriteAsync(pickHigh with { Value = false }, timeout.Token);
+            await changes.Writer.WriteAsync(oldPoint with { Value = false }, timeout.Token);
             await oldCanceled.Task.WaitAsync(timeout.Token);
             recovered.SetResult();
+            Assert.False(duringStartup && scanFinished.Task.IsCompleted);
+            finishScan.SetResult();
+            await scanFinished.Task.WaitAsync(timeout.Token);
 
-            var traceId = TraceRegistry.FormatTraceId("3028",
+            var traceId = TraceRegistry.FormatTraceId(duringStartup ? "3012" : "3028",
                 JsonSerializer.Deserialize<InspectionSignalIntent>(first.PayloadJson, JsonOptions)!.CycleId!.Value);
             Assert.Single(provider.GetRequiredService<IDeviceInteractionLogger>().GetRecentInMemory(),
                 log => log.CorrelationId == traceId && log.InteractionType == DeviceInteractionType.ArrivalRequest);
