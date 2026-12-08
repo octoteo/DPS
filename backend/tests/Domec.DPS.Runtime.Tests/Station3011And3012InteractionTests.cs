@@ -11,6 +11,7 @@ using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
+using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
@@ -1491,5 +1492,125 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(traceId, clearLog.CorrelationId);
         Assert.Equal(barcode, clearLog.Barcode);
         Assert.Equal(InteractionStatus.Success, clearLog.Status);
+    }
+
+    [Fact]
+    public async Task LateQrRejectionDoesNotAttachToNextArrival()
+    {
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
+        var firstCycle = Guid.NewGuid();
+        var firstTrace = registry.CreateTraceId("3011", firstCycle);
+        registry.Close("3011", firstTrace);
+        var secondTrace = registry.CreateTraceId("3011");
+
+        var executor = new InspectionProcessSignalCommandExecutor(
+            new RejectingInspectionRepository(),
+            new StubProductionRepository(),
+            new ConfiguredWeightJudgmentPolicyProvider(Options.Create(new InspectionWeightPolicyOptions())),
+            new ConfiguredRoutingPolicyProvider(Options.Create(new InspectionRoutingPolicyOptions())),
+            Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "CONVEYOR-01", CameraDeviceId = "CAM-01" }),
+            new FixedVersionClock(),
+            TimeProvider.System,
+            interactionLogger: logger);
+
+        var command = ProductionCommand.Create(
+            Guid.NewGuid(),
+            CommandTypes.InspectionProcessSignal,
+            JsonSerializer.Serialize(new InspectionSignalIntent(
+                InspectionSignalKinds.QrResult,
+                Code: "NoRead",
+                Quality: DeviceQuality.Bad.ToString(),
+                Freshness: DeviceFreshness.Fresh.ToString(),
+                CycleId: firstCycle), JsonOptions),
+            "hash",
+            "system:inspection",
+            Guid.NewGuid().ToString("N"),
+            "late-qr-reject",
+            null,
+            DateTimeOffset.UtcNow);
+
+        await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.DoesNotContain(logger.GetRecentInMemory(), log => log.CorrelationId == secondTrace);
+    }
+
+    [Fact]
+    public async Task IndependentPlcPickArrivalWithUnknownAreaUsesShortStationFallback()
+    {
+        var plc = new DeviceId("PLC-01");
+        var point = PlcHandshakeProfile.Inspection.PickRequest.Key;
+        var now = DateTimeOffset.UtcNow;
+        var high = new DeviceChange(plc, point, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var io = new RecordingDeviceIo
+        {
+            QueuedChanges = { high },
+            StringReads = { [PlcHandshakeProfile.Inspection.PickArea.Key.Key] = "UnknownArea" },
+        };
+
+        var (_, logs) = await RunArrivalScenarioAsync(io, new InspectionRuntimeOptions { PlcDeviceId = plc.Value });
+        Assert.Contains(logs, log => log.StationId == "Pick" && log.InteractionType == DeviceInteractionType.ArrivalRequest);
+    }
+
+    private sealed class FixedVersionClock : IRuntimeVersionClock
+    {
+        private long _seq;
+        public string ServerEpoch => "test-epoch";
+        public long SnapshotVersion => _seq;
+        public long LastStreamSequence => _seq;
+        public (long SnapshotVersion, long StreamSequence) Advance() => (++_seq, _seq);
+    }
+
+    private sealed class StubProductionRepository : IProductionRepository
+    {
+        public ValueTask<PalletStation?> FindPalletStationAsync(string palletStationId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PalletStation?>(null);
+        public ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStation>>([]);
+        public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PalletCycle?>(null);
+        public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new PalletCyclePage([], page, pageSize, 0, []));
+        public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+        public ValueTask StartPalletCycleAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+        public ValueTask UpdatePalletStationAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+    }
+
+    private sealed class RejectingInspectionRepository : IInspectionRepository
+    {
+        public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) => ValueTask.FromResult<BarcodeLabel?>(null);
+        public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => ValueTask.FromResult<BarcodeLabel?>(null);
+        public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitBarcodeLabelIdentityAsync(BarcodeLabel label, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new InspectionRejectionCommit(true, 1L));
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitWeightResultAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? orphanEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? orphanEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => throw new NotImplementedException();
+        public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 }

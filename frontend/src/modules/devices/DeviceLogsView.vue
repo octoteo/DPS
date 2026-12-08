@@ -423,6 +423,8 @@ function getTraceId(item: DeviceLogItem): string | null {
             <option value="3013">3013 (剔废分流)</option>
             <option value="3022">3022 (S2扫码工位)</option>
             <option value="3026">3026 (S2分流工位)</option>
+            <option value="3028">3028 (1#取料工位)</option>
+            <option value="3032">3032 (2#取料工位)</option>
             <option value="ZoneA">A区码垛工位 (ZoneA)</option>
             <option value="ZoneB">B区码垛工位 (ZoneB)</option>
           </select>
@@ -1342,6 +1344,11 @@ function getTraceId(item: DeviceLogItem): string | null {
   margin-bottom: 10px;
 }
 
+.meta-banner > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .meta-banner span {
   color: var(--dps-muted);
 }
@@ -1380,6 +1387,8 @@ function getTraceId(item: DeviceLogItem): string | null {
   padding: 10px;
   max-height: 360px;
   overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 11px;
   line-height: 1.5;
   color: var(--dps-text);

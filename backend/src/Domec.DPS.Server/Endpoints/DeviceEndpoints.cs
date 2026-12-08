@@ -1868,13 +1868,15 @@ internal static class DeviceEndpoints
         }
 
         var persistedContent = persisted.Values.Select(item => item with { LogId = 0 }).ToHashSet();
-        var sorted = persisted.Values.Concat(hotItems.Where(item =>
-                item.CorrelationId is not null && searchKeys.Contains(item.CorrelationId) &&
-                !persistedContent.Contains(item with { LogId = 0 }))
-            .Select(item => item with { LogId = -item.LogId }))
-            .OrderBy(item => item.OccurredAtUtc)
-            .ThenBy(item => item.LogId)
-            .Select(MapToContract)
+        var unpersisted = hotItems.Where(item =>
+            item.CorrelationId is not null && searchKeys.Contains(item.CorrelationId) &&
+            !persistedContent.Contains(item with { LogId = 0 }));
+        var sorted = persisted.Values.Select(item => (Entry: item, IsHot: 0, Seq: item.LogId))
+            .Concat(unpersisted.Select(item => (Entry: item, IsHot: 1, Seq: item.LogId)))
+            .OrderBy(item => item.Entry.OccurredAtUtc)
+            .ThenBy(item => item.IsHot)
+            .ThenBy(item => item.Seq)
+            .Select(item => MapToContract(item.Entry))
             .ToList();
 
         return Results.Ok(sorted);

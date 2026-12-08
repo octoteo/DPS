@@ -392,7 +392,7 @@ internal sealed class InspectionOrchestrationWorker(
             "Inspection.QrRequest" => ("3011", InspectionSignalKinds.QrRequest),
             "Inspection.ScaleRequest" => ("3012", InspectionSignalKinds.ScaleRequest),
             "Inspection.RoutingRequest" => ("3022", InspectionSignalKinds.RoutingRequest),
-            "Inspection.PickRequest" => (point, InspectionSignalKinds.PickRequest),
+            "Inspection.PickRequest" => ("Pick", InspectionSignalKinds.PickRequest),
             _ => throw new ArgumentOutOfRangeException(nameof(change)),
         };
         // 区域读值决定工位。登记追踪号后补记本次读取的原始快照。

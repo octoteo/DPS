@@ -1559,6 +1559,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             InteractionDirection.Internal,
             InteractionStatus.Failed,
             stationId: "3011",
+            correlationId: TraceRegistry.FormatTraceId("3011", ReadCycleId(command) ?? Guid.Empty),
             payloadSummary: JsonSerializer.Serialize(new { eventKind, code }, JsonOptions),
             detail: $"3011 扫码业务拒绝 [{code}]: {detail}");
         var rejection = await inspectionRepository.TryCommitQrRejectionAsync(
