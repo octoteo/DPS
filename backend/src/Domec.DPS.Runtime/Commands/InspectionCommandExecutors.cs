@@ -316,7 +316,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     InteractionDirection.Internal,
                     InteractionStatus.Success,
                     stationId: "3011",
-                    correlationId: existing.Id,
+                    correlationId: TraceRegistry.FormatTraceId("3011", intent.CycleId ?? Guid.Empty),
+                    barcode: existing.Id,
                     payloadSummary: JsonSerializer.Serialize(new
                     {
                         barcode = existing.Id,
@@ -371,7 +372,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InteractionDirection.Internal,
                 InteractionStatus.Success,
                 stationId: "3011",
-                correlationId: label.Id,
+                correlationId: TraceRegistry.FormatTraceId("3011", intent.CycleId ?? Guid.Empty),
+                barcode: label.Id,
                 payloadSummary: JsonSerializer.Serialize(new
                 {
                     barcode = label.Id,
@@ -538,7 +540,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InteractionDirection.Internal,
                 InteractionStatus.Failed,
                 stationId: "3012",
-                correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+                correlationId: TraceRegistry.FormatTraceId("3012", intent.CycleId ?? Guid.Empty),
+                barcode: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
                 detail: "3012 称重结果孤儿丢弃: 未找到处于 Weighing 状态的条码");
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
@@ -634,7 +637,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InteractionDirection.Internal,
                 isNg ? InteractionStatus.Warning : InteractionStatus.Success,
                 stationId: "3012",
-                correlationId: flow.Id,
+                correlationId: TraceRegistry.FormatTraceId("3012", intent.CycleId ?? Guid.Empty),
+                barcode: flow.Id,
                 payloadSummary: JsonSerializer.Serialize(new
                 {
                     barcode = flow.Id,
@@ -668,7 +672,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             InteractionDirection.Internal,
             InteractionStatus.Failed,
             stationId: "3012",
-            correlationId: flow.Id,
+            correlationId: TraceRegistry.FormatTraceId("3012", intent.CycleId ?? Guid.Empty),
+            barcode: flow.Id,
             payloadSummary: JsonSerializer.Serialize(new
             {
                 barcode = flow.Id,
@@ -1493,6 +1498,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     private bool IsConveyorHandshake =>
         string.Equals(PlcDeviceId, runtimeOptions.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase);
 
+    private static Guid? ReadCycleId(ProductionCommand command) =>
+        JsonSerializer.Deserialize<InspectionSignalIntent>(command.PayloadJson, JsonOptions)?.CycleId;
+
     private ProductionSideEffectPlan WriteRoutingResultPlan(
         ProductionCommand command,
         long resultSeq,
@@ -1507,6 +1515,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         JsonSerializer.Serialize(new
         {
             resultSeq,
+            cycleId = ReadCycleId(command),
             route = route?.ToString() ?? string.Empty,
             destinationCode = route == PalletRoute.Upper ? (short)2 : (short)1,
             barcode = barcode ?? string.Empty,
@@ -1577,7 +1586,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             InteractionDirection.Internal,
             InteractionStatus.Failed,
             stationId: "3012",
-            correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+            correlationId: TraceRegistry.FormatTraceId("3012", ReadCycleId(command) ?? Guid.Empty),
+            barcode: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
             detail: $"3012 称重请求被拒绝: {detail}");
         var rejection = await inspectionRepository.TryCommitScaleRejectionAsync(
             BuildEvent(InspectionEventKinds.ScaleIdentityMismatch, barcode, "IdentityMismatch", detail),
@@ -1611,6 +1621,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         JsonSerializer.Serialize(new
         {
             resultSeq,
+            cycleId = ReadCycleId(command),
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
             success = isSuccess,
@@ -1633,6 +1644,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         JsonSerializer.Serialize(new
         {
             resultSeq,
+            cycleId = ReadCycleId(command),
             decision = decision.ToString(),
             reason,
             grossWeight,

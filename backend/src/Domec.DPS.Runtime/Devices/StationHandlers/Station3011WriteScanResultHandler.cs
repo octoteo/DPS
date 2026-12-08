@@ -90,7 +90,8 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             InteractionDirection.Outbound,
             allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3011",
-            correlationId: correlationId,
+            correlationId: context.CorrelationId,
+            barcode: correlationId,
             payloadSummary: JsonSerializer.Serialize(new
             {
                 barcode,

@@ -74,7 +74,8 @@ internal sealed class Station3012WriteScaleResultHandler(IDeviceInteractionLogge
             InteractionDirection.Outbound,
             allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3012",
-            correlationId: correlationId,
+            correlationId: context.CorrelationId,
+            barcode: correlationId,
             payloadSummary: JsonSerializer.Serialize(new
             {
                 barcode = correlationId,

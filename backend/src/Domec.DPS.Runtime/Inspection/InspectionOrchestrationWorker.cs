@@ -329,6 +329,48 @@ internal sealed class InspectionOrchestrationWorker(
             return;
         }
     }
+    private readonly Dictionary<string, (string Station, string TraceId)> _plcRequestTraces = new(StringComparer.Ordinal);
+
+    private async ValueTask SubmitPlcArrivalAsync(IDeviceIo io, DeviceChange change, CancellationToken cancellationToken)
+    {
+        var point = change.Point.Key;
+        var (station, kind) = point switch
+        {
+            "Inspection.QrRequest" => ("3011", InspectionSignalKinds.QrRequest),
+            "Inspection.ScaleRequest" => ("3012", InspectionSignalKinds.ScaleRequest),
+            "Inspection.RoutingRequest" => ("3022", InspectionSignalKinds.RoutingRequest),
+            _ => throw new ArgumentOutOfRangeException(nameof(change)),
+        };
+        if (_plcRequestTraces.ContainsKey(point))
+        {
+            return;
+        }
+
+        var cycleId = Guid.NewGuid();
+        var traceId = RegisterArrival(change, station, cycleId);
+        var readOptions = FreshReadOptions with { InteractionTraceId = traceId };
+        string? barcode = null;
+        var barcodePoint = kind == InspectionSignalKinds.ScaleRequest ? PlcHandshakeProfile.Inspection.ScaleBarcode :
+            kind == InspectionSignalKinds.RoutingRequest ? PlcHandshakeProfile.Inspection.RoutingBarcode : null;
+        if (barcodePoint is not null)
+        {
+            var read = await io.ReadAsync(change.DeviceId, barcodePoint, readOptions, cancellationToken).ConfigureAwait(false);
+            barcode = read.Quality == DeviceQuality.Good ? read.Value : null;
+        }
+        await SubmitSignalAsync(new InspectionSignalIntent(kind, Barcode: barcode, CycleId: cycleId), cancellationToken).ConfigureAwait(false);
+        _plcRequestTraces.Add(point, (station, traceId));
+    }
+
+    private async ValueTask RecoverPlcArrivalAsync(IDeviceIo io, DeviceId plc, DevicePoint<bool> point, CancellationToken cancellationToken)
+    {
+        var read = await io.ReadAsync(plc, point, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        if (read is { Value: true, Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh })
+        {
+            await SubmitPlcArrivalAsync(io, new DeviceChange(plc, point.Key, true, read.Quality, read.Freshness,
+                read.SourceTimestamp, read.ReceivedAt, read.ConnectionEpoch, read.Version), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>启动扫描：检查当前 PLC 布尔握手点位，高电平则补发信号。</summary>
     private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
@@ -338,17 +380,9 @@ internal sealed class InspectionOrchestrationWorker(
             // 真实输送线模式：由 ObserveConveyorAsync 实时驱动
             return;
         }
-        var qrReq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.QrRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (qrReq.Value is true && qrReq.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitSignalAsync(new InspectionSignalIntent(InspectionSignalKinds.QrRequest, CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
-        }
+        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.QrRequest, stoppingToken).ConfigureAwait(false);
 
-        var scaleReq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (scaleReq.Value is true && scaleReq.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitScaleRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-        }
+        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.ScaleRequest, stoppingToken).ConfigureAwait(false);
 
         var done = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.Done, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (done.Value is true && done.Quality is Domain.Devices.DeviceQuality.Good)
@@ -356,11 +390,7 @@ internal sealed class InspectionOrchestrationWorker(
             await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
         }
 
-        var routingReq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (routingReq.Value is true && routingReq.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitRoutingRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-        }
+        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.RoutingRequest, stoppingToken).ConfigureAwait(false);
 
         var routingDone = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (routingDone.Value is true && routingDone.Quality is Domain.Devices.DeviceQuality.Good)
@@ -408,10 +438,10 @@ internal sealed class InspectionOrchestrationWorker(
             PlcHandshakeProfile.Inspection.PlaceAccepted.Key,
             PlcHandshakeProfile.Inspection.PlaceDone.Key,
         };
-        var highPoints = new HashSet<string>(StringComparer.Ordinal);
+        var highPoints = new HashSet<string>(_plcRequestTraces.Keys, StringComparer.Ordinal);
         await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
         {
-            if (change.Value is not bool isHigh)
+            if (change.Value is not bool isHigh || change.Quality != DeviceQuality.Good || change.Freshness != DeviceFreshness.Fresh)
             {
                 continue;
             }
@@ -428,23 +458,21 @@ internal sealed class InspectionOrchestrationWorker(
             else
             {
                 highPoints.Remove(pointKey);
+                if (_plcRequestTraces.Remove(pointKey, out var closed))
+                {
+                    Traces.Close(closed.Station, closed.TraceId);
+                }
                 continue;
             }
             switch (pointKey)
             {
                 case "Inspection.QrRequest":
-                    await SubmitSignalAsync(
-                        new InspectionSignalIntent(InspectionSignalKinds.QrRequest, CycleId: Guid.NewGuid()),
-                        stoppingToken).ConfigureAwait(false);
-                    break;
                 case "Inspection.ScaleRequest":
-                    await SubmitScaleRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
+                case "Inspection.RoutingRequest":
+                    await SubmitPlcArrivalAsync(deviceIo, change, stoppingToken).ConfigureAwait(false);
                     break;
                 case "Inspection.Done":
                     await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.RoutingRequest":
-                    await SubmitRoutingRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
                     break;
                 case "Inspection.RoutingDone":
                     await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
@@ -725,19 +753,6 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
-    private async ValueTask SubmitRoutingRequestSignalAsync(
-        IDeviceIo deviceIo,
-        DeviceId plc,
-        CancellationToken stoppingToken)
-    {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
-        await SubmitSignalAsync(new InspectionSignalIntent(
-            InspectionSignalKinds.RoutingRequest,
-            Barcode: barcode,
-            CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
-    }
-
     private async ValueTask SubmitRoutingCompletionSignalAsync(
         IDeviceIo deviceIo,
         DeviceId plc,
@@ -792,19 +807,6 @@ internal sealed class InspectionOrchestrationWorker(
             kind,
             Area: areaValue.Quality is Domain.Devices.DeviceQuality.Good ? areaValue.Value : null,
             Decision: resultValue.Quality is Domain.Devices.DeviceQuality.Good ? resultValue.Value : null,
-            CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
-    }
-
-    private async ValueTask SubmitScaleRequestSignalAsync(
-        IDeviceIo deviceIo,
-        DeviceId plc,
-        CancellationToken stoppingToken)
-    {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
-        await SubmitSignalAsync(new InspectionSignalIntent(
-            InspectionSignalKinds.ScaleRequest,
-            Barcode: barcode,
             CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
     }
 
@@ -971,6 +973,23 @@ internal sealed class InspectionOrchestrationWorker(
 
     private sealed record ScaleReadPayload(string? Barcode, Guid? CycleId);
 
+    private string RegisterArrival(DeviceChange change, string station, Guid cycleId)
+    {
+        var traceId = Traces.CreateTraceId(station, cycleId);
+        InteractionLogger?.Log(change.DeviceId.Value, DeviceInteractionType.ArrivalRequest,
+            InteractionDirection.Inbound, InteractionStatus.Success, stationId: station,
+            correlationId: traceId, rawData: JsonSerializer.Serialize(new
+            {
+                pointKey = change.Point.Key,
+                value = change.Value,
+                quality = change.Quality.ToString(),
+                freshness = change.Freshness.ToString(),
+                sourceTimestampUtc = change.SourceTimestamp,
+                receivedAtUtc = change.ReceivedAt,
+            }, JsonOptions));
+        return traceId;
+    }
+
     private async Task ObserveConveyorAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var conveyor = new DeviceId(options.Value.ConveyorDeviceId);
@@ -995,13 +1014,22 @@ internal sealed class InspectionOrchestrationWorker(
                 if (checkpoints is not null)
                 {
                     var restored = await checkpoints.ReadAsync(stoppingToken).ConfigureAwait(false);
+                    foreach (var previous in traces.Values)
+                    {
+                        Traces.Close(previous.Station, previous.TraceId);
+                    }
+                    traces.Clear();
                     activeRequests.Clear();
                     foreach (var checkpoint in restored)
                     {
-                        if (checkpoint.High)
+                        if (!checkpoint.High || !keys.Any(key => key.Key == checkpoint.Point))
                         {
-                            activeRequests[checkpoint.Point] = checkpoint.CycleId ?? Guid.NewGuid();
+                            continue;
                         }
+                        var cycleId = checkpoint.CycleId ?? Guid.NewGuid();
+                        var station = checkpoint.Point["Station".Length..checkpoint.Point.IndexOf('.')];
+                        activeRequests[checkpoint.Point] = cycleId;
+                        traces[checkpoint.Point] = (station, Traces.CreateTraceId(station, cycleId));
                     }
                 }
 
@@ -1020,6 +1048,7 @@ internal sealed class InspectionOrchestrationWorker(
 
                     // 订阅循环串行消费，重订阅沿用各工位最后一次可信电平。
                     var point = change.Point.Key;
+                    if (!keys.Contains(change.Point)) continue;
                     var wasHigh = activeRequests.TryGetValue(point, out var currentCycleId);
                     if (isTriggered == wasHigh)
                     {
@@ -1034,19 +1063,7 @@ internal sealed class InspectionOrchestrationWorker(
                     if (isTriggered)
                     {
                         var station = point["Station".Length..point.IndexOf('.')];
-                        var traceId = Traces.CreateTraceId(station, currentCycleId);
-                        traces[point] = (station, traceId);
-                        InteractionLogger?.Log(conveyor.Value, DeviceInteractionType.ArrivalRequest,
-                            InteractionDirection.Inbound, InteractionStatus.Success, stationId: station,
-                            correlationId: traceId, rawData: JsonSerializer.Serialize(new
-                            {
-                                pointKey = point,
-                                value = change.Value,
-                                quality = change.Quality.ToString(),
-                                freshness = change.Freshness.ToString(),
-                                sourceTimestampUtc = change.SourceTimestamp,
-                                receivedAtUtc = change.ReceivedAt,
-                            }, JsonOptions));
+                        traces[point] = (station, RegisterArrival(change, station, currentCycleId));
                     }
 
                     var trace = traces.GetValueOrDefault(point).TraceId;

@@ -63,6 +63,21 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         {
             var device = new DeviceId(dispatch.DeviceId);
 
+            var writebackStation = dispatch.OperationKey switch
+            {
+                "PlcHandshake.V1:Operation.WriteQrResult" or "Conveyor.V1:Operation.Station3011WriteScanResult" => "3011",
+                "PlcHandshake.V1:Operation.WriteWeightResult" or "Conveyor.V1:Operation.Station3012WriteScaleResult" or "Scale.V1:Operation.ReadStable" => "3012",
+                "PlcHandshake.V1:Operation.WriteRoutingResult" or "Conveyor.V1:Operation.Station3022WriteRoutingResult" => "3022",
+                _ => null,
+            };
+            if (writebackStation is not null)
+            {
+                using var payload = JsonDocument.Parse(dispatch.PayloadJson);
+                var cycle = payload.RootElement.ValueKind == JsonValueKind.Object &&
+                    payload.RootElement.TryGetProperty("cycleId", out var value) ? value : default;
+                context = context with { CorrelationId = GetInteractionTraceId(writebackStation, cycle) };
+            }
+
             // 1. 优先查表派发注册的工位特定策略 Handler
             if (_stationHandlers.TryGetValue(dispatch.OperationKey, out var handler))
             {
@@ -335,7 +350,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                 readSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
                 durationMs: (int)sw.ElapsedMilliseconds,
                 stationId: "3012",
-                correlationId: barcode,
+                correlationId: context.CorrelationId,
+                barcode: barcode,
                 payloadSummary: $"{{\"weight\":{weightRead.Value}}}",
                 detail: $"称重采集结果 (Data.Weight直读): {weightRead.Quality} (耗时 {sw.ElapsedMilliseconds}ms)");
 
@@ -365,7 +381,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             durationMs: (int)sw.ElapsedMilliseconds,
             stationId: "3012",
-            correlationId: barcode,
+            correlationId: context.CorrelationId,
+            barcode: barcode,
             payloadSummary: $"{{\"weight\":{result.Response}}}",
             detail: $"称重采集结果: {result.TransportStatus} (耗时 {sw.ElapsedMilliseconds}ms)");
 
@@ -470,7 +487,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                 InteractionDirection.Outbound,
                 allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
                 stationId: "3012",
-                correlationId: correlationId,
+                correlationId: context.CorrelationId,
+                barcode: correlationId,
                 payloadSummary: $"{{\"flag\":{qualityFlag}}}",
                 detail: allSucceeded
                     ? $"3012 称重结果写回 [flag={qualityFlag}] ({doneWrite.TransportStatus})"

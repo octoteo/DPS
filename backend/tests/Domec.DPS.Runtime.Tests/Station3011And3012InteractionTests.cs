@@ -687,8 +687,10 @@ public sealed class Station3011And3012InteractionTests
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
         public bool FailWeightRead { get; init; }
+        public bool QrRequestHighAtStartup { get; init; }
         public string? RejectedWrite { get; init; }
         public Action? OnInvoke { get; set; }
+        public Action? OnWrite { get; set; }
 
         public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -701,7 +703,7 @@ public sealed class Station3011And3012InteractionTests
                 ? NextDoubleRead
                 : typeof(T) == typeof(string) && StringReads.TryGetValue(point.Key.Key, out var strVal)
                     ? strVal
-                    : default(T);
+                    : point.Key == PlcHandshakeProfile.Inspection.QrRequest.Key ? QrRequestHighAtStartup : default(T);
             return new DeviceValue<T>((T)val!, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
         }
 
@@ -714,6 +716,7 @@ public sealed class Station3011And3012InteractionTests
         public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
             Writes.Add((point.Key.Key, value));
+            OnWrite?.Invoke();
             var status = point.Key.Key == RejectedWrite
                 ? DeviceTransportStatus.ProtocolRejected : DeviceTransportStatus.ProtocolSucceeded;
             return new DeviceWriteResult(status, null, DateTimeOffset.UtcNow);
@@ -830,11 +833,117 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(low, changes.Current);
     }
 
+    [Fact]
+    public async Task RestartWithHighRequestRestoresTraceForResetWithoutLoggingAnotherArrival()
+    {
+        var cycleId = Guid.NewGuid();
+        var point = ConveyorProfile.Station3012.ScaleRequest.Key;
+        var now = DateTimeOffset.UtcNow;
+        var high = new DeviceChange(new DeviceId("CONVEYOR-01"), point, true,
+            DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var io = new RecordingDeviceIo();
+        io.ConveyorSubscriptions.Enqueue([high, high with { Value = false }]);
+        var checkpoint = new WritebackCheckpoint { Completed = true, Restored = [new(point.Key, true, cycleId)] };
+        var (signals, logs) = await RunArrivalScenarioAsync(io, new InspectionRuntimeOptions(), checkpoint);
+
+        var reset = Assert.Single(signals);
+        Assert.Equal(InspectionSignalKinds.ConveyorReset, reset.Kind);
+        Assert.Equal(cycleId, reset.CycleId);
+        var log = Assert.Single(logs);
+        Assert.Equal(DeviceInteractionType.HandshakeClear, log.InteractionType);
+        Assert.Equal(TraceRegistry.FormatTraceId("3012", cycleId), log.CorrelationId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IndependentPlcArrivalAndCameraResultShareTrace(bool highAtStartup)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var plc = new DeviceId("PLC-01");
+        var high = new DeviceChange(plc, PlcHandshakeProfile.Inspection.QrRequest.Key, true,
+            DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var io = new RecordingDeviceIo { QueuedChanges = { high }, QrRequestHighAtStartup = highAtStartup };
+        var (signals, logs) = await RunArrivalScenarioAsync(io,
+            new InspectionRuntimeOptions { PlcDeviceId = plc.Value }, cameraResult: true);
+
+        Assert.Equal(new[] { InspectionSignalKinds.QrRequest, InspectionSignalKinds.QrResult }, signals.Select(s => s.Kind));
+        var traceId = TraceRegistry.FormatTraceId("3011", signals[0].CycleId!.Value);
+        Assert.Equal(2, logs.Count);
+        Assert.All(logs, log => Assert.Equal(traceId, log.CorrelationId));
+        Assert.Contains(logs, log => log.InteractionType == DeviceInteractionType.ArrivalRequest &&
+            log.DeviceId == plc.Value && log.RawData!.Contains(high.Point.Key, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LateWritebackDoesNotAttachOldBarcodeToNextArrival()
+    {
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
+        var io = new RecordingDeviceIo();
+        var dispatcher = new DeviceIoSideEffectDispatcher(
+            new TelemetryDeviceIoDecorator(io, logger, registry),
+            stationHandlers: [new Station3011WriteScanResultHandler(logger)], interactionLogger: logger);
+        var firstCycle = Guid.NewGuid();
+        var firstTrace = registry.CreateTraceId("3011", firstCycle);
+        string? secondTrace = null;
+        io.OnWrite = () =>
+        {
+            if (secondTrace is null)
+            {
+                registry.Close("3011", firstTrace);
+                secondTrace = registry.CreateTraceId("3011");
+            }
+        };
+
+        var dispatch = CreateDispatch("PlcHandshake.V1:Operation.WriteQrResult",
+            JsonSerializer.Serialize(new { cycleId = firstCycle, barcode = "BOX-A", success = true }, JsonOptions));
+        var result = await dispatcher.DispatchAsync(dispatch, CancellationToken.None);
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.NotNull(secondTrace);
+        Assert.Empty(registry.GetAliasesByTraceId(secondTrace));
+        Assert.DoesNotContain(logger.GetRecentInMemory(), log => log.CorrelationId == secondTrace);
+    }
+
+    private static async Task<(InspectionSignalIntent[] Signals, IReadOnlyList<DeviceInteractionEntry> Logs)> RunArrivalScenarioAsync(
+        RecordingDeviceIo io, InspectionRuntimeOptions options, IConveyorCheckpointReader? checkpoint = null, bool cameraResult = false)
+    {
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<TraceRegistry>().AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>()
+            .AddSingleton<IConveyorCheckpointReader>(_ => checkpoint ?? new WritebackCheckpoint { Completed = true })
+            .BuildServiceProvider();
+        var coordinator = new RecordingProductionCoordinator();
+        var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coordinator.OnSubmit = () => submitted.TrySetResult();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator, Options.Create(options),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await submitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (cameraResult)
+            {
+                var cycleId = JsonSerializer.Deserialize<InspectionSignalIntent>(coordinator.Submitted[0].PayloadJson, JsonOptions)!.CycleId;
+                var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", JsonSerializer.Serialize(new { qrCycleId = cycleId }, JsonOptions));
+                var failed = new SideEffectDispatchResult(Guid.NewGuid(), dispatch.DispatchId, dispatch.EffectId,
+                    dispatch.CommandId, SideEffectOutcome.RemoteFailed, DateTimeOffset.UtcNow, null, null);
+                await worker.OnSideEffectCompletedAsync(dispatch, failed, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+        return (coordinator.Submitted.Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!).ToArray(),
+            provider.GetRequiredService<IDeviceInteractionLogger>().GetRecentInMemory());
+    }
+
     private sealed class WritebackCheckpoint : IConveyorCheckpointReader
     {
         public bool Completed { get; set; }
+        public IReadOnlyList<ConveyorCheckpoint> Restored { get; init; } = [];
         public ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult<IReadOnlyList<ConveyorCheckpoint>>([]);
+            ValueTask.FromResult(Restored);
         public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Completed);
     }

@@ -80,7 +80,8 @@ internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLog
             InteractionDirection.Outbound,
             failure is null ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3026",
-            correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+            correlationId: context.CorrelationId,
+            barcode: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
             payloadSummary: JsonSerializer.Serialize(new
             {
                 route = manual ? "Manual" : payload.Route,
@@ -100,7 +101,8 @@ internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLog
             InteractionDirection.Outbound,
             failure is null ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3022",
-            correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+            correlationId: context.CorrelationId,
+            barcode: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
             payloadSummary: JsonSerializer.Serialize(new
             {
                 barcode,
