@@ -109,7 +109,19 @@ public sealed class TraceRegistry
 
     public static string FormatTraceId(string stationId, Guid cycleId) => $"TRC-{stationId}-{cycleId:N}";
 
-    public bool IsActive(string traceId) => _stationToTrace.Values.Contains(traceId);
+    public bool IsActive(string traceId) => GetActiveStationId(traceId) is not null;
+
+    internal string? GetActiveStationId(string traceId)
+    {
+        foreach (var (stationId, activeTraceId) in _stationToTrace)
+        {
+            if (string.Equals(activeTraceId, traceId, StringComparison.Ordinal))
+            {
+                return stationId;
+            }
+        }
+        return null;
+    }
 
     public void Close(string stationId, string traceId) =>
         _stationToTrace.TryRemove(new KeyValuePair<string, string>(stationId, traceId));

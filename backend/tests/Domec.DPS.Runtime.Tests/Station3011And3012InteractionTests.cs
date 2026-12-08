@@ -687,7 +687,7 @@ public sealed class Station3011And3012InteractionTests
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
         public bool FailWeightRead { get; init; }
-        public bool QrRequestHighAtStartup { get; init; }
+        public HashSet<DevicePointKey> HighReads { get; } = [];
         public string? RejectedWrite { get; init; }
         public Action? OnInvoke { get; set; }
         public Action? OnWrite { get; set; }
@@ -703,7 +703,7 @@ public sealed class Station3011And3012InteractionTests
                 ? NextDoubleRead
                 : typeof(T) == typeof(string) && StringReads.TryGetValue(point.Key.Key, out var strVal)
                     ? strVal
-                    : point.Key == PlcHandshakeProfile.Inspection.QrRequest.Key ? QrRequestHighAtStartup : default(T);
+                    : typeof(T) == typeof(bool) ? HighReads.Contains(point.Key) : default(T);
             return new DeviceValue<T>((T)val!, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
         }
 
@@ -863,7 +863,8 @@ public sealed class Station3011And3012InteractionTests
         var plc = new DeviceId("PLC-01");
         var high = new DeviceChange(plc, PlcHandshakeProfile.Inspection.QrRequest.Key, true,
             DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
-        var io = new RecordingDeviceIo { QueuedChanges = { high }, QrRequestHighAtStartup = highAtStartup };
+        var io = new RecordingDeviceIo { QueuedChanges = { high } };
+        if (highAtStartup) io.HighReads.Add(high.Point);
         var (signals, logs) = await RunArrivalScenarioAsync(io,
             new InspectionRuntimeOptions { PlcDeviceId = plc.Value }, cameraResult: true);
 
@@ -873,6 +874,67 @@ public sealed class Station3011And3012InteractionTests
         Assert.All(logs, log => Assert.Equal(traceId, log.CorrelationId));
         Assert.Contains(logs, log => log.InteractionType == DeviceInteractionType.ArrivalRequest &&
             log.DeviceId == plc.Value && log.RawData!.Contains(high.Point.Key, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task IndependentPlcRetriesInitialFailureWithSameCycleAndCommand()
+    {
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(PlcHandshakeProfile.Inspection.QrRequest.Key);
+        var coordinator = new RecordingProductionCoordinator { FailFirstSubmission = true };
+        var (signals, logs) = await RunArrivalScenarioAsync(io,
+            new InspectionRuntimeOptions { PlcDeviceId = "PLC-01" }, coordinator: coordinator);
+
+        Assert.Equal(2, signals.Length);
+        Assert.NotNull(signals[0].CycleId);
+        Assert.Equal(signals[0], signals[1]);
+        Assert.Equal(coordinator.Submitted[0].CommandId, coordinator.Submitted[1].CommandId);
+        var arrival = Assert.Single(logs);
+        Assert.Equal(TraceRegistry.FormatTraceId("3011", signals[0].CycleId!.Value), arrival.CorrelationId);
+    }
+
+    [Theory]
+    [InlineData("Upper", "3028", false)]
+    [InlineData("Lower", "3032", false)]
+    [InlineData("Upper", "3028", true)]
+    [InlineData("Lower", "3032", true)]
+    public async Task IndependentPlcPickArrivalRecordsRawAreaAndBarcode(string area, string station, bool highAtStartup)
+    {
+        const string rawBarcode = "BOX-PICK  ";
+        var plc = new DeviceId("PLC-01");
+        var point = PlcHandshakeProfile.Inspection.PickRequest.Key;
+        var now = DateTimeOffset.UtcNow;
+        var high = new DeviceChange(plc, point, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var io = new RecordingDeviceIo
+        {
+            QueuedChanges = { high },
+            StringReads = { [PlcHandshakeProfile.Inspection.PickArea.Key.Key] = area,
+                [PlcHandshakeProfile.Inspection.PickBarcode.Key.Key] = rawBarcode },
+        };
+        if (highAtStartup) io.HighReads.Add(point);
+        var (signals, logs) = await RunArrivalScenarioAsync(io, new InspectionRuntimeOptions { PlcDeviceId = plc.Value },
+            decorateIo: true);
+
+        var request = Assert.Single(signals);
+        Assert.Equal(InspectionSignalKinds.PickRequest, request.Kind);
+        Assert.Equal(area, request.Area);
+        Assert.Equal(rawBarcode, request.Barcode);
+        var traceId = TraceRegistry.FormatTraceId(station, request.CycleId!.Value);
+        Assert.Equal(3, logs.Count);
+        Assert.All(logs, log =>
+        {
+            Assert.Equal(plc.Value, log.DeviceId);
+            Assert.Equal(station, log.StationId);
+            Assert.Equal(traceId, log.CorrelationId);
+        });
+        Assert.Equal(DeviceInteractionType.ArrivalRequest, logs[^1].InteractionType);
+        using var areaSnapshot = JsonDocument.Parse(logs[1].RawData!);
+        Assert.Equal("Inspection.PickArea", areaSnapshot.RootElement.GetProperty("pointKey").GetString());
+        Assert.Equal(area, areaSnapshot.RootElement.GetProperty("value").GetString());
+        using var barcodeSnapshot = JsonDocument.Parse(logs[0].RawData!);
+        Assert.Equal("Inspection.PickBarcode", barcodeSnapshot.RootElement.GetProperty("pointKey").GetString());
+        Assert.Equal(rawBarcode, barcodeSnapshot.RootElement.GetProperty("value").GetString());
+        Assert.Equal(rawBarcode.Trim(), logs[0].Barcode);
     }
 
     [Fact]
@@ -906,13 +968,16 @@ public sealed class Station3011And3012InteractionTests
     }
 
     private static async Task<(InspectionSignalIntent[] Signals, IReadOnlyList<DeviceInteractionEntry> Logs)> RunArrivalScenarioAsync(
-        RecordingDeviceIo io, InspectionRuntimeOptions options, IConveyorCheckpointReader? checkpoint = null, bool cameraResult = false)
+        RecordingDeviceIo io, InspectionRuntimeOptions options, IConveyorCheckpointReader? checkpoint = null,
+        bool cameraResult = false, bool decorateIo = false, RecordingProductionCoordinator? coordinator = null)
     {
-        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(services => decorateIo
+                ? new TelemetryDeviceIoDecorator(io, services.GetRequiredService<IDeviceInteractionLogger>(), services.GetRequiredService<TraceRegistry>())
+                : io)
             .AddSingleton<TraceRegistry>().AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>()
             .AddSingleton<IConveyorCheckpointReader>(_ => checkpoint ?? new WritebackCheckpoint { Completed = true })
             .BuildServiceProvider();
-        var coordinator = new RecordingProductionCoordinator();
+        coordinator ??= new RecordingProductionCoordinator();
         var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         coordinator.OnSubmit = () => submitted.TrySetResult();
         using var worker = new InspectionOrchestrationWorker(provider, coordinator, Options.Create(options),
@@ -952,10 +1017,15 @@ public sealed class Station3011And3012InteractionTests
     {
         public List<CommandSubmission> Submitted { get; } = [];
         public Action? OnSubmit { get; set; }
+        public bool FailFirstSubmission { get; init; }
 
         public ValueTask<CommandReceipt> SubmitAsync(CommandSubmission submission, CancellationToken cancellationToken)
         {
             Submitted.Add(submission);
+            if (FailFirstSubmission && Submitted.Count == 1)
+            {
+                throw new IOException("Temporary command store failure.");
+            }
             OnSubmit?.Invoke();
             return ValueTask.FromResult(new CommandReceipt(
                 Guid.NewGuid(),

@@ -334,30 +334,53 @@ internal sealed class InspectionOrchestrationWorker(
     private async ValueTask SubmitPlcArrivalAsync(IDeviceIo io, DeviceChange change, CancellationToken cancellationToken)
     {
         var point = change.Point.Key;
-        var (station, kind) = point switch
-        {
-            "Inspection.QrRequest" => ("3011", InspectionSignalKinds.QrRequest),
-            "Inspection.ScaleRequest" => ("3012", InspectionSignalKinds.ScaleRequest),
-            "Inspection.RoutingRequest" => ("3022", InspectionSignalKinds.RoutingRequest),
-            _ => throw new ArgumentOutOfRangeException(nameof(change)),
-        };
         if (_plcRequestTraces.ContainsKey(point))
         {
             return;
         }
 
+        var (station, kind) = point switch
+        {
+            "Inspection.QrRequest" => ("3011", InspectionSignalKinds.QrRequest),
+            "Inspection.ScaleRequest" => ("3012", InspectionSignalKinds.ScaleRequest),
+            "Inspection.RoutingRequest" => ("3022", InspectionSignalKinds.RoutingRequest),
+            "Inspection.PickRequest" => (point, InspectionSignalKinds.PickRequest),
+            _ => throw new ArgumentOutOfRangeException(nameof(change)),
+        };
+        // 区域读值决定工位。登记追踪号后补记本次读取的原始快照。
+        var areaPoint = PlcHandshakeProfile.Inspection.PickArea;
+        var areaRead = kind == InspectionSignalKinds.PickRequest
+            ? await io.ReadAsync(change.DeviceId, areaPoint, FreshReadOptions, cancellationToken).ConfigureAwait(false)
+            : null;
+        var area = areaRead?.Quality == DeviceQuality.Good ? areaRead.Value : null;
+        if (string.Equals(area, "Upper", StringComparison.OrdinalIgnoreCase)) station = "3028";
+        if (string.Equals(area, "Lower", StringComparison.OrdinalIgnoreCase)) station = "3032";
+
         var cycleId = Guid.NewGuid();
         var traceId = RegisterArrival(change, station, cycleId);
+        if (areaRead is not null)
+        {
+            InteractionLogger?.Log(change.DeviceId.Value, DeviceInteractionType.IoPointRead,
+                InteractionDirection.Inbound, InteractionStatus.Success, stationId: station, correlationId: traceId,
+                rawData: TelemetryDeviceIoDecorator.FormatRawData(areaPoint.Key.Key, areaRead));
+        }
+
         var readOptions = FreshReadOptions with { InteractionTraceId = traceId };
         string? barcode = null;
-        var barcodePoint = kind == InspectionSignalKinds.ScaleRequest ? PlcHandshakeProfile.Inspection.ScaleBarcode :
-            kind == InspectionSignalKinds.RoutingRequest ? PlcHandshakeProfile.Inspection.RoutingBarcode : null;
+        var barcodePoint = kind switch
+        {
+            InspectionSignalKinds.ScaleRequest => PlcHandshakeProfile.Inspection.ScaleBarcode,
+            InspectionSignalKinds.RoutingRequest => PlcHandshakeProfile.Inspection.RoutingBarcode,
+            InspectionSignalKinds.PickRequest => PlcHandshakeProfile.Inspection.PickBarcode,
+            _ => null,
+        };
         if (barcodePoint is not null)
         {
             var read = await io.ReadAsync(change.DeviceId, barcodePoint, readOptions, cancellationToken).ConfigureAwait(false);
             barcode = read.Quality == DeviceQuality.Good ? read.Value : null;
         }
-        await SubmitSignalAsync(new InspectionSignalIntent(kind, Barcode: barcode, CycleId: cycleId), cancellationToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(kind, Barcode: barcode, Area: area, CycleId: cycleId),
+            cancellationToken, retryIndependentArrival: true).ConfigureAwait(false);
         _plcRequestTraces.Add(point, (station, traceId));
     }
 
@@ -398,11 +421,7 @@ internal sealed class InspectionOrchestrationWorker(
             await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
         }
 
-        var pickReq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        if (pickReq.Value is true && pickReq.Quality is Domain.Devices.DeviceQuality.Good)
-        {
-            await SubmitPickRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-        }
+        await RecoverPlcArrivalAsync(deviceIo, plc, PlcHandshakeProfile.Inspection.PickRequest, stoppingToken).ConfigureAwait(false);
 
         var pickDone = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (pickDone.Value is true && pickDone.Quality is Domain.Devices.DeviceQuality.Good)
@@ -469,6 +488,7 @@ internal sealed class InspectionOrchestrationWorker(
                 case "Inspection.QrRequest":
                 case "Inspection.ScaleRequest":
                 case "Inspection.RoutingRequest":
+                case "Inspection.PickRequest":
                     await SubmitPlcArrivalAsync(deviceIo, change, stoppingToken).ConfigureAwait(false);
                     break;
                 case "Inspection.Done":
@@ -476,9 +496,6 @@ internal sealed class InspectionOrchestrationWorker(
                     break;
                 case "Inspection.RoutingDone":
                     await SubmitRoutingCompletionSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
-                    break;
-                case "Inspection.PickRequest":
-                    await SubmitPickRequestSignalAsync(deviceIo, plc, stoppingToken).ConfigureAwait(false);
                     break;
                 case "Inspection.PickAccepted":
                     await SubmitAreaSignalAsync(deviceIo, plc, InspectionSignalKinds.PickAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
@@ -767,20 +784,6 @@ internal sealed class InspectionOrchestrationWorker(
             CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
     }
 
-    private async ValueTask SubmitPickRequestSignalAsync(
-        IDeviceIo deviceIo,
-        DeviceId plc,
-        CancellationToken stoppingToken)
-    {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-        await SubmitSignalAsync(new InspectionSignalIntent(
-            InspectionSignalKinds.PickRequest,
-            Barcode: barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null,
-            Area: areaValue.Quality is Domain.Devices.DeviceQuality.Good ? areaValue.Value : null,
-            CycleId: Guid.NewGuid()), stoppingToken).ConfigureAwait(false);
-    }
-
     private async ValueTask SubmitAreaSignalAsync(
         IDeviceIo deviceIo,
         DeviceId plc,
@@ -935,7 +938,8 @@ internal sealed class InspectionOrchestrationWorker(
             CycleId: payload.CycleId), cancellationToken);
     }
 
-    private async ValueTask SubmitSignalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken)
+    private async ValueTask SubmitSignalAsync(
+        InspectionSignalIntent intent, CancellationToken cancellationToken, bool retryIndependentArrival = false)
     {
         var submission = new CommandSubmission(
             InspectionSignalIdentity.CommandId("system:inspection", intent),
@@ -960,7 +964,11 @@ internal sealed class InspectionOrchestrationWorker(
             catch (Exception exception) when (exception is not OperationCanceledException && intent.ConveyorPoint is null)
             {
                 RuntimeLog.InspectionSignalSubmitFailed(logger, intent.Kind, 0, exception);
-                return;
+                if (!retryIndependentArrival)
+                {
+                    return;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             }
         }
     }

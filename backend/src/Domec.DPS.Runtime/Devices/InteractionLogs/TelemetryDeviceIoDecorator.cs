@@ -70,15 +70,16 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
             return await _inner.ReadAsync(device, point, options, cancellationToken).ConfigureAwait(false);
         }
 
-        var shouldLog = options.InteractionTraceId is { } traceId && _traceRegistry?.IsActive(traceId) == true;
-        if (!shouldLog)
+        var correlationId = options.InteractionTraceId;
+        var activeStation = correlationId is null ? null : _traceRegistry?.GetActiveStationId(correlationId);
+        if (activeStation is null)
         {
             return await _inner.ReadAsync(device, point, options, cancellationToken).ConfigureAwait(false);
         }
 
         var start = Stopwatch.GetTimestamp();
         var interType = InferReadInteractionType(device.Value, pointKey);
-        var correlationId = options.InteractionTraceId;
+        var stationId = ResolveStationId(pointKey) ?? activeStation;
 
         try
         {
@@ -91,7 +92,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                 direction: InteractionDirection.Inbound,
                 status: InteractionStatus.Success,
                 durationMs: elapsedMs,
-                stationId: ResolveStationId(pointKey),
+                stationId: stationId,
                 correlationId: correlationId,
                 payloadSummary: FormatPayloadSummary(result.Value),
                 detail: $"读取点位: {pointKey} [Quality={result.Quality}]",
@@ -112,7 +113,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                 direction: InteractionDirection.Inbound,
                 status: InteractionStatus.Failed,
                 durationMs: elapsedMs,
-                stationId: ResolveStationId(pointKey),
+                stationId: stationId,
                 correlationId: correlationId,
                 payloadSummary: null,
                 detail: $"读取点位异常: {pointKey} - {ex.Message}");
@@ -415,7 +416,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
         return null;
     }
 
-    private static string? FormatRawData<T>(string pointKey, DeviceValue<T> result)
+    internal static string? FormatRawData<T>(string pointKey, DeviceValue<T> result)
     {
         try
         {
@@ -438,9 +439,11 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
 
     private static string? GetBarcodeValue<T>(string pointKey, T? value)
     {
-        return pointKey.EndsWith(".Barcode", StringComparison.OrdinalIgnoreCase) && value is string barcode
-            ? barcode
-            : null;
+        var isBarcodePoint = pointKey.EndsWith(".Barcode", StringComparison.OrdinalIgnoreCase) ||
+            pointKey == PlcHandshakeProfile.Inspection.ScaleBarcode.Key.Key ||
+            pointKey == PlcHandshakeProfile.Inspection.RoutingBarcode.Key.Key ||
+            pointKey == PlcHandshakeProfile.Inspection.PickBarcode.Key.Key;
+        return isBarcodePoint && value is string barcode ? barcode : null;
     }
 
     private static string? FormatPayloadSummary<T>(T? value)
