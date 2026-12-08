@@ -284,6 +284,7 @@ export interface QueryPort {
     deviceId?: string | undefined
     stationId?: string | undefined
     correlationId?: string | undefined
+    barcode?: string | undefined
     status?: string | undefined
     fromUtc?: string | undefined
     toUtc?: string | undefined
@@ -822,6 +823,7 @@ export class QueryClient implements QueryPort {
     deviceId?: string | undefined
     stationId?: string | undefined
     correlationId?: string | undefined
+    barcode?: string | undefined
     status?: string | undefined
     fromUtc?: string | undefined
     toUtc?: string | undefined
@@ -833,6 +835,7 @@ export class QueryClient implements QueryPort {
     if (request?.deviceId) params.set('deviceId', request.deviceId)
     if (request?.stationId) params.set('stationId', request.stationId)
     if (request?.correlationId) params.set('correlationId', request.correlationId)
+    if (request?.barcode) params.set('barcode', request.barcode)
     if (request?.status) params.set('status', request.status)
     if (request?.fromUtc) params.set('fromUtc', request.fromUtc)
     if (request?.toUtc) params.set('toUtc', request.toUtc)

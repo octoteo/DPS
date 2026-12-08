@@ -112,6 +112,14 @@ public sealed class OpenApiArtifactTests
             root.GetProperty("x-dps-command-payloads").TryGetProperty("Inspection.ProcessSignal", out _),
             "Inspection.ProcessSignal is a system-internal command and must not be exposed via the HTTP contract.");
 
+        var deviceLogs = root.GetProperty("paths").GetProperty("/api/v1/devices/logs").GetProperty("get");
+        Assert.Contains(deviceLogs.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "barcode");
+        var logFields = root.GetProperty("components").GetProperty("schemas").GetProperty("DeviceLogItem").GetProperty("properties");
+        Assert.True(logFields.TryGetProperty("correlationId", out _));
+        Assert.True(logFields.TryGetProperty("barcode", out _));
+        Assert.True(logFields.TryGetProperty("rawData", out _));
+
         var exportPath = Environment.GetEnvironmentVariable("DPS_EXPORT_OPENAPI_PATH");
         if (string.IsNullOrWhiteSpace(exportPath)) return;
         var fullPath = Path.GetFullPath(exportPath);

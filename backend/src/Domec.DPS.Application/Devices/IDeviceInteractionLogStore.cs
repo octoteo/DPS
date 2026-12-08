@@ -28,6 +28,7 @@ public interface IDeviceInteractionLogStore
         string? deviceId,
         string? stationId,
         string? correlationId,
+        string? barcode,
         string? status,
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,

@@ -29,7 +29,8 @@ const filterDevice = ref<string>('')
 const filterStation = ref<string>('')
 const filterType = ref<string>('')
 const filterStatus = ref<string>('')
-const searchCorrelation = ref<string>('')
+const searchTraceId = ref<string>('')
+const searchBarcode = ref<string>('')
 
 // 自动刷新控制
 const autoRefresh = ref(false)
@@ -105,7 +106,8 @@ async function loadLogs(silent = false): Promise<void> {
       deviceId: filterDevice.value || undefined,
       stationId: filterStation.value || undefined,
       status: filterStatus.value || undefined,
-      correlationId: searchCorrelation.value.trim() || undefined,
+      correlationId: searchTraceId.value.trim() || undefined,
+      barcode: searchBarcode.value.trim() || undefined,
     })
     if (generation !== requestGeneration) return
     items.value = res.items
@@ -125,8 +127,13 @@ function handleFilterChange(): void {
   void loadLogs()
 }
 
+function handleTraceFilter(row: DeviceLogItem): void {
+  searchTraceId.value = row.correlationId ?? ''
+  handleFilterChange()
+}
+
 function handleBarcodeFilter(row: DeviceLogItem): void {
-  searchCorrelation.value = extractBarcode(row) ?? row.correlationId ?? ''
+  searchBarcode.value = row.barcode ?? ''
   handleFilterChange()
 }
 
@@ -135,7 +142,8 @@ function handleResetFilter(): void {
   filterStation.value = ''
   filterType.value = ''
   filterStatus.value = ''
-  searchCorrelation.value = ''
+  searchTraceId.value = ''
+  searchBarcode.value = ''
   page.value = 1
   void loadLogs()
 }
@@ -189,7 +197,8 @@ function closePayloadModal(): void {
 
 async function copyPayload(): Promise<void> {
   if (!selectedItem.value) return
-  const text = selectedItem.value.detail || selectedItem.value.payloadSummary || ''
+  const { rawData, detail, payloadSummary } = selectedItem.value
+  const text = rawData ?? detail ?? payloadSummary ?? ''
   try {
     await navigator.clipboard.writeText(text)
     copyToast.value = true
@@ -319,25 +328,8 @@ function formatJsonPretty(raw: string | null): string {
   }
 }
 
-function extractBarcode(item: DeviceLogItem): string | null {
-  if (item.correlationId && !item.correlationId.includes('-') && item.correlationId.length > 5) {
-    return item.correlationId
-  }
-  if (!item.payloadSummary) return null
-  try {
-    const obj: unknown = JSON.parse(item.payloadSummary)
-    if (obj && typeof obj === 'object') {
-      const record = obj as Record<string, unknown>
-      const barcode = record.barcode
-      const barcodeCap = record.Barcode
-      if (typeof barcode === 'string' || typeof barcode === 'number') return String(barcode)
-      if (typeof barcodeCap === 'string' || typeof barcodeCap === 'number') return String(barcodeCap)
-    }
-  } catch {
-    const match = /条码[:：]\s*([A-Za-z0-9_-]+)/.exec(item.payloadSummary)
-    if (match && match[1]) return match[1]
-  }
-  return null
+function getTraceId(item: DeviceLogItem): string | null {
+  return item.correlationId?.startsWith('TRC-') ? item.correlationId : null
 }
 </script>
 
@@ -449,11 +441,22 @@ function extractBarcode(item: DeviceLogItem): string | null {
         </div>
 
         <div class="filter-field search-field">
-          <label class="filter-label">追踪号 / 条码</label>
+          <label class="filter-label" for="device-log-trace">追踪号</label>
           <input
-            v-model="searchCorrelation"
+            id="device-log-trace"
+            v-model="searchTraceId"
             type="text"
-            placeholder="输入追踪号或条码回车检索..."
+            class="filter-input"
+            @keyup.enter="handleFilterChange"
+          />
+        </div>
+
+        <div class="filter-field search-field">
+          <label class="filter-label" for="device-log-barcode">纸箱条码</label>
+          <input
+            id="device-log-barcode"
+            v-model="searchBarcode"
+            type="text"
             class="filter-input"
             @keyup.enter="handleFilterChange"
           />
@@ -491,7 +494,8 @@ function extractBarcode(item: DeviceLogItem): string | null {
               <th class="col-device">设备 / 工位</th>
               <th class="col-type">交互动作</th>
               <th class="col-dir">总线流向</th>
-              <th class="col-barcode">纸箱条码 / 追踪号</th>
+              <th>追踪号</th>
+              <th>纸箱条码</th>
               <th class="col-elapsed">耗时</th>
               <th class="col-status">状态</th>
               <th class="col-summary">载荷概要与诊断信息</th>
@@ -500,10 +504,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
           </thead>
           <tbody>
             <tr v-if="loading && items.length === 0" class="row-placeholder">
-              <td colspan="9" class="empty-cell">正在载入通信交互时序日志...</td>
+              <td colspan="10" class="empty-cell">正在载入通信交互时序日志...</td>
             </tr>
             <tr v-else-if="items.length === 0" class="row-placeholder">
-              <td colspan="9" class="empty-cell">暂无匹配的设备交互时序记录</td>
+              <td colspan="10" class="empty-cell">暂无匹配的设备交互时序记录</td>
             </tr>
             <tr
               v-for="row in items"
@@ -530,16 +534,29 @@ function extractBarcode(item: DeviceLogItem): string | null {
               <td class="col-dir">
                 <span class="dir-text">{{ formatDirectionLabel(row.direction, row.deviceId) }}</span>
               </td>
-              <td class="col-barcode">
-                <span
-                  v-if="extractBarcode(row) || row.correlationId"
+              <td>
+                <button
+                  v-if="getTraceId(row)"
+                  type="button"
                   class="barcode-link mono"
-                  title="点击筛选此标识"
+                  :title="getTraceId(row) ?? undefined"
+                  @click="handleTraceFilter(row)"
+                >
+                  {{ getTraceId(row) }}
+                </button>
+                <span v-else class="text-muted">—</span>
+              </td>
+              <td>
+                <button
+                  v-if="row.barcode"
+                  type="button"
+                  class="barcode-link mono"
+                  :title="row.barcode"
                   @click="handleBarcodeFilter(row)"
                 >
-                  {{ extractBarcode(row) ?? row.correlationId }}
-                </span>
-                <span v-else class="text-muted">--</span>
+                  {{ row.barcode }}
+                </button>
+                <span v-else class="text-muted">—</span>
               </td>
               <td class="col-elapsed mono">
                 <span :class="{ 'duration-warn': row.durationMs > 500 }"> {{ row.durationMs }} ms </span>
@@ -555,7 +572,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
               <td class="col-actions">
                 <div class="row-actions">
                   <button
-                    v-if="row.correlationId"
+                    v-if="getTraceId(row)"
                     type="button"
                     class="action-btn action-btn--flow"
                     title="查看此箱全流程四步握手时序"
@@ -651,9 +668,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
                     <span class="detail-k">执行耗时:</span>
                     <span class="detail-v mono font-bold">{{ step.durationMs }} ms</span>
                   </div>
-                  <div v-if="extractBarcode(step)" class="detail-row">
+                  <div v-if="step.barcode" class="detail-row">
                     <span class="detail-k">条码数据:</span>
-                    <span class="detail-v mono highlight-code">{{ extractBarcode(step) }}</span>
+                    <span class="detail-v mono highlight-code">{{ step.barcode }}</span>
                   </div>
                   <div class="detail-row">
                     <span class="detail-k">载荷概要:</span>
@@ -691,10 +708,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
               <span>ID:</span> <b>{{ selectedItem.logId }}</b>
             </div>
             <div>
-              <span>追踪号:</span> <b>{{ selectedItem.correlationId ?? '--' }}</b>
+              <span>追踪号:</span> <b>{{ getTraceId(selectedItem) ?? '--' }}</b>
             </div>
             <div>
-              <span>条码:</span> <b>{{ extractBarcode(selectedItem) ?? '--' }}</b>
+              <span>条码:</span> <b>{{ selectedItem.barcode ?? '--' }}</b>
             </div>
             <div>
               <span>耗时:</span> <b>{{ selectedItem.durationMs }} ms</b>
@@ -703,13 +720,13 @@ function extractBarcode(item: DeviceLogItem): string | null {
 
           <div class="code-viewer">
             <div class="code-viewer__bar">
-              <span class="code-title">原始报文 (JSON)</span>
+              <span class="code-title">{{ selectedItem.rawData ? 'PLC 原始读取数据' : '交互详情' }}</span>
               <IndustrialButton variant="ghost" @click="copyPayload">
                 {{ copyToast ? '已复制！' : '复制内容' }}
               </IndustrialButton>
             </div>
             <pre class="code-content mono">{{
-              formatJsonPretty(selectedItem.detail ?? selectedItem.payloadSummary)
+              formatJsonPretty(selectedItem.rawData ?? selectedItem.detail ?? selectedItem.payloadSummary)
             }}</pre>
           </div>
         </div>
@@ -841,12 +858,12 @@ function extractBarcode(item: DeviceLogItem): string | null {
 }
 
 .search-field {
-  flex: 1;
-  min-width: 220px;
+  flex: 1 1 180px;
 }
 
 .search-field .filter-input {
   width: 100%;
+  min-width: 0;
 }
 
 .filter-actions {
@@ -990,6 +1007,13 @@ function extractBarcode(item: DeviceLogItem): string | null {
 }
 
 .barcode-link {
+  max-width: 12rem;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--dps-primary);
   font-weight: 600;
   cursor: pointer;

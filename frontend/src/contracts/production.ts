@@ -790,6 +790,8 @@ export interface DeviceLogItem {
   payloadSummary: string | null
   detail: string | null
   occurredAtUtc: string
+  barcode: string | null
+  rawData: string | null
 }
 
 export interface DeviceLogPageResponse {

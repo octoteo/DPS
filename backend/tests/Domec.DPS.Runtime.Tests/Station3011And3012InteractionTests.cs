@@ -543,6 +543,8 @@ public sealed class Station3011And3012InteractionTests
 
         var services = new ServiceCollection();
         services.AddSingleton<IDeviceIo>(io);
+        services.AddSingleton<TraceRegistry>();
+        services.AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>();
         using var provider = services.BuildServiceProvider();
 
         var worker = new InspectionOrchestrationWorker(
@@ -571,13 +573,22 @@ public sealed class Station3011And3012InteractionTests
         Assert.NotNull(intent);
         Assert.Equal(InspectionSignalKinds.RoutingRequest, intent.Kind);
         Assert.Null(intent.Barcode);
+
+        var entry = Assert.Single(provider.GetRequiredService<IDeviceInteractionLogger>().GetRecentInMemory());
+        Assert.StartsWith("TRC-3022-", entry.CorrelationId);
+        Assert.Null(entry.Barcode);
+        using var arrival = JsonDocument.Parse(entry.RawData!);
+        Assert.Equal("Station3022.ScanRequest", arrival.RootElement.GetProperty("pointKey").GetString());
+        Assert.True(arrival.RootElement.GetProperty("value").GetBoolean());
     }
 
     [Fact]
     public async Task Station3011WriteScanResult_SpecialCharactersInBarcode_ProducesValidJsonPayloadSummary()
     {
         var io = new RecordingDeviceIo();
-        var logger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
+        registry.CreateTraceId("3011");
         var handler = new Station3011WriteScanResultHandler(logger);
 
         const string rawBarcode = "BC\"123\\456\nLINE2";
@@ -611,7 +622,10 @@ public sealed class Station3011And3012InteractionTests
     public async Task TelemetryDeviceIoDecorator_InfersStation3022And3026()
     {
         var inner = new RecordingDeviceIo();
-        var logger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
+        registry.CreateTraceId("3022");
+        registry.CreateTraceId("3026");
         var decorator = new TelemetryDeviceIoDecorator(inner, logger);
         var ctx = new DeviceIoContext(Guid.NewGuid(), "corr-telemetry", "test");
 
@@ -641,7 +655,9 @@ public sealed class Station3011And3012InteractionTests
             string? stationId = null,
             string? correlationId = null,
             string? payloadSummary = null,
-            string? detail = null) => Entries.Add((interactionType, stationId));
+            string? detail = null,
+            string? barcode = null,
+            string? rawData = null) => Entries.Add((interactionType, stationId));
 
         public void Log(Domain.Devices.DeviceInteractionEntry entry) => Entries.Add((entry.InteractionType, entry.StationId));
         public IReadOnlyList<Domain.Devices.DeviceInteractionEntry> GetRecentInMemory(int count = 50) => [];
@@ -915,7 +931,9 @@ public sealed class Station3011And3012InteractionTests
     public async Task Station3012Handlers_WriteAndClear_LogCorrelationIdAndNgReason()
     {
         var io = new RecordingDeviceIo();
-        var interactionLogger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var interactionLogger = new DeviceInteractionLogger(registry);
+        var traceId = registry.CreateTraceId("3012");
         var writeHandler = new Station3012WriteScaleResultHandler(interactionLogger);
         var clearHandler = new Station3012ClearHandshakeHandler(interactionLogger);
 
@@ -956,14 +974,16 @@ public sealed class Station3011And3012InteractionTests
         var logs = interactionLogger.GetRecentInMemory(10);
         var writeLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.ResultWriteback);
         Assert.Equal("3012", writeLog.StationId);
-        Assert.Equal(barcode, writeLog.CorrelationId);
+        Assert.Equal(traceId, writeLog.CorrelationId);
+        Assert.Equal(barcode, writeLog.Barcode);
         Assert.Equal(InteractionStatus.Success, writeLog.Status);
         Assert.Contains("NG(2)", writeLog.Detail);
         Assert.Contains(ngReason, writeLog.Detail);
 
         var clearLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.HandshakeClear);
         Assert.Equal("3012", clearLog.StationId);
-        Assert.Equal(barcode, clearLog.CorrelationId);
+        Assert.Equal(traceId, clearLog.CorrelationId);
+        Assert.Equal(barcode, clearLog.Barcode);
         Assert.Equal(InteractionStatus.Success, clearLog.Status);
     }
 
@@ -971,7 +991,9 @@ public sealed class Station3011And3012InteractionTests
     public async Task Station3011Handlers_WriteAndClear_LogCorrelationIdAndStatus()
     {
         var io = new RecordingDeviceIo();
-        var interactionLogger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var interactionLogger = new DeviceInteractionLogger(registry);
+        var traceId = registry.CreateTraceId("3011");
         var writeHandler = new Station3011WriteScanResultHandler(interactionLogger);
         var clearHandler = new Station3011ClearHandshakeHandler(interactionLogger);
 
@@ -1012,13 +1034,15 @@ public sealed class Station3011And3012InteractionTests
         var logs = interactionLogger.GetRecentInMemory(10);
         var writeLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.ResultWriteback);
         Assert.Equal("3011", writeLog.StationId);
-        Assert.Equal(barcode, writeLog.CorrelationId);
+        Assert.Equal(traceId, writeLog.CorrelationId);
+        Assert.Equal(barcode, writeLog.Barcode);
         Assert.Equal(InteractionStatus.Success, writeLog.Status);
         Assert.Contains("OK/ScanDone", writeLog.Detail);
 
         var clearLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.HandshakeClear);
         Assert.Equal("3011", clearLog.StationId);
-        Assert.Equal(barcode, clearLog.CorrelationId);
+        Assert.Equal(traceId, clearLog.CorrelationId);
+        Assert.Equal(barcode, clearLog.Barcode);
         Assert.Equal(InteractionStatus.Success, clearLog.Status);
     }
 }

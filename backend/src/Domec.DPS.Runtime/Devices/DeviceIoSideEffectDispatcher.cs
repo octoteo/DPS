@@ -10,6 +10,7 @@ using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
+using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Devices.Camera;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Devices.StationHandlers;
@@ -115,8 +116,10 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             && barcodeProperty.ValueKind == JsonValueKind.String
             ? barcodeProperty.GetString() ?? string.Empty
             : string.Empty;
-        var isRouting = payload.TryGetProperty("routingCycleId", out _);
+        var isRouting = payload.TryGetProperty("routingCycleId", out var routingCycle);
         var stationId = isRouting ? "3022" : "3011";
+        var traceId = GetInteractionTraceId(stationId, isRouting ? routingCycle :
+            payload.TryGetProperty("qrCycleId", out var qrCycle) ? qrCycle : default);
         var catalog = _activeCatalog?.Invoke() ?? _deviceCatalog;
         var camera = catalog is not null && catalog.Devices.TryGetValue(device, out var entry) ? entry : null;
         var connection = camera?.ConnectionOptions.ConnectionProfile;
@@ -135,7 +138,7 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                 || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
             if (!isLocalSimulation)
             {
-                return await TriggerAndReadCameraAsync(device, stationId, dispatch, host, unitId, cancellationToken)
+                return await TriggerAndReadCameraAsync(device, stationId, traceId, dispatch, host, unitId, cancellationToken)
                     .ConfigureAwait(false);
             }
             if (!isRouting)
@@ -151,7 +154,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                     InteractionStatus.Success,
                     durationMs: 1,
                     stationId: "3011",
-                    correlationId: simBarcode,
+                    correlationId: traceId,
+                    barcode: simBarcode,
                     payloadSummary: $"{{\"barcode\":\"{simBarcode}\",\"mode\":\"simulation-bypass\"}}",
                     detail: "本地 EdgeLink 仿真直通（免 2001 端口拍照触发）");
 
@@ -196,7 +200,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             durationMs: (int)sw.ElapsedMilliseconds,
             stationId: stationId,
-            correlationId: string.IsNullOrWhiteSpace(expectedBarcode) ? null : expectedBarcode,
+            correlationId: traceId,
+            barcode: expectedBarcode,
             payloadSummary: $"{{\"mode\":\"operation-trigger\",\"status\":\"{result.TransportStatus}\"}}",
             detail: $"触发读码器拍照指令 ({result.TransportStatus}, 耗时 {sw.ElapsedMilliseconds}ms)");
 
@@ -208,9 +213,14 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         return Succeeded(dispatch, result.ProtocolStatus, routingBaselineResponse);
     }
 
+    private static string GetInteractionTraceId(string stationId, JsonElement cycle) =>
+        TraceRegistry.FormatTraceId(stationId, cycle.ValueKind == JsonValueKind.String &&
+            cycle.TryGetGuid(out var cycleId) ? cycleId : Guid.Empty);
+
     private async ValueTask<SideEffectDispatchResult> TriggerAndReadCameraAsync(
         DeviceId device,
         string stationId,
+        string traceId,
         DeviceSideEffectDispatch dispatch,
         string host,
         int unitId,
@@ -239,8 +249,9 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             interStatus,
             (int)camResult.LatencyMs,
             stationId: stationId,
-            correlationId: barcode,
-            payloadSummary: JsonSerializer.Serialize(new { barcode }, JsonOptions),
+            correlationId: traceId,
+            barcode: camResult.Status == CameraExecutionStatus.Success ? QrCodePayloadParser.Parse(barcode).Barcode : null,
+            payloadSummary: JsonSerializer.Serialize(new { raw = barcode }, JsonOptions),
             detail: camResult.Detail);
 
         if (transportStatus != DeviceTransportStatus.ProtocolSucceeded)

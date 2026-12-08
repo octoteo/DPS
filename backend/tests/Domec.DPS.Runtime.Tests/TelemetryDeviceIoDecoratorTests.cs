@@ -15,6 +15,46 @@ namespace Domec.DPS.Runtime.Tests;
 public sealed class TelemetryDeviceIoDecoratorTests
 {
     [Fact]
+    public async Task ReadAsync_OnlyRecordsScopedReadsAndRetainsEachPointSnapshot()
+    {
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
+        var io = new TelemetryDeviceIoDecorator(new FakeDeviceIo(), logger, registry);
+        var device = new DeviceId("CONVEYOR-01");
+        var barcode = new DevicePoint<string>(new DevicePointKey("Conveyor.V1", "Station3012.Barcode"), DeviceAccess.Read);
+        var flag = new DevicePoint<bool>(new DevicePointKey("Conveyor.V1", "Station3012.ScaleDone"), DeviceAccess.Read);
+        var options = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+
+        await io.ReadAsync(device, barcode, options);
+        Assert.False(logger.Reader.TryRead(out _));
+
+        var traceId = registry.CreateTraceId("3012");
+        await io.ReadAsync(device, flag, options);
+        Assert.False(logger.Reader.TryRead(out _));
+        var result = await io.ReadAsync(device, barcode, options with { InteractionTraceId = traceId });
+        await io.ReadAsync(device, flag, options with { InteractionTraceId = traceId });
+
+        registry.Close("3012", traceId);
+        await io.ReadAsync(device, barcode, options with { InteractionTraceId = traceId });
+
+        var entries = logger.GetRecentInMemory();
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, item => Assert.Equal(traceId, item.CorrelationId));
+        using var flagData = System.Text.Json.JsonDocument.Parse(entries[0].RawData!);
+        Assert.Equal("Station3012.ScaleDone", flagData.RootElement.GetProperty("pointKey").GetString());
+        Assert.False(flagData.RootElement.GetProperty("value").GetBoolean());
+        using var barcodeData = System.Text.Json.JsonDocument.Parse(entries[1].RawData!);
+        Assert.Equal(FakeDeviceIo.PaddedBarcode, result.Value);
+        Assert.Equal(result.Value, barcodeData.RootElement.GetProperty("value").GetString());
+        Assert.Equal("BOX-3012", entries[1].Barcode);
+        Assert.Equal("Good", barcodeData.RootElement.GetProperty("quality").GetString());
+        Assert.Equal("Fresh", barcodeData.RootElement.GetProperty("freshness").GetString());
+        Assert.Equal(result.SourceTimestamp, barcodeData.RootElement.GetProperty("sourceTimestampUtc").GetDateTimeOffset());
+        Assert.Equal(result.ReceivedAt, barcodeData.RootElement.GetProperty("receivedAtUtc").GetDateTimeOffset());
+        Assert.Equal("GoodClamped", barcodeData.RootElement.GetProperty("protocolStatus").GetString());
+    }
+
+    [Fact]
     public async Task WriteAsync_WithHeartbeat_ShouldFilterOutAndNotEmit()
     {
         // Arrange
@@ -161,7 +201,9 @@ public sealed class TelemetryDeviceIoDecoratorTests
             string? stationId = null,
             string? correlationId = null,
             string? payloadSummary = null,
-            string? detail = null)
+            string? detail = null,
+            string? barcode = null,
+            string? rawData = null)
         {
             LoggedEntries.Add(new LoggedRecord(deviceId, interactionType, direction, status, durationMs, stationId, correlationId, payloadSummary, detail));
         }
@@ -185,6 +227,8 @@ public sealed class TelemetryDeviceIoDecoratorTests
 
     private sealed class FakeDeviceIo : IDeviceIo
     {
+        public const string PaddedBarcode = "BOX-3012    ";
+
         public bool ThrowOnWrite { get; set; }
 
         public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
@@ -196,14 +240,14 @@ public sealed class TelemetryDeviceIoDecoratorTests
         public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default)
         {
             return ValueTask.FromResult(new DeviceValue<T>(
-                default!,
+                PaddedBarcode is T value ? value : default,
                 DeviceQuality.Good,
                 DeviceFreshness.Fresh,
                 DateTimeOffset.UtcNow,
                 DateTimeOffset.UtcNow,
                 1,
                 1,
-                null));
+                "GoodClamped"));
         }
 
         public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)

@@ -21,7 +21,9 @@ public interface IDeviceInteractionLogger
         string? stationId = null,
         string? correlationId = null,
         string? payloadSummary = null,
-        string? detail = null);
+        string? detail = null,
+        string? barcode = null,
+        string? rawData = null);
 
     /// <summary>记录一条领域实体交互日志。</summary>
     void Log(DeviceInteractionEntry entry);

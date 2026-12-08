@@ -23,6 +23,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
     {
         WriteIndented = false,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
     private readonly IDeviceIo _inner;
@@ -65,7 +66,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
             return await _inner.ReadAsync(device, point, options, cancellationToken).ConfigureAwait(false);
         }
 
-        var shouldLog = options.ReadMode == ReadMode.RequireFresh || IsCriticalStatePoint(device.Value, pointKey);
+        var shouldLog = options.InteractionTraceId is { } traceId && _traceRegistry?.IsActive(traceId) == true;
         if (!shouldLog)
         {
             return await _inner.ReadAsync(device, point, options, cancellationToken).ConfigureAwait(false);
@@ -73,7 +74,7 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
 
         var start = Stopwatch.GetTimestamp();
         var interType = InferReadInteractionType(device.Value, pointKey);
-        var correlationId = ResolveCorrelationId(null, device.Value, pointKey);
+        var correlationId = options.InteractionTraceId;
 
         try
         {
@@ -89,7 +90,11 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                 stationId: ResolveStationId(pointKey),
                 correlationId: correlationId,
                 payloadSummary: FormatPayloadSummary(result.Value),
-                detail: $"读取点位: {pointKey} [Quality={result.Quality}]");
+                detail: $"读取点位: {pointKey} [Quality={result.Quality}]",
+                barcode: result is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh }
+                    ? GetBarcodeValue(pointKey, result.Value)
+                    : null,
+                rawData: FormatRawData(pointKey, result));
 
             return result;
         }
@@ -173,7 +178,8 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                 stationId: ResolveStationId(pointKey),
                 correlationId: correlationId,
                 payloadSummary: FormatPayloadSummary(value),
-                detail: $"写入点位: {pointKey} [Status={result.TransportStatus}]");
+                detail: $"写入点位: {pointKey} [Status={result.TransportStatus}]",
+                barcode: GetBarcodeValue(pointKey, value));
 
             return result;
         }
@@ -304,17 +310,6 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
                pointKey.Contains("在线状态", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsCriticalStatePoint(string deviceId, string pointKey)
-    {
-        return pointKey.Contains("RunState", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("运行状态", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("托盘感应", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("PalletPresent", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("MaterialPresent", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("Alarm", StringComparison.OrdinalIgnoreCase) ||
-               pointKey.Contains("报警", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static DeviceInteractionType InferWriteInteractionType(string deviceId, string pointKey)
     {
         if (deviceId.StartsWith("ROBOT", StringComparison.OrdinalIgnoreCase) || pointKey.Contains("Task.", StringComparison.OrdinalIgnoreCase))
@@ -409,9 +404,39 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
         if (pointOrOp.Contains("3013")) return "3013";
         if (pointOrOp.Contains("3022")) return "3022";
         if (pointOrOp.Contains("3026")) return "3026";
+        if (pointOrOp.Contains("3028")) return "3028";
+        if (pointOrOp.Contains("3032")) return "3032";
         if (pointOrOp.Contains(".A.", StringComparison.OrdinalIgnoreCase)) return "ZoneA";
         if (pointOrOp.Contains(".B.", StringComparison.OrdinalIgnoreCase)) return "ZoneB";
         return null;
+    }
+
+    private static string? FormatRawData<T>(string pointKey, DeviceValue<T> result)
+    {
+        try
+        {
+            return JsonSerializer.Serialize(new
+            {
+                pointKey,
+                value = result.Value,
+                quality = result.Quality.ToString(),
+                freshness = result.Freshness.ToString(),
+                sourceTimestampUtc = result.SourceTimestamp,
+                receivedAtUtc = result.ReceivedAt,
+                protocolStatus = result.ProtocolStatus,
+            }, JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? GetBarcodeValue<T>(string pointKey, T? value)
+    {
+        return pointKey.EndsWith(".Barcode", StringComparison.OrdinalIgnoreCase) && value is string barcode
+            ? barcode
+            : null;
     }
 
     private static string? FormatPayloadSummary<T>(T? value)

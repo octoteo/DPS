@@ -154,7 +154,11 @@ public sealed class DeviceIoSideEffectDispatcherTests
         string deviceId, string payload, string stationId, string host, CameraExecutionStatus status)
     {
         var stubDriver = new StubCameraDriver { Status = status };
-        var log = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        using var request = System.Text.Json.JsonDocument.Parse(payload);
+        var cycleId = request.RootElement.GetProperty(stationId == "3011" ? "qrCycleId" : "routingCycleId").GetGuid();
+        var traceId = registry.CreateTraceId(stationId, cycleId);
+        var log = new DeviceInteractionLogger(registry);
         var camEntry = new DeviceCatalogEntry(
             new DeviceId(deviceId),
             "camera-connection",
@@ -184,6 +188,7 @@ public sealed class DeviceIoSideEffectDispatcherTests
         Assert.Equal(3, stubDriver.LastUnitId);
         Assert.True(log.Reader.TryRead(out var entry));
         Assert.Equal(stationId, entry.StationId);
+        Assert.Equal(traceId, entry.CorrelationId);
     }
 
     private sealed class StubCameraDriver : ICameraDriver

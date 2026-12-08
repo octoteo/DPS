@@ -28,6 +28,15 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
         var prodDbPath = Path.Combine(_testDir, "production.db");
         _telemetryDbPath = Path.Combine(_testDir, "telemetry.db");
 
+        _provider = CreateProvider(prodDbPath);
+        _store = _provider.GetRequiredService<IDeviceInteractionLogStore>();
+        _telemetryClient = _provider.GetRequiredService<ITelemetrySqlSugarClient>();
+
+        return Task.CompletedTask;
+    }
+
+    private static ServiceProvider CreateProvider(string prodDbPath)
+    {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -39,12 +48,48 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddDpsPersistence(config);
-        _provider = services.BuildServiceProvider(validateScopes: true);
+        return services.BuildServiceProvider(validateScopes: true);
+    }
 
-        _store = _provider.GetRequiredService<IDeviceInteractionLogStore>();
-        _telemetryClient = _provider.GetRequiredService<ITelemetrySqlSugarClient>();
+    [Fact]
+    public async Task ExistingTelemetryDatabase_UpgradesWithoutChangingHistoricalIdentifiers()
+    {
+        var legacyRoot = Path.Combine(_testDir, "legacy");
+        Directory.CreateDirectory(legacyRoot);
+        await using (var connection = new SqliteConnection($"Data Source={Path.Combine(legacyRoot, "telemetry.db")}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE device_interaction_logs (
+                    log_id INTEGER PRIMARY KEY AUTOINCREMENT, correlation_id TEXT, device_id TEXT NOT NULL,
+                    station_id TEXT, interaction_type TEXT NOT NULL, direction TEXT NOT NULL,
+                    status TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, payload_summary TEXT,
+                    detail TEXT, occurred_at_utc TEXT NOT NULL);
+                INSERT INTO device_interaction_logs
+                    (correlation_id, device_id, interaction_type, direction, status, occurred_at_utc)
+                    VALUES ('LEGACY-01', 'CONVEYOR-01', 'ArrivalRequest', 'Inbound', 'Success', '2026-01-01T00:00:00.0000000+00:00');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
 
-        return Task.CompletedTask;
+        var productionPath = Path.Combine(legacyRoot, "production.db");
+        await using (var firstStartup = CreateProvider(productionPath))
+        {
+            _ = firstStartup.GetRequiredService<ITelemetrySqlSugarClient>();
+        }
+
+        await using var secondStartup = CreateProvider(productionPath);
+        var store = secondStartup.GetRequiredService<IDeviceInteractionLogStore>();
+        var historical = Assert.Single(await store.GetTimelineByCorrelationIdAsync("LEGACY-01", CancellationToken.None));
+        Assert.Equal("LEGACY-01", historical.CorrelationId);
+        Assert.Null(historical.Barcode);
+        Assert.Null(historical.RawData);
+
+        var current = historical with { CorrelationId = "TRC-3011-NEW", Barcode = "BOX-01", RawData = "{\"value\":true}" };
+        await store.AppendBatchAsync([current], CancellationToken.None);
+        var persisted = Assert.Single(await store.GetTimelineByCorrelationIdAsync("BOX-01", CancellationToken.None));
+        Assert.Equal(current.RawData, persisted.RawData);
     }
 
     [Fact]
@@ -60,7 +105,7 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
             InteractionDirection.Outbound,
             InteractionStatus.Success,
             150, "{\"barcode\":\"CORR-01\"}", "识读成功",
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow, "BOX-01", "{\"pointKey\":\"Station3011.ScanRequest\",\"value\":true}");
 
         var entry2 = new DeviceInteractionEntry(
             2, "CORR-01", "CONVEYOR-01", "3011",
@@ -77,7 +122,8 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
         var (items, total) = await _store.QueryLogsAsync(
             deviceId: "CAM-01",
             stationId: null,
-            correlationId: null,
+            correlationId: "CORR-01",
+            barcode: "BOX-01",
             status: null,
             fromUtc: null,
             toUtc: null,
@@ -89,10 +135,12 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
         Assert.Equal(1, total);
         Assert.Single(items);
         Assert.Equal("CAM-01", items[0].DeviceId);
+        Assert.Equal(entry1.RawData, items[0].RawData);
 
         // Act 3: 按 correlationId 检索时序
         var timeline = await _store.GetTimelineByCorrelationIdAsync("CORR-01", CancellationToken.None);
         Assert.Equal(2, timeline.Count);
+        Assert.Equal(timeline, await _store.GetTimelineByCorrelationIdAsync("BOX-01", CancellationToken.None));
 
         // Act 4: 统计与增量真空清理
         var stats = await _store.GetStatisticsAsync(DateTimeOffset.UtcNow.AddMinutes(-1), CancellationToken.None);

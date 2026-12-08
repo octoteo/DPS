@@ -18,44 +18,50 @@ public sealed class DeviceInteractionLogTests
     public void DeviceInteractionLogger_ShouldLogAndMaintainHotBuffer()
     {
         // Arrange
-        var logger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
 
-        // Act
-        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 0, "3011", "TEST-BARCODE-01", null, "纸箱到位");
-        logger.Log("CAM-01", DeviceInteractionType.TriggerRead, InteractionDirection.Outbound, InteractionStatus.Success, 120, "3011", "TEST-BARCODE-01", "{\"barcode\":\"TEST-BARCODE-01\"}", "拍读成功");
+        logger.Log("CONVEYOR-01", DeviceInteractionType.IoPointRead, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011");
+        Assert.Empty(logger.GetRecentInMemory());
+        Assert.False(logger.Reader.TryRead(out _));
 
-        // Assert
+        var traceId = registry.CreateTraceId("3011");
+        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: traceId);
+        logger.Log("CAM-01", DeviceInteractionType.TriggerRead, InteractionDirection.Outbound, InteractionStatus.Success, stationId: "3011", correlationId: traceId, barcode: "BOX-01");
+        registry.Close("3011", traceId);
+        logger.Log("CONVEYOR-01", DeviceInteractionType.IoPointRead, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: traceId);
+        logger.Log("CONVEYOR-01", DeviceInteractionType.IoPointRead, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011");
+
         var recent = logger.GetRecentInMemory(10);
         Assert.Equal(2, recent.Count);
-        Assert.Equal(DeviceInteractionType.TriggerRead, recent[0].InteractionType);
-        Assert.Equal(DeviceInteractionType.ArrivalRequest, recent[1].InteractionType);
-        Assert.Equal("TEST-BARCODE-01", recent[0].CorrelationId);
+        Assert.All(recent, item => Assert.Equal(traceId, item.CorrelationId));
+        Assert.Equal("BOX-01", recent[0].Barcode);
+        Assert.Null(recent[1].Barcode);
     }
 
     [Fact]
     public void DeviceInteractionLogger_ShouldLimitHotBufferCapacity()
     {
-        // Arrange
-        var logger = new DeviceInteractionLogger();
-
-        // Act: 写入 250 条日志（超过 200 条上限）
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
         for (int i = 0; i < 250; i++)
         {
-            logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, i, "3011", $"BOX-{i}");
+            var traceId = registry.CreateTraceId("3011");
+            logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, i, "3011", traceId, barcode: $"BOX-{i}");
         }
 
-        // Assert: 内存热区缓冲严格截断在 200 条，并且获取最新的是 BOX-249
         var recent = logger.GetRecentInMemory(200);
         Assert.Equal(200, recent.Count);
-        Assert.Equal("BOX-249", recent[0].CorrelationId);
-        Assert.Equal("BOX-50", recent[^1].CorrelationId);
+        Assert.Equal("BOX-249", recent[0].Barcode);
+        Assert.Equal("BOX-50", recent[^1].Barcode);
     }
 
     [Fact]
     public async Task DeviceInteractionLogFlushWorker_ShouldFlushBatchToStore()
     {
         // Arrange
-        var logger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
         var mockStore = new FakeDeviceInteractionLogStore();
         var services = new ServiceCollection();
         services.AddSingleton<IDeviceInteractionLogStore>(mockStore);
@@ -64,9 +70,11 @@ public sealed class DeviceInteractionLogTests
         using var worker = new DeviceInteractionLogFlushWorker(logger, provider, NullLogger<DeviceInteractionLogFlushWorker>.Instance);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
 
+        registry.CreateTraceId("3011");
         // Act
-        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", "FLUSH-01");
-        logger.Log("SCALE-01", DeviceInteractionType.ScaleAcquire, InteractionDirection.Outbound, InteractionStatus.Success, 50, "3012", "FLUSH-01");
+        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", barcode: "FLUSH-01");
+        registry.CreateTraceId("3012");
+        logger.Log("SCALE-01", DeviceInteractionType.ScaleAcquire, InteractionDirection.Outbound, InteractionStatus.Success, 50, "3012", barcode: "FLUSH-01");
 
         // 启动 Worker 并动态等待批量刷盘（超时 3000ms 防御高并发调度抖动）
         await worker.StartAsync(cts.Token);
@@ -79,15 +87,16 @@ public sealed class DeviceInteractionLogTests
 
         // Assert
         Assert.True(mockStore.AppendedEntries.Count >= 2);
-        Assert.Contains(mockStore.AppendedEntries, e => e.CorrelationId == "FLUSH-01" && e.InteractionType == DeviceInteractionType.ArrivalRequest);
-        Assert.Contains(mockStore.AppendedEntries, e => e.CorrelationId == "FLUSH-01" && e.InteractionType == DeviceInteractionType.ScaleAcquire);
+        Assert.Contains(mockStore.AppendedEntries, e => e.Barcode == "FLUSH-01" && e.InteractionType == DeviceInteractionType.ArrivalRequest);
+        Assert.Contains(mockStore.AppendedEntries, e => e.Barcode == "FLUSH-01" && e.InteractionType == DeviceInteractionType.ScaleAcquire);
     }
 
     [Fact]
     public async Task DeviceInteractionLogFlushWorker_ShouldRetryAndSpilloverOnPersistentFailure()
     {
         // Arrange
-        var logger = new DeviceInteractionLogger();
+        var registry = new TraceRegistry();
+        var logger = new DeviceInteractionLogger(registry);
         var failingStore = new FailingDeviceInteractionLogStore();
         var services = new ServiceCollection();
         services.AddSingleton<IDeviceInteractionLogStore>(failingStore);
@@ -103,8 +112,9 @@ public sealed class DeviceInteractionLogTests
             try { System.IO.File.Delete(expectedFile); } catch { }
         }
 
+        registry.CreateTraceId("3011");
         // Act
-        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", "SPILLOVER-TEST-01");
+        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", barcode: "SPILLOVER-TEST-01");
 
         await worker.StartAsync(cts.Token);
         await Task.Delay(1200, cts.Token); // 等待重试退避 50+100+200ms 并写入 NDJSON
@@ -257,7 +267,7 @@ public sealed class DeviceInteractionLogTests
         }
 
         public ValueTask<(IReadOnlyList<DeviceInteractionEntry> Items, int TotalCount)> QueryLogsAsync(
-            string? deviceId, string? stationId, string? correlationId, string? status,
+            string? deviceId, string? stationId, string? correlationId, string? barcode, string? status,
             DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize, CancellationToken cancellationToken)
             => throw new NotImplementedException();
 
@@ -286,7 +296,7 @@ public sealed class DeviceInteractionLogTests
         }
 
         public ValueTask<(IReadOnlyList<DeviceInteractionEntry> Items, int TotalCount)> QueryLogsAsync(
-            string? deviceId, string? stationId, string? correlationId, string? status,
+            string? deviceId, string? stationId, string? correlationId, string? barcode, string? status,
             DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize, CancellationToken cancellationToken)
         {
             return ValueTask.FromResult<(IReadOnlyList<DeviceInteractionEntry>, int)>((AppendedEntries, AppendedEntries.Count));

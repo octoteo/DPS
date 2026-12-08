@@ -27,6 +27,7 @@ using Domec.DPS.Persistence.SqlSugar.Recipes;
 using Domec.DPS.Persistence.SqlSugar.Repositories;
 using Domec.DPS.Persistence.SqlSugar.SystemConfigs;
 using Domec.DPS.Domain.Production;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -130,7 +131,12 @@ public static class DependencyInjection
                 client.Ado.ExecuteCommand("PRAGMA synchronous = NORMAL;");
                 client.Ado.ExecuteCommand("PRAGMA auto_vacuum = INCREMENTAL;");
 
-                client.Ado.ExecuteCommand(@"
+                using var connection = new SqliteConnection(connectionString);
+                connection.Open();
+                using var transaction = connection.BeginTransaction();
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = @"
                     CREATE TABLE IF NOT EXISTS device_interaction_logs (
                         log_id INTEGER PRIMARY KEY AUTOINCREMENT,
                         correlation_id VARCHAR(64),
@@ -142,12 +148,40 @@ public static class DependencyInjection
                         duration_ms INTEGER NOT NULL DEFAULT 0,
                         payload_summary VARCHAR(512),
                         detail VARCHAR(256),
+                        barcode VARCHAR(128),
+                        raw_data TEXT,
                         occurred_at_utc TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS ix_dev_inter_time ON device_interaction_logs(occurred_at_utc DESC);
                     CREATE INDEX IF NOT EXISTS ix_dev_inter_dev_station ON device_interaction_logs(device_id, station_id, occurred_at_utc DESC);
                     CREATE INDEX IF NOT EXISTS ix_dev_inter_correlation ON device_interaction_logs(correlation_id);
-                ");
+                ";
+                command.ExecuteNonQuery();
+
+                command.CommandText = "PRAGMA table_info('device_interaction_logs');";
+                var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        columns.Add(reader.GetString(1));
+                    }
+                }
+
+                if (!columns.Contains("barcode"))
+                {
+                    command.CommandText = "ALTER TABLE device_interaction_logs ADD COLUMN barcode VARCHAR(128);";
+                    command.ExecuteNonQuery();
+                }
+                if (!columns.Contains("raw_data"))
+                {
+                    command.CommandText = "ALTER TABLE device_interaction_logs ADD COLUMN raw_data TEXT;";
+                    command.ExecuteNonQuery();
+                }
+
+                command.CommandText = "CREATE INDEX IF NOT EXISTS ix_dev_inter_barcode ON device_interaction_logs(barcode);";
+                command.ExecuteNonQuery();
+                transaction.Commit();
             }
             catch (Exception ex)
             {

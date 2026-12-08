@@ -195,7 +195,9 @@ public sealed record DeviceLogItem(
     int DurationMs,
     string? PayloadSummary,
     string? Detail,
-    DateTimeOffset OccurredAtUtc);
+    DateTimeOffset OccurredAtUtc,
+    string? Barcode = null,
+    string? RawData = null);
 
 /// <summary>设备日志分页检索响应。</summary>
 public sealed record DeviceLogPageResponse(

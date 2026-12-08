@@ -1758,6 +1758,8 @@ export const DeviceLogItemSchema = z.object({
   payloadSummary: z.string().nullable(),
   detail: z.string().nullable(),
   occurredAtUtc: timestamp,
+  barcode: z.string().nullable(),
+  rawData: z.string().nullable(),
 })
 
 export const DeviceLogItemListSchema = z.array(DeviceLogItemSchema)

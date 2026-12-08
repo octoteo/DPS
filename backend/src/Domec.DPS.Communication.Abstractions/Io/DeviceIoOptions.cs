@@ -35,5 +35,7 @@ public sealed record DeviceIoOptions
     public DeviceQuality MinimumQuality { get; init; } = DeviceQuality.Uncertain;
 
     public DeviceIoRequestClass? RequestClass { get; init; }
+
+    public string? InteractionTraceId { get; init; }
 }
 

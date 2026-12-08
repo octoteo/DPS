@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.16.0",
-  "updatedAt": "2026-12-06",
+  "traceabilityVersion": "1.17.0",
+  "updatedAt": "2026-12-08",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -381,6 +381,28 @@
         "ENV-SITE-ACCEPTANCE-001"
       ],
       "status": "Partial"
+    },
+    {
+      "id": "TRACE-DEVICE-INTERACTION-LOG",
+      "requirementIds": [
+        "DEVICE-LOG-001"
+      ],
+      "canonicalSources": [
+        "docs/architecture/device-communication.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Runtime/Devices/InteractionLogs",
+        "contracts/generated/openapi.json",
+        "frontend/src/modules/devices/DeviceLogsView.vue"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Runtime.Tests/DeviceInteractionLogTests.cs",
+        "backend/tests/Domec.DPS.Runtime.Tests/TelemetryDeviceIoDecoratorTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarDeviceInteractionLogStoreTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/OpenApiArtifactTests.cs"
+      ],
+      "tbcIds": [],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-DEVICE-COMMUNICATION",

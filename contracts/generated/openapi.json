@@ -2159,6 +2159,13 @@
             }
           },
           {
+            "name": "barcode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
@@ -6784,6 +6791,18 @@
           "occurredAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rawData": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

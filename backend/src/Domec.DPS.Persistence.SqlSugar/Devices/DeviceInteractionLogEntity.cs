@@ -39,6 +39,12 @@ internal sealed class DeviceInteractionLogEntity
     [SugarColumn(ColumnName = "detail", Length = 256, IsNullable = true)]
     public string? Detail { get; set; }
 
+    [SugarColumn(ColumnName = "barcode", Length = 128, IsNullable = true)]
+    public string? Barcode { get; set; }
+
+    [SugarColumn(ColumnName = "raw_data", IsNullable = true)]
+    public string? RawData { get; set; }
+
     [SugarColumn(ColumnName = "occurred_at_utc")]
     public string OccurredAtUtc { get; set; } = string.Empty;
 }

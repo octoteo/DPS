@@ -39,6 +39,8 @@ flowchart LR
 
 通讯层把稳定业务能力映射到 OPC UA、Modbus TCP 与 Custom TCP。它不负责 Barcode、重量合格、路由、取放或托盘选择等业务决策。
 
+**DEVICE-LOG-001** 设备交互日志只记录已由有效到位请求建立追踪周期的交互。`CorrelationId` 仅表示工位周期追踪号，纸箱条码独立保存为 `Barcode`；读取日志另以 `RawData` 保留逻辑点位、值、质量、新鲜度、时间戳和协议状态。没有可解析追踪周期时仅抑制日志，不得阻断或改变设备读写。
+
 ## 分层与依赖边界
 
 ```mermaid

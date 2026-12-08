@@ -1879,7 +1879,9 @@ class SimulatorAuth implements AuthPort {
 const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   {
     logId: 101,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3011-20261208-0001',
+    barcode: null,
+    rawData: '{"pointKey":"Station3011.ScanRequest","value":true,"quality":"Good","freshness":"Fresh"}',
     deviceId: 'CONVEYOR-01',
     stationId: '3011',
     interactionType: 'ArrivalRequest',
@@ -1892,7 +1894,9 @@ const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   },
   {
     logId: 102,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3011-20261208-0001',
+    barcode: '690123456789',
+    rawData: null,
     deviceId: 'CAM-01',
     stationId: '3011',
     interactionType: 'TriggerRead',
@@ -1905,7 +1909,9 @@ const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   },
   {
     logId: 103,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3011-20261208-0001',
+    barcode: '690123456789',
+    rawData: null,
     deviceId: 'CONVEYOR-01',
     stationId: '3011',
     interactionType: 'ResultWriteback',
@@ -1918,7 +1924,9 @@ const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   },
   {
     logId: 104,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3011-20261208-0001',
+    barcode: '690123456789',
+    rawData: null,
     deviceId: 'CONVEYOR-01',
     stationId: '3011',
     interactionType: 'HandshakeClear',
@@ -1931,7 +1939,9 @@ const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   },
   {
     logId: 105,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3012-20261208-0002',
+    barcode: '690123456789',
+    rawData: null,
     deviceId: 'CONVEYOR-01',
     stationId: '3012',
     interactionType: 'ArrivalRequest',
@@ -1944,7 +1954,9 @@ const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
   },
   {
     logId: 106,
-    correlationId: '690123456789',
+    correlationId: 'TRC-3012-20261208-0002',
+    barcode: '690123456789',
+    rawData: null,
     deviceId: 'SCALE-01',
     stationId: '3012',
     interactionType: 'ScaleAcquire',
@@ -3757,17 +3769,28 @@ class SimulatorQuery implements QueryPort {
     deviceId?: string
     stationId?: string
     correlationId?: string
+    barcode?: string
     status?: string
     fromUtc?: string
     toUtc?: string
     page?: number
     pageSize?: number
   }): Promise<DeviceLogPageResponse> {
+    const page = request?.page ?? 1
+    const pageSize = request?.pageSize ?? 20
+    const items = SIMULATOR_MOCK_DEVICE_LOGS.filter(
+      (item) =>
+        (!request?.deviceId || item.deviceId === request.deviceId) &&
+        (!request?.stationId || item.stationId === request.stationId) &&
+        (!request?.status || item.status === request.status) &&
+        (!request?.correlationId || item.correlationId?.includes(request.correlationId)) &&
+        (!request?.barcode || item.barcode?.includes(request.barcode)),
+    )
     return Promise.resolve({
-      items: SIMULATOR_MOCK_DEVICE_LOGS,
-      page: request?.page ?? 1,
-      pageSize: request?.pageSize ?? 20,
-      totalCount: SIMULATOR_MOCK_DEVICE_LOGS.length,
+      items: items.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      totalCount: items.length,
     })
   }
 
@@ -3798,7 +3821,17 @@ class SimulatorQuery implements QueryPort {
   }
 
   deviceLogFlow(correlationId: string): Promise<DeviceLogItem[]> {
-    return this.deviceLogs({ correlationId }).then((res) => res.items)
+    const traces = new Set(
+      SIMULATOR_MOCK_DEVICE_LOGS.filter((item) => item.barcode === correlationId).map(
+        (item) => item.correlationId,
+      ),
+    )
+    traces.add(correlationId)
+    return Promise.resolve(
+      SIMULATOR_MOCK_DEVICE_LOGS.filter((item) => traces.has(item.correlationId)).sort((left, right) =>
+        left.occurredAtUtc.localeCompare(right.occurredAtUtc),
+      ),
+    )
   }
 
   deviceLogsRecent(count: number = 50): Promise<DeviceLogItem[]> {

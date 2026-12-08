@@ -1752,6 +1752,7 @@ internal static class DeviceEndpoints
         [FromQuery] string? deviceId,
         [FromQuery] string? stationId,
         [FromQuery] string? correlationId,
+        [FromQuery] string? barcode,
         [FromQuery] string? status,
         [FromQuery] DateTimeOffset? fromUtc,
         [FromQuery] DateTimeOffset? toUtc,
@@ -1766,7 +1767,7 @@ internal static class DeviceEndpoints
         }
 
         var (items, total) = await logStore.QueryLogsAsync(
-            deviceId, stationId, correlationId, status, fromUtc, toUtc, page, pageSize, cancellationToken).ConfigureAwait(false);
+            deviceId, stationId, correlationId, barcode, status, fromUtc, toUtc, page, pageSize, cancellationToken).ConfigureAwait(false);
 
         var contractItems = items.Select(MapToContract).ToList();
         return Results.Ok(new DeviceLogPageResponse(contractItems, page, pageSize, total));
@@ -1837,57 +1838,43 @@ internal static class DeviceEndpoints
             return Results.Ok(Array.Empty<DeviceLogItem>());
         }
 
-        var searchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { correlationId.Trim() };
-
-        if (traceRegistry is not null)
+        var key = correlationId.Trim();
+        var searchKeys = new HashSet<string>(StringComparer.Ordinal) { key };
+        var hotItems = interactionLogger?.GetRecentInMemory(200) ?? [];
+        foreach (var item in hotItems)
         {
-            var linkedTraceId = traceRegistry.GetTraceIdByAlias(correlationId);
-            if (!string.IsNullOrEmpty(linkedTraceId))
+            if (item.Barcode == key && item.CorrelationId is { } traceId)
             {
-                searchKeys.Add(linkedTraceId);
-            }
-
-            var linkedAliases = traceRegistry.GetAliasesByTraceId(correlationId);
-            foreach (var alias in linkedAliases)
-            {
-                searchKeys.Add(alias);
+                searchKeys.Add(traceId);
             }
         }
 
-        var results = new Dictionary<long, DeviceLogItem>();
+        if (traceRegistry?.GetTraceIdByAlias(key) is { } linkedTraceId)
+        {
+            searchKeys.Add(linkedTraceId);
+        }
 
-        // 1. 从数据库检索所有相关关联标识的日志
+        // 数据库使用自增主键，热缓冲使用进程内序号。按记录内容消除两者重叠。
+        var persisted = new Dictionary<long, Domec.DPS.Domain.Devices.DeviceInteractionEntry>();
         if (logStore is not null)
         {
-            foreach (var key in searchKeys)
+            foreach (var searchKey in searchKeys)
             {
-                var dbItems = await logStore.GetTimelineByCorrelationIdAsync(key, cancellationToken).ConfigureAwait(false);
-                foreach (var item in dbItems)
+                foreach (var item in await logStore.GetTimelineByCorrelationIdAsync(searchKey, cancellationToken).ConfigureAwait(false))
                 {
-                    results[item.LogId] = MapToContract(item);
+                    persisted[item.LogId] = item;
                 }
             }
         }
 
-        // 2. 从内存热区补充尚在 Flush 缓冲间隙中的最新时序
-        if (interactionLogger is not null)
-        {
-            var inMem = interactionLogger.GetRecentInMemory(200);
-            foreach (var item in inMem)
-            {
-                if (item.CorrelationId is not null && searchKeys.Contains(item.CorrelationId))
-                {
-                    if (!results.ContainsKey(item.LogId))
-                    {
-                        results[item.LogId] = MapToContract(item);
-                    }
-                }
-            }
-        }
-
-        var sorted = results.Values
-            .OrderBy(e => e.OccurredAtUtc)
-            .ThenBy(e => e.LogId)
+        var persistedContent = persisted.Values.Select(item => item with { LogId = 0 }).ToHashSet();
+        var sorted = persisted.Values.Concat(hotItems.Where(item =>
+                item.CorrelationId is not null && searchKeys.Contains(item.CorrelationId) &&
+                !persistedContent.Contains(item with { LogId = 0 }))
+            .Select(item => item with { LogId = -item.LogId }))
+            .OrderBy(item => item.OccurredAtUtc)
+            .ThenBy(item => item.LogId)
+            .Select(MapToContract)
             .ToList();
 
         return Results.Ok(sorted);
@@ -1904,7 +1891,9 @@ internal static class DeviceEndpoints
         entry.DurationMs,
         entry.PayloadSummary,
         entry.Detail,
-        entry.OccurredAtUtc);
+        entry.OccurredAtUtc,
+        entry.Barcode,
+        entry.RawData);
 }
 
 public sealed record DevicePointItemSnapshot(

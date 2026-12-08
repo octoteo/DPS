@@ -94,4 +94,6 @@ public sealed record DeviceInteractionEntry(
     int DurationMs,
     string? PayloadSummary,
     string? Detail,
-    DateTimeOffset OccurredAtUtc);
+    DateTimeOffset OccurredAtUtc,
+    string? Barcode = null,
+    string? RawData = null);

@@ -31,6 +31,8 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
             DurationMs = e.DurationMs,
             PayloadSummary = e.PayloadSummary,
             Detail = e.Detail,
+            Barcode = e.Barcode,
+            RawData = e.RawData,
             OccurredAtUtc = e.OccurredAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
         }).ToList();
 
@@ -41,6 +43,7 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
         string? deviceId,
         string? stationId,
         string? correlationId,
+        string? barcode,
         string? status,
         DateTimeOffset? fromUtc,
         DateTimeOffset? toUtc,
@@ -70,6 +73,12 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
         {
             var trimmedCorr = correlationId.Trim();
             query = query.Where(item => item.CorrelationId != null && item.CorrelationId.Contains(trimmedCorr));
+        }
+
+        if (!string.IsNullOrWhiteSpace(barcode))
+        {
+            var trimmedBarcode = barcode.Trim();
+            query = query.Where(item => item.Barcode != null && item.Barcode.Contains(trimmedBarcode));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -106,8 +115,17 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(correlationId)) return [];
 
+        var key = correlationId.Trim();
+        var traceIds = await database.Queryable<DeviceInteractionLogEntity>()
+            .Where(item => item.Barcode == key && item.CorrelationId != null)
+            .Select(item => item.CorrelationId!)
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        traceIds.Add(key);
+
         var entities = await database.Queryable<DeviceInteractionLogEntity>()
-            .Where(item => item.CorrelationId == correlationId.Trim())
+            .Where(item => item.CorrelationId != null && traceIds.Contains(item.CorrelationId))
             .OrderBy(item => item.OccurredAtUtc, OrderByType.Asc)
             .OrderBy(item => item.LogId, OrderByType.Asc)
             .Take(100)
@@ -268,6 +286,8 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
             entity.DurationMs,
             entity.PayloadSummary,
             entity.Detail,
-            occurredAt);
+            occurredAt,
+            entity.Barcode,
+            entity.RawData);
     }
 }

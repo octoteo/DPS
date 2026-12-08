@@ -2571,6 +2571,7 @@ export type paths = {
           deviceId?: string
           stationId?: string
           correlationId?: string
+          barcode?: string
           status?: string
           fromUtc?: string
           toUtc?: string
@@ -4894,6 +4895,8 @@ export type components = {
       detail: null | string
       /** Format: date-time */
       occurredAtUtc: string
+      barcode?: null | string
+      rawData?: null | string
     }
     DeviceLogPageResponse: {
       items: components['schemas']['DeviceLogItem'][]
@@ -7226,6 +7229,8 @@ export type DeviceLogItem = {
   payloadSummary: string | null
   detail: string | null
   occurredAtUtc: string
+  barcode?: string | null
+  rawData?: string | null
 }
 
 export type DeviceLogPageResponse = {
