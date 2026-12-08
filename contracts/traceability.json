@@ -388,6 +388,7 @@
         "DEVICE-LOG-001"
       ],
       "canonicalSources": [
+        "docs/product/prd.md",
         "docs/architecture/device-communication.md"
       ],
       "implementationEvidence": [
