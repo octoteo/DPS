@@ -241,6 +241,132 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pick_task_coordinates_and_box_dimensions_survive_reload()
+    {
+        // 缺口径曾把坐标与箱规留空：重载后坐标被零值重建，机械手镜像比对必然失配。
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("BOX-PICK-COORD-0001", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+
+        var coordinate = new SpatialPoint4D(1300m, 2200m, 1150m, 90m);
+        var task = PickTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 7, coordinate, 2, Now,
+            new BoxDimensions(600m, 400m, 300m), "A101");
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, Cursor(2), CancellationToken.None);
+
+        var reloaded = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+
+        Assert.Equal(coordinate, reloaded.PickCoord);
+        Assert.Equal(2, reloaded.SuctionCups);
+        Assert.Equal(600m, reloaded.BoxLengthMm);
+        Assert.Equal(400m, reloaded.BoxWidthMm);
+        Assert.Equal(300m, reloaded.BoxHeightMm);
+        Assert.Equal("A101", reloaded.StationId);
+    }
+
+    [Fact]
+    public async Task Place_task_coordinates_and_cycle_link_survive_reload()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var recipes = _provider.GetRequiredService<IRecipeRepository>();
+        var recipe = await SavePublishedRecipeAsync(recipes);
+
+        var station = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(90), CancellationToken.None);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", Now, station.StateVersion);
+        await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(3), CancellationToken.None);
+
+        var flow = NewFlow("BOX-PLACE-COORD-0001", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(4), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now);
+        await repository.UpdateBarcodeLabelSimpleAsync(routed, routedVersion, Cursor(5), CancellationToken.None);
+        var held = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        held.MarkHeldByRobot(Now);
+        var heldVersion = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.Version;
+        await repository.UpdateBarcodeLabelSimpleAsync(held, heldVersion, Cursor(6), CancellationToken.None);
+
+        var live = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var position = live.CurrentCycle!.Recipe.Positions.OrderBy(item => item.GlobalSequence).First();
+        var placeTask = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", live.Id, live.Configuration.RouteDomain, position,
+            new SpatialPoint4D(1500m, 2400m, 900m, 0m),
+            new SpatialPoint4D(1500m, 2400m, 700m, 0m),
+            suctionCups: 2, Now, palletCode: "A101", totalLayers: 5, totalBoxes: 30, palletCycleId: live.CurrentCycle.Id);
+        var submitting = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var submittingVersion = submitting.Version;
+        submitting.BeginPlacing(Now);
+        await repository.TryCommitPlaceTaskAsync(placeTask, submitting, submittingVersion, Cursor(7), CancellationToken.None);
+
+        var reloaded = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
+
+        Assert.Equal(new SpatialPoint4D(1500m, 2400m, 900m, 0m), reloaded.PrePlaceCoord);
+        Assert.Equal(new SpatialPoint4D(1500m, 2400m, 700m, 0m), reloaded.TargetCoord);
+        Assert.Equal(2, reloaded.SuctionCups);
+        Assert.Equal("A101", reloaded.PalletCode);
+        Assert.Equal(5, reloaded.TotalLayers);
+        Assert.Equal(30, reloaded.TotalBoxes);
+        Assert.Equal(live.CurrentCycle.Id, reloaded.PalletCycleId);
+    }
+
+    [Fact]
+    public async Task Arrival_cycle_upsert_is_idempotent_for_same_station_and_cycle()
+    {
+        // 重订阅或 PLC 重发同轮 DataReady 时，首份数据事实不得被覆盖。
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var cycleId = Guid.NewGuid();
+        var first = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            "BOX-ARRIVAL-0001", 12.5m, 12.0m, 600m, 400m, 300m, null, Now);
+        var stored = await repository.UpsertArrivalDataAsync(first, CancellationToken.None);
+        Assert.Equal(first.Id, stored.Id);
+
+        var replay = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            "BOX-OTHER", 99m, 99m, 1m, 1m, 1m, null, Now.AddSeconds(1));
+        var replayed = await repository.UpsertArrivalDataAsync(replay, CancellationToken.None);
+
+        Assert.Equal(first.Id, replayed.Id);
+        Assert.Equal("BOX-ARRIVAL-0001", replayed.Barcode);
+
+        var found = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        Assert.Equal("BOX-ARRIVAL-0001", found.Barcode);
+        Assert.Equal(600m, found.BoxLengthMm);
+    }
+
+    [Fact]
+    public async Task Pick_baseline_locating_frame_round_trips_through_repository()
+    {
+        var repository = _provider.GetRequiredService<IPalletStationCalibrationRepository>();
+        var baseline = (await repository.GetPickBaselineAsync(PalletRoute.Upper, CancellationToken.None))!;
+
+        // 迁移后历史记录保留原值，但语义明确标记为「历史示教点」。
+        Assert.Equal(PickFrameKind.LegacyTeachPoint, baseline.FrameKind);
+        Assert.False(baseline.PickBaseline.IsLocatingFrame);
+
+        baseline.ConfirmLocatingFaces(
+            new PickBaseline(baseline.X, baseline.Y, baseline.Z, 0m,
+                PickFrameKind.LocatingFaces, InwardUDeg: 0m, InwardVDeg: 90m, ApproachRDeg: 0m),
+            "engineer:alice",
+            Now,
+            "定位面确认");
+        await repository.SaveAsync(baseline, baseline.Version - 1, CancellationToken.None);
+
+        var reloaded = (await repository.GetPickBaselineAsync(PalletRoute.Upper, CancellationToken.None))!;
+        Assert.Equal(PickFrameKind.LocatingFaces, reloaded.FrameKind);
+        Assert.Equal(0m, reloaded.InwardUDeg);
+        Assert.Equal(90m, reloaded.InwardVDeg);
+        Assert.Equal(0m, reloaded.ApproachRDeg);
+        Assert.True(reloaded.PickBaseline.IsLocatingFrame);
+    }
+
+    [Fact]
     public async Task Pick_task_lifecycle_persists_and_blocks_concurrent_robot_work()
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();

@@ -45,4 +45,10 @@ public sealed record CalibrationSaveIntent(
     decimal Y,
     decimal Z,
     decimal R,
-    string? Notes = null);
+    string? Notes = null,
+    // 抓取位坐标基准语义；缺省保持历史示教点，不影响既有工位标定。
+    PickFrameKind FrameKind = PickFrameKind.LegacyTeachPoint,
+    decimal? InwardUDeg = null,
+    decimal? InwardVDeg = null,
+    decimal? ApproachRDeg = null,
+    bool EntrySwapLengthWidth = false);

@@ -20,6 +20,8 @@ public static class InspectionSignalKinds
     public const string PickRequest = "PickRequest";
     public const string PickAccepted = "PickAccepted";
     public const string PickDone = "PickDone";
+    /// <summary>抓取位数据就绪：记录本轮输送线数据并确认接收。</summary>
+    public const string PickArrivalData = "PickArrivalData";
     public const string PlaceAccepted = "PlaceAccepted";
     public const string PlaceDone = "PlaceDone";
     /// <summary>MES 异步条码物料富化完成内部信号。</summary>
@@ -28,7 +30,8 @@ public static class InspectionSignalKinds
     public static bool IsValid(string kind) => kind is
         ConveyorReset or QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
         RoutingRequest or RoutingResult or RoutingCompletionEvidence or
-        PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched;
+        PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched or
+        PickArrivalData;
 }
 
 /// <summary>
@@ -54,4 +57,7 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("materialCode")] string? MaterialCode = null,
     [property: JsonPropertyName("conveyorPoint"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConveyorPoint = null,
     [property: JsonPropertyName("robotTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RobotTaskId = null,
-    [property: JsonPropertyName("cycleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CycleId = null);
+    [property: JsonPropertyName("cycleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CycleId = null,
+    [property: JsonPropertyName("boxLengthMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxLengthMm = null,
+    [property: JsonPropertyName("boxWidthMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxWidthMm = null,
+    [property: JsonPropertyName("boxHeightMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxHeightMm = null);

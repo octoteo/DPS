@@ -1102,7 +1102,10 @@ internal sealed class InspectionOrchestrationWorker(
             ConveyorProfile.Station3011.ScanRequest.Key,
             ConveyorProfile.Station3012.ScaleRequest.Key,
             ConveyorProfile.Station3022.ScanRequest.Key,
+            // 抓取位：DataReady 负责数据接收，PickRequest 负责取料触发；两者按同一到位周期汇合。
+            ConveyorProfile.Station3028.DataReady.Key,
             ConveyorProfile.Station3028.PickRequest.Key,
+            ConveyorProfile.Station3032.DataReady.Key,
             ConveyorProfile.Station3032.PickRequest.Key,
         };
 
@@ -1325,6 +1328,22 @@ internal sealed class InspectionOrchestrationWorker(
                             }
                             break;
 
+                        case "Station3028.DataReady":
+                            if (isTriggered)
+                            {
+                                await HandleArrivalDataReadyAsync(
+                                    deviceIo, conveyor, point, "Upper", "3028", trace, currentCycleId, stoppingToken).ConfigureAwait(false);
+                            }
+                            break;
+
+                        case "Station3032.DataReady":
+                            if (isTriggered)
+                            {
+                                await HandleArrivalDataReadyAsync(
+                                    deviceIo, conveyor, point, "Lower", "3032", trace, currentCycleId, stoppingToken).ConfigureAwait(false);
+                            }
+                            break;
+
                         case "Station3028.PickRequest":
                             if (isTriggered)
                             {
@@ -1370,6 +1389,91 @@ internal sealed class InspectionOrchestrationWorker(
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// 抓取位 DataReady 上升沿：读取本轮箱号、长宽高、毛净重与已定义质量字段，
+    /// 保存并关联 S2 分配，随后由 <see cref="InspectionSignalKinds.PickArrivalData"/> 提交并写 DataAck。
+    /// 读取失败不写 DataAck，PLC 可重发本轮数据。
+    /// </summary>
+    private async Task HandleArrivalDataReadyAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        string point,
+        string area,
+        string stationId,
+        string? trace,
+        Guid cycleId,
+        CancellationToken stoppingToken)
+    {
+        var isAreaB = string.Equals(area, "Lower", StringComparison.OrdinalIgnoreCase);
+        var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var grossPoint = isAreaB ? ConveyorProfile.Station3032.GrossWeight : ConveyorProfile.Station3028.GrossWeight;
+        var netPoint = isAreaB ? ConveyorProfile.Station3032.NetWeight : ConveyorProfile.Station3028.NetWeight;
+        var lengthPoint = isAreaB ? ConveyorProfile.Station3032.BoxLength : ConveyorProfile.Station3028.BoxLength;
+        var widthPoint = isAreaB ? ConveyorProfile.Station3032.BoxWidth : ConveyorProfile.Station3028.BoxWidth;
+        var heightPoint = isAreaB ? ConveyorProfile.Station3032.BoxHeight : ConveyorProfile.Station3028.BoxHeight;
+
+        string? barcode = null;
+        decimal? gross = null;
+        decimal? net = null;
+        decimal? length = null;
+        decimal? width = null;
+        decimal? height = null;
+
+        try
+        {
+            var read = await deviceIo.ReadAsync(conveyor, barcodePoint, FreshReadOptions with { InteractionTraceId = trace }, stoppingToken).ConfigureAwait(false);
+            if (read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string rawBarcode }
+                && !string.IsNullOrWhiteSpace(rawBarcode))
+            {
+                barcode = rawBarcode.Trim();
+                if (trace is not null) Traces.BindAlias(trace, barcode);
+            }
+
+            gross = await ReadWeightAsync(deviceIo, conveyor, grossPoint, trace, stoppingToken).ConfigureAwait(false);
+            net = await ReadWeightAsync(deviceIo, conveyor, netPoint, trace, stoppingToken).ConfigureAwait(false);
+            length = await ReadWeightAsync(deviceIo, conveyor, lengthPoint, trace, stoppingToken).ConfigureAwait(false);
+            width = await ReadWeightAsync(deviceIo, conveyor, widthPoint, trace, stoppingToken).ConfigureAwait(false);
+            height = await ReadWeightAsync(deviceIo, conveyor, heightPoint, trace, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 读取失败不确认接收：保留 PLC 侧高电平，允许下一轮重发。
+            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound,
+                InteractionStatus.Failed, stationId: stationId, correlationId: trace,
+                detail: $"{stationId} 数据就绪读取失败，未写 DataAck: {ex.Message}");
+            RuntimeLog.InspectionOrchestrationRetry(logger, $"station{stationId}-data-ready-read", ex);
+            return;
+        }
+
+        await SubmitSignalAsync(
+            new InspectionSignalIntent(
+                InspectionSignalKinds.PickArrivalData,
+                Barcode: barcode,
+                Area: area,
+                GrossWeightKg: gross,
+                NetWeightKg: net,
+                WeightKg: null,
+                ConveyorPoint: point,
+                CycleId: cycleId,
+                BoxLengthMm: length,
+                BoxWidthMm: width,
+                BoxHeightMm: height),
+            stoppingToken).ConfigureAwait(false);
+    }
+
+    private static async Task<decimal?> ReadWeightAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        DevicePoint<float> point,
+        string? trace,
+        CancellationToken stoppingToken)
+    {
+        var read = await deviceIo.ReadAsync(conveyor, point, FreshReadOptions with { InteractionTraceId = trace }, stoppingToken).ConfigureAwait(false);
+        return read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: float value }
+            ? (decimal)value
+            : null;
     }
 
     /// <summary>

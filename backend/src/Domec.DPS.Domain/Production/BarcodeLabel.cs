@@ -802,6 +802,15 @@ public sealed class BarcodeLabel
             Recipe?.PackagingMaterialWidthMm ?? 0m,
             WeightKg ?? Recipe?.NominalPackedUnitWeightKg ?? 0m);
 
+    /// <summary>
+    /// 本箱用于整箱坐标规划的长宽高。取自配方固化快照中的包装物料规格；
+    /// 三项未同时有效时返回 null，由调用方在派发前阻断，禁止猜测尺寸。
+    /// </summary>
+    public BoxDimensions? BoxDimensions => BoxDimensions.TryCreate(
+        Recipe?.PackagingMaterialLengthMm,
+        Recipe?.PackagingMaterialWidthMm,
+        Recipe?.PackagingMaterialHeightMm);
+
     public static BarcodeLabel Rehydrate(
         string barcode,
         string? workOrderCode,

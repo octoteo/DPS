@@ -282,11 +282,26 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)
             .First(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
         var calibration = calibrations is null ? null : await calibrations.GetByStationAsync(station.Id, cancellationToken).ConfigureAwait(false);
-        var coordinates = PalletKinematics.CalculatePlacement(calibration?.Origin ?? new StationOrigin(0, 0, 0, 0),
-            position, PalletKinematics.DefaultSafeDeltaZ);
+        if (calibration is null)
+        {
+            // 恢复路径同样禁止零原点回退：未标定工位不得下发任何坐标。
+            throw new DomainRuleException(
+                "StationCalibrationMissing",
+                $"恢复放料目标工位「{station.Id}」缺少托盘原点标定，已停止恢复派发。请先在标定管理中完成该工位标定。");
+        }
+        var box = flow.BoxDimensions;
+        if (box is null)
+        {
+            throw new DomainRuleException(
+                "BoxDimensionRequired",
+                $"恢复放料纸箱「{flow.Id}」缺少完整有效箱规，无法计算目标位下探高度，已停止恢复派发。请核对包装规格与 BOM 箱规。");
+        }
+        var coordinates = PalletKinematics.CalculatePlacement(
+            calibration.Origin, position, box.HeightMm, PalletKinematics.DefaultSafeDeltaZ);
         var placeTask = PlaceTask.Create(Guid.NewGuid(), flow.Id, area, area == PalletRoute.Upper ? "Robot1" : "Robot2",
             station.Id, station.Configuration.RouteDomain, position, coordinates.PrePlaceCoord, coordinates.TargetCoord,
-            flow.DecideSuctionCups(), UtcNow(), station.Id, cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes);
+            flow.DecideSuctionCups(), UtcNow(), station.Id, cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes,
+            cycle.Id);
         var heldVersion = flow.Version;
         flow.BeginPlacing(UtcNow(), station.Id);
         var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(

@@ -49,6 +49,21 @@ internal sealed class PalletStationCalibrationEntity
     [SugarColumn(ColumnName = "remark", IsNullable = true)]
     public string? Remark { get; set; }
 
+    [SugarColumn(ColumnName = "frame_kind")]
+    public string FrameKind { get; set; } = "LegacyTeachPoint";
+
+    [SugarColumn(ColumnName = "inward_u_deg", IsNullable = true)]
+    public double? InwardUDeg { get; set; }
+
+    [SugarColumn(ColumnName = "inward_v_deg", IsNullable = true)]
+    public double? InwardVDeg { get; set; }
+
+    [SugarColumn(ColumnName = "approach_r_deg", IsNullable = true)]
+    public double? ApproachRDeg { get; set; }
+
+    [SugarColumn(ColumnName = "entry_swap_lw")]
+    public bool EntrySwapLengthWidth { get; set; }
+
     public static PalletStationCalibrationEntity FromDomain(PalletStationCalibration domain) => new()
     {
         CalibrationId = domain.Id.ToString("D"),
@@ -65,6 +80,11 @@ internal sealed class PalletStationCalibrationEntity
         CreatedAt = domain.CreatedAt.ToString("O"),
         UpdatedAt = domain.UpdatedAt.ToString("O"),
         Remark = domain.Notes,
+        FrameKind = domain.FrameKind.ToString(),
+        InwardUDeg = domain.InwardUDeg is { } inwardU ? (double)inwardU : null,
+        InwardVDeg = domain.InwardVDeg is { } inwardV ? (double)inwardV : null,
+        ApproachRDeg = domain.ApproachRDeg is { } approachR ? (double)approachR : null,
+        EntrySwapLengthWidth = domain.EntrySwapLengthWidth,
     };
 
     public PalletStationCalibration ToDomain() => PalletStationCalibration.Rehydrate(
@@ -81,5 +101,12 @@ internal sealed class PalletStationCalibrationEntity
         UpdatedBy,
         DateTimeOffset.Parse(CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
         DateTimeOffset.Parse(UpdatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        Remark);
+        Remark,
+        Enum.TryParse<PickFrameKind>(FrameKind, ignoreCase: true, out var frameKind)
+            ? frameKind
+            : PickFrameKind.LegacyTeachPoint,
+        InwardUDeg is { } inwardU ? (decimal)inwardU : null,
+        InwardVDeg is { } inwardV ? (decimal)inwardV : null,
+        ApproachRDeg is { } approachR ? (decimal)approachR : null,
+        EntrySwapLengthWidth);
 }

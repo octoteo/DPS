@@ -16,10 +16,12 @@ public interface IKinematicsSolver
 
     /// <summary>
     /// 结合工位标定原点与配方箱位局部坐标，进行空间矢量叠加变换并计算预放位与绝对目标位。
+    /// <paramref name="boxHeightMm"/> 必须为本箱有效箱高，用于把目标 Z 抬到箱底面之上。
     /// </summary>
     KinematicsResult CalculatePlacement(
         StationOrigin origin,
         PalletPositionSnapshot position,
+        decimal boxHeightMm,
         decimal safeDeltaZ = PalletKinematics.DefaultSafeDeltaZ);
 
     /// <summary>

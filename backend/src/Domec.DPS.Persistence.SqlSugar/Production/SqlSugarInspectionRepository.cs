@@ -844,6 +844,65 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
     }
 
+    public ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(
+        string stationPoint, Guid cycleId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var cycleText = cycleId.ToString("D");
+        var entity = database.Queryable<ConveyorArrivalCycleEntity>()
+            .Where(item => item.StationPoint == stationPoint && item.CycleId == cycleText)
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask<ConveyorArrivalCycle?> FindOpenArrivalCycleAsync(
+        string stationPoint, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var closed = ArrivalCycleStatus.Closed.ToString();
+        var blocked = ArrivalCycleStatus.Blocked.ToString();
+        var entity = database.Queryable<ConveyorArrivalCycleEntity>()
+            .Where(item => item.StationPoint == stationPoint)
+            .Where(item => item.Status != closed && item.Status != blocked)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Desc)
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask<ConveyorArrivalCycle> UpsertArrivalDataAsync(
+        ConveyorArrivalCycle cycle, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = ConveyorArrivalCycleEntity.FromDomain(cycle);
+        // 同工位同周期重放：唯一索引冲突即视为幂等命中，保留首份数据事实。
+        var existing = database.Queryable<ConveyorArrivalCycleEntity>()
+            .Where(item => item.StationPoint == entity.StationPoint && item.CycleId == entity.CycleId)
+            .First();
+        if (existing is not null)
+        {
+            return ValueTask.FromResult(existing.ToDomain());
+        }
+        database.Insertable(entity).ExecuteCommand();
+        return ValueTask.FromResult(cycle);
+    }
+
+    public ValueTask UpdateArrivalCycleAsync(
+        ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = ConveyorArrivalCycleEntity.FromDomain(cycle);
+        var updated = database.Updateable(entity)
+            .Where(current => current.ArrivalCycleId == entity.ArrivalCycleId && current.Version == expectedVersion)
+            .ExecuteCommand();
+        if (updated != 1)
+        {
+            throw new DomainRuleException(
+                "ArrivalCycleVersionConflict",
+                $"抓取位到位周期「{cycle.StationId}」状态已被并发推进，请核对现场实际状态后重试。");
+        }
+        return ValueTask.CompletedTask;
+    }
+
     public ValueTask UpdatePlaceTaskAsync(
         PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {

@@ -168,7 +168,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
             return intent.Kind switch
             {
-                InspectionSignalKinds.ConveyorReset => CommandExecutionResult.Completed(),
+                InspectionSignalKinds.ConveyorReset => await HandleConveyorResetAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.QrRequest => await HandleQrRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.QrResult => await HandleQrResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.ScaleRequest => await HandleScaleRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
@@ -178,6 +178,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.RoutingResult => await HandleRoutingResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.RoutingCompletionEvidence => await HandleRoutingCompletionEvidenceAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickRequest => await HandlePickRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickArrivalData => await HandlePickArrivalDataAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickAccepted => await HandlePickAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceAccepted => await HandlePlaceAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
@@ -1011,7 +1012,77 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         return CommandExecutionResult.Completed();
     }
 
-    // 抓取点到位（PLZ-001/002/004 + ROB-001/002）：身份命中 Routed 流程、区域映射一致、Robot 空闲才创建 Pick 任务。
+    // 抓取位数据就绪（3028 / 3032）：先落库本轮数据，再由设备侧写 DataAck=true 确认接收。
+    // 同工位同周期重放幂等，不覆盖首份数据事实。
+    private async ValueTask<CommandExecutionResult> HandlePickArrivalDataAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (intent.CycleId is not Guid cycleId)
+        {
+            throw new DomainRuleException(
+                "InvalidProductionPayload",
+                "抓取位数据就绪信号缺少到位周期标识，无法与取料请求汇合，已拒绝本轮数据。");
+        }
+        if (!TryParseRoute(intent.Area, out var area))
+        {
+            throw new DomainRuleException(
+                "InvalidProductionPayload",
+                $"抓取位数据就绪信号的区域「{intent.Area}」无效，须为 Upper 或 Lower。");
+        }
+        var stationPoint = intent.ConveyorPoint ?? string.Empty;
+        var stationId = PalletStationCalibration.PickStationAreas
+            .FirstOrDefault(pair => pair.Value == area)
+            .Key ?? (area == PalletRoute.Upper ? "3028" : "3032");
+        var now = UtcNow();
+
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(),
+            PlcDeviceId,
+            stationPoint,
+            stationId,
+            area,
+            cycleId,
+            intent.Barcode,
+            intent.GrossWeightKg,
+            intent.NetWeightKg,
+            intent.BoxLengthMm,
+            intent.BoxWidthMm,
+            intent.BoxHeightMm,
+            qualityFlag: null,
+            now);
+        var stored = await inspectionRepository.UpsertArrivalDataAsync(cycle, cancellationToken).ConfigureAwait(false);
+
+        // 与 S2 分流分配关联：把本轮数据挂到该箱已锁定的托盘工位与周期上，供取料时复核。
+        if (!string.IsNullOrWhiteSpace(stored.Barcode))
+        {
+            var flow = await inspectionRepository.FindBarcodeLabelAsync(stored.Barcode!, cancellationToken).ConfigureAwait(false);
+            if (flow is not null && flow.Route is PalletRoute.Upper or PalletRoute.Lower && flow.Route != area)
+            {
+                stored.Block(
+                    "PickRouteDomainViolation",
+                    $"纸箱「{stored.Barcode}」S2 分流至 {flow.Route} 区，但到达了 {stationId} 抓取位，请核对分流与机械手执行域。",
+                    now);
+                await inspectionRepository.UpdateArrivalCycleAsync(stored, stored.Version - 1, cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+        }
+
+        return CommandExecutionResult.RequiresDispatch(Plan(
+            command,
+            "Conveyor.ArrivalAck",
+            PlcDeviceId,
+            "Conveyor.V1:Operation.StationArrivalDataAck",
+            JsonSerializer.Serialize(new
+            {
+                barcode = stored.Barcode,
+                area = area == PalletRoute.Upper ? "Upper" : "Lower",
+                cycleId,
+            }, JsonOptions)));
+    }
+
+    // 取料坐标一律按「定位面标定 + 本箱规格」现场计算，生产路径不得回退固定抓取点。
     private async ValueTask<CommandExecutionResult> HandlePickRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
@@ -1022,6 +1093,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var flow = string.IsNullOrEmpty(barcode)
             ? null
             : await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false);
+
+        // 同轮重复高电平 / 重订阅：本轮已派发过取料任务时直接幂等返回，
+        // 既不再建任务，也不再产生一次拒绝回写。
+        if (flow is not null && await IsArrivalAlreadyConsumedAsync(intent, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+
         if (flow is null || flow.LineStage != LinePassStage.Routed || area is null || flow.Route != area)
         {
             return await RejectPickRequestAsync(
@@ -1035,6 +1114,20 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 cancellationToken).ConfigureAwait(false);
         }
         var robotId = area == PalletRoute.Upper ? "Robot1" : "Robot2";
+
+        // 到位周期汇合：DataReady 与 PickRequest 必须按同工位、同周期配对。
+        // 同轮重复高电平、重订阅与上一轮残留都不得再产生一个取料任务。
+        var arrival = await ResolveArrivalForPickAsync(area.Value, intent, flow, cancellationToken).ConfigureAwait(false);
+        if (arrival.BlockDetail is not null)
+        {
+            return await RejectPickRequestAsync(command, barcode, arrival.BlockDetail, cancellationToken).ConfigureAwait(false);
+        }
+        if (arrival.AlreadyConsumed)
+        {
+            // 本轮已派发过取料任务：保持既有事实，不重复建单也不重复回写。
+            return CommandExecutionResult.Completed();
+        }
+
         if (await inspectionRepository.HasUnfinishedTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false))
         {
             var busyEvent = BuildEvent(
@@ -1044,36 +1137,228 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
+        // 整箱规划：缺定位面标定、箱高或目标工位标定时，必须在派发前阻断并指明缺项。
+        var pickCoord = await ResolvePickCoordinateAsync(area.Value, flow, cancellationToken).ConfigureAwait(false);
+        if (pickCoord.Coordinate is null)
+        {
+            await BlockArrivalCycleAsync(arrival.Cycle, "PickPlanningBlocked", pickCoord.BlockDetail!, cancellationToken).ConfigureAwait(false);
+            return await RejectPickRequestAsync(command, barcode, pickCoord.BlockDetail!, cancellationToken).ConfigureAwait(false);
+        }
+
         var expectedFlowVersion = flow.Version;
         flow.BeginPicking(UtcNow());
-
-        var baseline = calibrationRepository != null
-            ? await calibrationRepository.GetPickBaselineAsync(area.Value, cancellationToken).ConfigureAwait(false)
-            : null;
-
-        var pickCoord = baseline != null
-            ? baseline.Coordinates
-            : (area.Value == PalletRoute.Upper
-                ? new SpatialPoint4D(1200m, 300m, 850m, 0m)
-                : new SpatialPoint4D(1200m, -300m, 850m, 0m));
-
         var suctionCups = flow.DecideSuctionCups();
+        var box = flow.BoxDimensions;
         var task = PickTask.Create(
             Guid.NewGuid(),
             flow.Id,
             area.Value,
             robotId,
             0,
-            pickCoord,
+            pickCoord.Coordinate.Value,
             suctionCups,
-            UtcNow());
+            UtcNow(),
+            box,
+            flow.ReservedPalletStationId);
         var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (taskSeq == 0)
         {
             return CommandExecutionResult.Completed();
         }
+        await MarkArrivalPickDispatchedAsync(arrival.Cycle, cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(WritePickTaskPlan(command, task, taskSeq));
     }
+
+    /// <summary>
+    /// 取料请求与本轮到料数据汇合结果。
+    /// <see cref="BlockDetail"/> 非空表示必须阻断；<see cref="AlreadyConsumed"/> 表示本轮已被消费。
+    /// </summary>
+    private readonly record struct ArrivalJoinResult(
+        ConveyorArrivalCycle? Cycle,
+        string? BlockDetail,
+        bool AlreadyConsumed);
+
+    /// <summary>
+    /// 按同工位、同到位周期汇合 DataReady 数据与 PickRequest。
+    /// 数据未就绪、箱号不匹配或本轮已消费时给出明确处置，绝不用上一轮残留数据建单。
+    /// </summary>
+    private async ValueTask<ArrivalJoinResult> ResolveArrivalForPickAsync(
+        PalletRoute area,
+        InspectionSignalIntent intent,
+        BarcodeLabel flow,
+        CancellationToken cancellationToken)
+    {
+        if (intent.CycleId is not Guid cycleId || string.IsNullOrWhiteSpace(intent.ConveyorPoint))
+        {
+            // 历史协议不带到位周期：此时只能依赖流程自身事实，保留原行为。
+            return new ArrivalJoinResult(null, null, false);
+        }
+
+        var stationLabel = area == PalletRoute.Upper ? "A 区抓取位（3028）" : "B 区抓取位（3032）";
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null)
+        {
+            return new ArrivalJoinResult(
+                null,
+                $"PickArrivalDataMissing: 纸箱「{flow.Id}」在{stationLabel}的取料请求找不到同一到位周期的 DataReady 数据，已停止取料派发。请核对输送线数据发送与取料请求的先后与周期标识。",
+                false);
+        }
+        if (cycle.Status is ArrivalCycleStatus.Blocked)
+        {
+            return new ArrivalJoinResult(
+                cycle,
+                $"PickArrivalCycleBlocked: {cycle.BlockDetail ?? cycle.BlockedReason}",
+                false);
+        }
+
+        var now = UtcNow();
+        var joined = cycle.TryJoinPickRequest(flow.Id, now);
+        if (!joined)
+        {
+            if (cycle.Status == ArrivalCycleStatus.Blocked)
+            {
+                return new ArrivalJoinResult(cycle, $"PickArrivalCycleBlocked: {cycle.BlockDetail ?? cycle.BlockedReason}", false);
+            }
+            // 同轮重复高电平 / 重订阅：本轮已建单，保持幂等。
+            return new ArrivalJoinResult(cycle, null, true);
+        }
+        await inspectionRepository.UpdateArrivalCycleAsync(cycle, cycle.Version - 1, cancellationToken).ConfigureAwait(false);
+        return new ArrivalJoinResult(cycle, null, false);
+    }
+
+    /// <summary>
+    /// 输送线撤销本轮请求时的握手收尾：解除 DataAck 与 PickDone 应答，并把本轮到料周期结案。
+    /// 下一箱必须关联新的到位周期，所以复位必须真正落到设备点位，不能只改本地状态。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult> HandleConveyorResetAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var point = intent.ConveyorPoint;
+        if (string.IsNullOrWhiteSpace(point) || intent.CycleId is not Guid cycleId)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        // 只处理抓取位复位；3011/3012/3022 的复位由其各自握手处理器负责。
+        if (!point.Contains("3028", StringComparison.Ordinal) && !point.Contains("3032", StringComparison.Ordinal))
+        {
+            return CommandExecutionResult.Completed();
+        }
+
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(point!, cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var expected = cycle.Version;
+        cycle.Close(UtcNow());
+        await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+
+        return CommandExecutionResult.RequiresDispatch(Plan(
+            command,
+            "Conveyor.ArrivalHandshakeReset",
+            PlcDeviceId,
+            "Conveyor.V1:Operation.StationArrivalHandshakeReset",
+            JsonSerializer.Serialize(new
+            {
+                cycleId = cycle.CycleId,
+                barcode = cycle.Barcode,
+                area = cycle.Area.ToString(),
+            }, JsonOptions)));
+    }
+
+    /// <summary>
+    /// 本轮到位周期是否已被消费（已建取料任务）。
+    /// 用于让同轮重复高电平与重订阅幂等返回，而不是再走一次拒绝回写。
+    /// </summary>
+    private async ValueTask<bool> IsArrivalAlreadyConsumedAsync(
+        InspectionSignalIntent intent,
+        CancellationToken cancellationToken)
+    {
+        if (intent.CycleId is not Guid cycleId || string.IsNullOrWhiteSpace(intent.ConveyorPoint))
+        {
+            return false;
+        }
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        return cycle?.Status is ArrivalCycleStatus.Planning
+            or ArrivalCycleStatus.PickDispatched
+            or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.Closed;
+    }
+
+    private async ValueTask MarkArrivalPickDispatchedAsync(
+        ConveyorArrivalCycle? cycle,
+        CancellationToken cancellationToken)
+    {
+        if (cycle is null)
+        {
+            return;
+        }
+        var expected = cycle.Version;
+        cycle.MarkPickDispatched(UtcNow());
+        await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask BlockArrivalCycleAsync(
+        ConveyorArrivalCycle? cycle,
+        string reason,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        if (cycle is null)
+        {
+            return;
+        }
+        var expected = cycle.Version;
+        cycle.Block(reason, detail, UtcNow());
+        await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按抓取位「定位面」标定与本箱规格计算取料坐标。
+    /// 返回空坐标时 <see cref="PickCoordinateResolution.BlockDetail"/> 必须给出本箱、本站与具体缺项。
+    /// </summary>
+    private async ValueTask<PickCoordinateResolution> ResolvePickCoordinateAsync(
+        PalletRoute area,
+        BarcodeLabel flow,
+        CancellationToken cancellationToken)
+    {
+        var stationLabel = area == PalletRoute.Upper ? "A 区抓取位（3028）" : "B 区抓取位（3032）";
+        var calibration = calibrationRepository is null
+            ? null
+            : await calibrationRepository.GetPickBaselineAsync(area, cancellationToken).ConfigureAwait(false);
+        if (calibration is null)
+        {
+            return PickCoordinateResolution.Blocked(
+                $"PickBaselineMissing: 纸箱「{flow.Id}」在{stationLabel}缺少抓取位标定，已停止取料派发。请先在标定管理中完成该区定位面标定。");
+        }
+        if (!calibration.PickBaseline.IsLocatingFrame)
+        {
+            return PickCoordinateResolution.Blocked(
+                $"PickBaselineFrameUnconfirmed: 纸箱「{flow.Id}」在{stationLabel}的标定仍为历史示教点语义，未按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认，已停止取料派发。请先在标定管理中完成定位面确认。");
+        }
+
+        var box = flow.BoxDimensions;
+        if (box is null)
+        {
+            return PickCoordinateResolution.Blocked(
+                $"BoxDimensionRequired: 纸箱「{flow.Id}」缺少完整有效箱规（长 {Format(flow.Recipe?.PackagingMaterialLengthMm)}、宽 {Format(flow.Recipe?.PackagingMaterialWidthMm)}、高 {Format(flow.Recipe?.PackagingMaterialHeightMm)} mm），无法在{stationLabel}规划取料坐标，已停止取料派发。请核对包装规格与 BOM 箱规。");
+        }
+
+        var coordinate = PalletKinematics.CalculatePickPoint(
+            calibration.PickBaseline, box.LengthMm, box.WidthMm, box.HeightMm);
+        return PickCoordinateResolution.Resolved(coordinate);
+    }
+
+    private static string Format(decimal? value) =>
+        value is null ? "缺失" : value.Value.ToString("0.##", CultureInfo.InvariantCulture);
 
     // PLC 受理 Pick 任务（PLZ-003）：本地进入 Executing。
     private async ValueTask<CommandExecutionResult> HandlePickAcceptedAsync(
@@ -1152,23 +1437,49 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         await inspectionRepository.UpdatePickTaskAsync(task, expectedTaskVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
 
+        // 输送线 PickDone 必须在持箱事实提交之后回写，否则输送线会在机械手夹稳之前放行。
+        var pickDonePlan = await TryWriteConveyorPickDoneAsync(intent, command, task, flow, cancellationToken).ConfigureAwait(false);
+
         // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
         var inFlight = await ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
         var target = _stationAllocator.SelectTarget(area!.Value, flow, stations, inFlight, CanEnter);
         if (target is null)
         {
-            await inspectionRepository.TryCommitRoutingCompletionAsync(
+            var committed = await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null,
                 BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, flow.Id,
                     "PlaceTargetUnavailable",
                     $"No available placement for {area} after pick; BarcodeLabel stays HeldByRobot for recovery replanning."),
                 NextCursor(), cancellationToken).ConfigureAwait(false);
-            return CommandExecutionResult.Completed();
+            // 机械手已持箱：输送线本轮取料事实成立，PickDone 仍须回写，放料改派另行处理。
+            return pickDonePlan ?? (committed
+                ? CommandExecutionResult.RequiresDispatch(WritePlaceTargetUnavailablePlan(command, flow))
+                : CommandExecutionResult.Completed());
         }
 
         var openingCycle = target.State == PalletStationState.Empty;
         var stationVersion = target.StateVersion;
+
+        // S2 已在扫码时绑定具体托盘周期；持箱后若实际落点与绑定不一致，必须记录改派原因，
+        // 而不是静默换托——否则生产单据会指向一个操作员没有预期的托盘。
+        var boundStationId = flow.ReservedPalletStationId;
+        if (!string.IsNullOrEmpty(boundStationId) &&
+            !string.Equals(boundStationId, target.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            var reallocation = BuildEvent(
+                InspectionEventKinds.PickStationReallocated,
+                flow.Id,
+                "PickStationReallocated",
+                $"纸箱「{flow.Id}」S2 绑定的托盘工位「{boundStationId}」在持箱后不可用，已改派至「{target.Id}」，请核对改派原因。");
+            var recorded = await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null, reallocation, NextCursor(), cancellationToken).ConfigureAwait(false);
+            if (!recorded)
+            {
+                return pickDonePlan ?? CommandExecutionResult.Completed();
+            }
+        }
+
         var recipe = flow.Recipe!;
         if (openingCycle)
         {
@@ -1196,8 +1507,30 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var stationCalib = calibrationRepository != null
             ? await calibrationRepository.GetByStationAsync(target.Id, cancellationToken).ConfigureAwait(false)
             : null;
-        var origin = stationCalib?.Origin ?? new StationOrigin(0m, 0m, 0m, 0m);
-        var kinematics = PalletKinematics.CalculatePlacement(origin, position, PalletKinematics.DefaultSafeDeltaZ);
+        if (stationCalib is null)
+        {
+            // 生产路径禁止零原点回退：缺标定会让机械手按未标定的假原点动作。
+            return await RejectPlaceRequestAsync(
+                command,
+                flow,
+                target,
+                $"StationCalibrationMissing: 目标工位「{target.Id}」缺少托盘原点标定，已停止放料派发。请在标定管理中完成该工位标定。",
+                cancellationToken).ConfigureAwait(false);
+        }
+        var box = flow.BoxDimensions;
+        if (box is null)
+        {
+            return await RejectPlaceRequestAsync(
+                command,
+                flow,
+                target,
+                $"BoxHeightRequired: 纸箱「{flow.Id}」缺少完整有效箱规，无法计算目标位下探高度，已停止放料派发。请核对包装规格与 BOM 箱规。",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var origin = stationCalib.Origin;
+        var kinematics = PalletKinematics.CalculatePlacement(
+            origin, position, box.HeightMm, PalletKinematics.DefaultSafeDeltaZ);
         var suctionCups = task.SuctionCups;
         var totalLayers = flow.Recipe?.LayerCount ?? 0;
         var totalBoxes = flow.Recipe?.TotalBoxes ?? 0;
@@ -1216,7 +1549,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             UtcNow(),
             target.Id,
             totalLayers,
-            totalBoxes);
+            totalBoxes,
+            target.CurrentCycle?.Id);
         var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
         var placeExpectedFlowVersion = heldFlow.Version;
         heldFlow.BeginPlacing(UtcNow(), target.Id);
@@ -1231,7 +1565,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             stationMatrixSynchronizer.EnqueueStation(target);
         }
-        return CommandExecutionResult.RequiresDispatch(WritePlaceTaskPlan(command, placeTask, placeTaskSeq));
+        // 先回写输送线 PickDone 收尾取料握手，再下发放料命令，避免同一组交互字段被提前覆盖。
+        return pickDonePlan ?? CommandExecutionResult.RequiresDispatch(WritePlaceTaskPlan(command, placeTask, placeTaskSeq));
     }
 
     // PLC 受理 Place 任务（PLZ-003）。
@@ -1404,6 +1739,96 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         return CommandExecutionResult.RequiresDispatch(WritePickRejectPlan(command, rejection.ResultSeq, detail));
     }
+
+    /// <summary>
+    /// 放料派发前阻断：保持标签持箱事实不变，仅登记拒绝事件并回写机械手拒绝，绝不携带零坐标下发命令 15。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult> RejectPlaceRequestAsync(
+        ProductionCommand command,
+        BarcodeLabel flow,
+        PalletStation target,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
+            BuildEvent(InspectionEventKinds.PickIdentityMismatch, flow.Id, "PlaceTargetUnavailable", detail),
+            NextCursor(),
+            cancellationToken).ConfigureAwait(false);
+        if (!rejection.Committed)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(WritePlaceRejectPlan(command, rejection.ResultSeq, detail));
+    }
+
+    private ProductionSideEffectPlan WritePlaceRejectPlan(
+        ProductionCommand command,
+        long resultSeq,
+        string detail) => Plan(
+        command,
+        "Inspection.PlaceTaskWriteback",
+        PlcDeviceId,
+        "PalletizerRobot.V1:Operation.WritePlaceTask",
+        JsonSerializer.Serialize(new
+        {
+            resultSeq,
+            rejectReason = detail,
+            stationId = string.Empty,
+        }, JsonOptions));
+
+    /// <summary>
+    /// 机械手取料完成且持箱事实已提交后，回写输送线 PickDone 并收尾取料握手。
+    /// 返回 null 表示本轮不带到位周期（历史协议），无需回写。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult?> TryWriteConveyorPickDoneAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        PickTask task,
+        BarcodeLabel flow,
+        CancellationToken cancellationToken)
+    {
+        if (intent.CycleId is not Guid cycleId || string.IsNullOrWhiteSpace(intent.ConveyorPoint))
+        {
+            return null;
+        }
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null)
+        {
+            return null;
+        }
+        var expected = cycle.Version;
+        cycle.MarkPickCompleted(UtcNow());
+        await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+
+        return CommandExecutionResult.RequiresDispatch(Plan(
+            command,
+            "Conveyor.PickDoneWriteback",
+            PlcDeviceId,
+            "Conveyor.V1:Operation.StationPickDoneWriteback",
+            JsonSerializer.Serialize(new
+            {
+                cycleId = cycle.CycleId,
+                barcode = flow.Id,
+                area = cycle.Area.ToString(),
+                decision = "Ok",
+            }, JsonOptions)));
+    }
+
+    /// <summary>放料改派失败但机械手仍持箱：仅登记事实，不携带任何坐标下发命令 15。</summary>
+    private ProductionSideEffectPlan WritePlaceTargetUnavailablePlan(
+        ProductionCommand command,
+        BarcodeLabel flow) => Plan(
+        command,
+        "Inspection.PlaceTaskWriteback",
+        PlcDeviceId,
+        "PlcHandshake.V1:Operation.WritePlaceTask",
+        JsonSerializer.Serialize(new
+        {
+            barcode = flow.Id,
+            rejectReason = "PlaceTargetUnavailable",
+        }, JsonOptions));
 
     private ProductionSideEffectPlan WritePickRejectPlan(
         ProductionCommand command,

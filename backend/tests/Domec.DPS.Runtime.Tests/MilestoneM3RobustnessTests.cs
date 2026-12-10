@@ -439,7 +439,8 @@ public sealed class MilestoneM3RobustnessTests
             inspectionRepo,
             productionRepo,
             new M3TestVersionClock(),
-            TimeProvider.System);
+            TimeProvider.System,
+            calibrations: CalibrationsFor("B101", "B102"));
 
         var intent = new RecoveryResolveTaskIntent(
             recoveryCase.Id,
@@ -473,12 +474,202 @@ public sealed class MilestoneM3RobustnessTests
 
     #endregion
 
+    #region 抓取位到位周期汇合
+
+    /// <summary>
+    /// 取料请求必须与本轮 DataReady 按同工位、同周期汇合。
+    /// 数据未就绪、周期不符或箱号不一致时，停在派发前，绝不用上一轮残留数据建单。
+    /// </summary>
+    [Fact]
+    public async Task PickRequest_WithoutMatchingArrivalCycle_IsRejectedBeforeDispatch()
+    {
+        var inspectionRepo = new M3MemoryInspectionRepository();
+        var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-NO-ARRIVAL");
+        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(
+            CreateCommand(new InspectionSignalIntent(
+                InspectionSignalKinds.PickRequest,
+                Barcode: flow.Id,
+                Area: "Upper",
+                ConveyorPoint: "Station3028.PickRequest",
+                CycleId: Guid.NewGuid())),
+            CancellationToken.None);
+
+        // 无同周期数据：拒绝并回写拒绝计划，不建立取料任务。
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Empty(inspectionRepo.PickTasks);
+    }
+
+    [Fact]
+    public async Task PickRequest_ForAnotherCycle_DoesNotReusePreviousArrivalData()
+    {
+        var inspectionRepo = new M3MemoryInspectionRepository();
+        var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-STALE-CYCLE");
+        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+
+        // 上一轮残留数据（不同周期）不得被新一轮复用。
+        await SeedArrivalAsync(inspectionRepo, "BOX-STALE-CYCLE", Guid.NewGuid());
+
+        var result = await executor.ExecuteAsync(
+            CreateCommand(new InspectionSignalIntent(
+                InspectionSignalKinds.PickRequest,
+                Barcode: flow.Id,
+                Area: "Upper",
+                ConveyorPoint: "Station3028.PickRequest",
+                CycleId: Guid.NewGuid())),
+            CancellationToken.None);
+
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Empty(inspectionRepo.PickTasks);
+    }
+
+    [Fact]
+    public async Task PickRequest_ForMatchingCycle_DispatchesExactlyOnePickTask()
+    {
+        var inspectionRepo = new M3MemoryInspectionRepository();
+        var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-JOIN-OK");
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspectionRepo, "BOX-JOIN-OK", cycleId);
+        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+
+        var request = CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            Barcode: flow.Id,
+            Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest",
+            CycleId: cycleId));
+        var first = await executor.ExecuteAsync(request, CancellationToken.None);
+        Assert.NotNull(first.SideEffectPlan);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePickTask", first.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Single(inspectionRepo.PickTasks);
+
+        // 同轮重复高电平 / 重订阅：不得再建第二个取料任务。
+        await executor.ExecuteAsync(request, CancellationToken.None);
+        Assert.Single(inspectionRepo.PickTasks);
+    }
+
+    [Fact]
+    public async Task PickRequest_WithMismatchedArrivalBarcode_BlocksInsteadOfGuessing()
+    {
+        var inspectionRepo = new M3MemoryInspectionRepository();
+        var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-REAL");
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspectionRepo, "BOX-OTHER", cycleId);
+        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(
+            CreateCommand(new InspectionSignalIntent(
+                InspectionSignalKinds.PickRequest,
+                Barcode: flow.Id,
+                Area: "Upper",
+                ConveyorPoint: "Station3028.PickRequest",
+                CycleId: cycleId)),
+            CancellationToken.None);
+
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Empty(inspectionRepo.PickTasks);
+        Assert.Equal(
+            ArrivalCycleStatus.Blocked,
+            inspectionRepo.ArrivalCycles[("Station3028.PickRequest", cycleId)].Status);
+    }
+
+    [Fact]
+    public async Task PickRequest_MissingLocatingFrameCalibration_BlocksBeforeDispatch()
+    {
+        var inspectionRepo = new M3MemoryInspectionRepository();
+        var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-LEGACY");
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspectionRepo, "BOX-LEGACY", cycleId);
+        // 缺抓取位标定：按设计停在派发前，并阻断本轮到位周期。
+        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: null);
+
+        var result = await executor.ExecuteAsync(
+            CreateCommand(new InspectionSignalIntent(
+                InspectionSignalKinds.PickRequest,
+                Barcode: flow.Id,
+                Area: "Upper",
+                ConveyorPoint: "Station3028.PickRequest",
+                CycleId: cycleId)),
+            CancellationToken.None);
+
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Empty(inspectionRepo.PickTasks);
+        Assert.Equal(
+            ArrivalCycleStatus.Blocked,
+            inspectionRepo.ArrivalCycles[("Station3028.PickRequest", cycleId)].Status);
+    }
+
+    /// <summary>驱动一张已分流到 Upper 的标签，达到可申请取料的 Routed 阶段。</summary>
+    private static BarcodeLabel SeedRoutedUpperFlow(M3MemoryInspectionRepository repo, string barcode)
+    {
+        var recipe = CreatePublishedRecipe("RCP-PICK-" + barcode);
+        var flow = BarcodeLabel.CreateFromScan(barcode, RecipeProductionSnapshot.Capture(recipe), Now);
+        flow.BeginWeighing(Now);
+        flow.ApplyWeightResult(
+            new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
+            10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
+        flow.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
+        flow.BeginRouting(Now);
+        flow.ApplyRouteDecision(PalletRoute.Upper, "V1", Now, "A101");
+        flow.CompleteRouting(PalletRoute.Upper, 2, Now);
+        repo.Flows[barcode] = flow;
+        return flow;
+    }
+
+    private static async Task SeedArrivalAsync(M3MemoryInspectionRepository repo, string barcode, Guid cycleId)
+    {
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "PLC-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            barcode, 12m, 11m, 600m, 400m, 300m, null, Now);
+        await repo.UpsertArrivalDataAsync(cycle, CancellationToken.None);
+    }
+
+    /// <summary>已按定位面确认的 A 区抓取位标定。</summary>
+    private static M3PickCalibrationRepository LocatingFrameCalibrations() => new();
+
+    private sealed class M3PickCalibrationRepository : IPalletStationCalibrationRepository
+    {
+        private readonly PalletStationCalibration _upper = PalletStationCalibration.CreatePickBaseline(
+            PalletRoute.Upper,
+            new PickBaseline(1000m, 2000m, 850m, 0m, PickFrameKind.LocatingFaces, 0m, 90m, 0m),
+            "engineer",
+            Now);
+
+        public ValueTask<PalletStationCalibration?> FindByIdAsync(Guid id, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<PalletStationCalibration?> GetByStationAsync(string stationId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(PalletRoute area, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(area == PalletRoute.Upper ? _upper : null);
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(string area, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadAllAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>([_upper]);
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(PalletRoute area, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>(area == PalletRoute.Upper ? [_upper] : []);
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(string area, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>([]);
+
+        public ValueTask SaveAsync(PalletStationCalibration calibration, long? expectedVersion, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+    }
+
+    #endregion
+
     #region Test Fixture Helpers
 
     private static InspectionProcessSignalCommandExecutor CreateSignalExecutor(
         IInspectionRepository inspectionRepo,
         IProductionRepository? productionRepo = null,
-        ForkliftOfflineSafetyService? forkliftService = null)
+        ForkliftOfflineSafetyService? forkliftService = null,
+        IPalletStationCalibrationRepository? calibrationRepository = null)
     {
         var runtimeOptions = Options.Create(new InspectionRuntimeOptions
         {
@@ -505,6 +696,7 @@ public sealed class MilestoneM3RobustnessTests
             runtimeOptions,
             new M3TestVersionClock(),
             TimeProvider.System,
+            calibrationRepository,
             forkliftSafetyService: forkliftService);
     }
 
@@ -601,7 +793,12 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            PickTasks[task.Id] = task;
+            Flows[flow.Id] = flow;
+            return ValueTask.FromResult(1L);
+        }
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult(PickTasks.TryGetValue(taskId, out var p) ? p : null);
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -615,6 +812,29 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(flow);
+
+        // 抓取位到位周期：DataReady 与 PickRequest 按同工位、同周期汇合。
+        public ConcurrentDictionary<(string Point, Guid CycleId), ConveyorArrivalCycle> ArrivalCycles { get; } = [];
+
+        public ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(string stationPoint, Guid cycleId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ArrivalCycles.TryGetValue((stationPoint, cycleId), out var cycle) ? cycle : null);
+
+        public ValueTask<ConveyorArrivalCycle> UpsertArrivalDataAsync(ConveyorArrivalCycle cycle, CancellationToken cancellationToken)
+        {
+            var key = (cycle.StationPoint, cycle.CycleId);
+            if (ArrivalCycles.TryGetValue(key, out var existing))
+            {
+                return ValueTask.FromResult(existing);
+            }
+            ArrivalCycles[key] = cycle;
+            return ValueTask.FromResult(cycle);
+        }
+
+        public ValueTask UpdateArrivalCycleAsync(ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken)
+        {
+            ArrivalCycles[(cycle.StationPoint, cycle.CycleId)] = cycle;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FaultyInspectionRepository : M3MemoryInspectionRepository
@@ -669,6 +889,58 @@ public sealed class MilestoneM3RobustnessTests
     }
 
     #endregion
+
+    /// <summary>
+    /// 恢复放料派发要求目标工位已有托盘原点标定，否则按设计 fail-closed。
+    /// 该替身为参与重规划决策的工位提供有效标定。
+    /// </summary>
+    private static M3CalibrationRepository CalibrationsFor(params string[] stationIds)
+    {
+        var repository = new M3CalibrationRepository();
+        foreach (var stationId in stationIds)
+        {
+            repository.Stations[stationId] = PalletStationCalibration.CreateStation(
+                stationId, new StationOrigin(1000m, 2000m, 300m, 0m), "tester", Now);
+        }
+        return repository;
+    }
+
+    private sealed class M3CalibrationRepository : IPalletStationCalibrationRepository
+    {
+        public Dictionary<string, PalletStationCalibration> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public ValueTask<PalletStationCalibration?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Stations.Values.FirstOrDefault(s => s.Id == id));
+
+        public ValueTask<PalletStationCalibration?> GetByStationAsync(string stationId, CancellationToken cancellationToken = default)
+        {
+            Stations.TryGetValue(stationId, out var calibration);
+            return ValueTask.FromResult(calibration);
+        }
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(PalletRoute area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(string area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadAllAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>(Stations.Values.ToList());
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(PalletRoute area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>(
+                Stations.Values.Where(s => s.Area == area).ToList());
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(string area, CancellationToken cancellationToken = default) =>
+            ReadByAreaAsync(area.Equals("A", StringComparison.OrdinalIgnoreCase) ? PalletRoute.Upper : PalletRoute.Lower, cancellationToken);
+
+        public ValueTask SaveAsync(PalletStationCalibration calibration, long? expectedVersion, CancellationToken cancellationToken = default)
+        {
+            Stations[calibration.TargetId] = calibration;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private static PalletStationConfiguration TestStationConfig(string id)
     {
         var index = Domec.DPS.Runtime.Devices.PalletStationIndexMap.GetIndex(id);

@@ -558,7 +558,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             inspectionRepo,
             productionRepo,
             versionClock,
-            timeProvider);
+            timeProvider,
+            calibrations: CalibrationsFor(station.Id));
 
         var taskId = Guid.NewGuid();
         var barcode = "BOX-PICK-HELD";
@@ -849,7 +850,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             inspectionRepo,
             productionRepo,
             versionClock,
-            timeProvider);
+            timeProvider,
+            calibrations: CalibrationsFor(station.Id));
 
         var barcode = "BOX-FLOW-PICKING-HELD";
         // 创建处于 Picking 阶段且绑定了配方快照的 BarcodeLabel
@@ -1378,6 +1380,54 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, BaseNow);
         recipe.Publish(compilation, "publisher", "verified", BaseNow);
         return recipe;
+    }
+
+    /// <summary>
+    /// 恢复放料派发要求目标工位已有托盘原点标定，否则按设计 fail-closed。
+    /// 该替身提供一个有效标定，让恢复测试聚焦仍在其自身命题上。
+    /// </summary>
+    private static ChallengeCalibrationRepository CalibrationsFor(string stationId)
+    {
+        var repository = new ChallengeCalibrationRepository();
+        repository.Stations[stationId] = PalletStationCalibration.CreateStation(
+            stationId, new StationOrigin(1000m, 2000m, 300m, 0m), "engineer", BaseNow);
+        return repository;
+    }
+
+    private sealed class ChallengeCalibrationRepository : IPalletStationCalibrationRepository
+    {
+        public Dictionary<string, PalletStationCalibration> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public ValueTask<PalletStationCalibration?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Stations.Values.FirstOrDefault(s => s.Id == id));
+
+        public ValueTask<PalletStationCalibration?> GetByStationAsync(string stationId, CancellationToken cancellationToken = default)
+        {
+            Stations.TryGetValue(stationId, out var calibration);
+            return ValueTask.FromResult(calibration);
+        }
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(PalletRoute area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(string area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PalletStationCalibration?>(null);
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadAllAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>(Stations.Values.ToList());
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(PalletRoute area, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PalletStationCalibration>>(
+                Stations.Values.Where(s => s.Area == area).ToList());
+
+        public ValueTask<IReadOnlyList<PalletStationCalibration>> ReadByAreaAsync(string area, CancellationToken cancellationToken = default) =>
+            ReadByAreaAsync(area.Equals("A", StringComparison.OrdinalIgnoreCase) ? PalletRoute.Upper : PalletRoute.Lower, cancellationToken);
+
+        public ValueTask SaveAsync(PalletStationCalibration calibration, long? expectedVersion, CancellationToken cancellationToken = default)
+        {
+            Stations[calibration.TargetId] = calibration;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class ChallengeMockHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handlerFunc) : HttpMessageHandler

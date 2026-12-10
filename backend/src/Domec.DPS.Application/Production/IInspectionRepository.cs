@@ -75,6 +75,12 @@ public static class InspectionEventKinds
     public const string PickFailed = "PickFailed";
     public const string PlaceFailed = "PlaceFailed";
     public const string PlaceTargetUnavailable = "PlaceTargetUnavailable";
+
+    /// <summary>原托盘失效后同区改派：记录原工位/周期、新工位/周期、箱号与原因。</summary>
+    public const string PickStationReallocated = "PickStationReallocated";
+
+    /// <summary>原托盘失效且无可用替代：机械手保持持箱，等待人工恢复工位条件。</summary>
+    public const string PickReallocationUnavailable = "PickReallocationUnavailable";
 }
 
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
@@ -193,6 +199,24 @@ public interface IInspectionRepository
 
     ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
+    /// <summary>读取指定工位、指定位周期的抓取位到位周期。</summary>
+    ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(string stationPoint, Guid cycleId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ConveyorArrivalCycle?>(null);
+
+    /// <summary>
+    /// 记录抓取位 DataReady 数据。同工位同周期重放时保持幂等，不新建记录。
+    /// </summary>
+    ValueTask<ConveyorArrivalCycle> UpsertArrivalDataAsync(
+        ConveyorArrivalCycle cycle, CancellationToken cancellationToken) => ValueTask.FromResult(cycle);
+
+    /// <summary>更新到位周期状态（含并发版本校验）。</summary>
+    ValueTask UpdateArrivalCycleAsync(
+        ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <summary>读取某工位尚未结案的最新到位周期，用于重订阅后恢复汇合状态。</summary>
+    ValueTask<ConveyorArrivalCycle?> FindOpenArrivalCycleAsync(string stationPoint, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ConveyorArrivalCycle?>(null);
+
     /// <summary>彻底物理删除条码标签记录（生产运维/误建档清理）。</summary>
     ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(
         string barcode,
@@ -254,3 +278,13 @@ public interface IRoutingPolicyProvider
 }
 
 public sealed record PlaceTaskCycleStart(PalletStation Station, long ExpectedStateVersion, RuntimeEventCursor Cursor);
+
+/// <summary>
+/// 取料坐标解析结果：有坐标即可派发；无坐标时必须携带具体缺项说明以支撑派发前阻断。
+/// </summary>
+public sealed record PickCoordinateResolution(SpatialPoint4D? Coordinate, string? BlockDetail)
+{
+    public static PickCoordinateResolution Resolved(SpatialPoint4D coordinate) => new(coordinate, null);
+
+    public static PickCoordinateResolution Blocked(string detail) => new(null, detail);
+}

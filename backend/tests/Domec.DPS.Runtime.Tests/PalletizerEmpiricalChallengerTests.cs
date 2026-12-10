@@ -54,7 +54,7 @@ public sealed class PalletizerEmpiricalChallengerTests
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
         var ex = Assert.Throws<DomainRuleException>(() =>
-            PalletKinematics.CalculatePlacement(origin, position, invalidDeltaZ));
+            PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: invalidDeltaZ));
 
         Assert.Equal("InvalidSafeDeltaZ", ex.Code);
         Assert.Contains("Safe lift Delta Z must be at least 150mm", ex.Message);
@@ -72,10 +72,12 @@ public sealed class PalletizerEmpiricalChallengerTests
         var origin = new StationOrigin(1000m, 2000m, 300m, 0m);
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, validDeltaZ);
+        // 层底面 50 + 箱高 200 ⇒ 目标 Z = 300 + 50 + 200 = 550；预放 = 550 + 抬升
+        var result = PalletKinematics.CalculatePlacement(
+            origin, position, boxHeightMm: 200m, safeDeltaZ: validDeltaZ);
 
-        Assert.Equal(350m, result.TargetCoord.Z);
-        Assert.Equal(350m + validDeltaZ, result.PrePlaceCoord.Z);
+        Assert.Equal(550m, result.TargetCoord.Z);
+        Assert.Equal(550m + validDeltaZ, result.PrePlaceCoord.Z);
         Assert.Equal(validDeltaZ, result.SafeDeltaZ);
     }
 

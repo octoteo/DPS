@@ -18,6 +18,33 @@ public sealed class PalletStationCalibration
     public const string PickBaselineAreaA = "PICK_A";
     public const string PickBaselineAreaB = "PICK_B";
 
+    /// <summary>
+    /// 抓取位点位号 → 所属区。抓取位是输送线点位（3028/3032），不是托盘工位号，
+    /// 不能套用 A101~A110 / B101~B110 的工位映射。
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, PalletRoute> PickStationAreas =
+        new Dictionary<string, PalletRoute>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["3028"] = PalletRoute.Upper,
+            ["3032"] = PalletRoute.Lower,
+        };
+
+    /// <summary>把抓取位点位号解析为所属区；无法识别时返回 false。</summary>
+    public static bool TryParsePickStationArea(string? pickStationId, out PalletRoute area)
+    {
+        area = default;
+        if (string.IsNullOrWhiteSpace(pickStationId))
+        {
+            return false;
+        }
+        if (PickStationAreas.TryGetValue(pickStationId.Trim().ToUpperInvariant(), out var parsed))
+        {
+            area = parsed;
+            return true;
+        }
+        return false;
+    }
+
     // 物理行程与旋转角统一安全包络边界（Domain 与 Gate 共享单一事实源）
     public const decimal MinXYMm = -10000m;
     public const decimal MaxXYMm = 10000m;
@@ -43,8 +70,23 @@ public sealed class PalletStationCalibration
     public DateTimeOffset UpdatedAt { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>抓取位坐标基准语义；工位标定恒为 <see cref="PickFrameKind.LegacyTeachPoint"/>。</summary>
+    public PickFrameKind FrameKind { get; private set; } = PickFrameKind.LegacyTeachPoint;
+
+    /// <summary>从定位面指向箱内的水平单位向量角度（度），仅抓取位有效。</summary>
+    public decimal? InwardUDeg { get; private set; }
+
+    /// <inheritdoc cref="InwardUDeg"/>
+    public decimal? InwardVDeg { get; private set; }
+
+    /// <summary>入口抓取姿态基准角（度），仅抓取位有效。</summary>
+    public decimal? ApproachRDeg { get; private set; }
+
+    /// <summary>入口方向旋转 90° 时长宽投影需交换。</summary>
+    public bool EntrySwapLengthWidth { get; private set; }
+
     public StationOrigin Origin => new(X, Y, Z, R);
-    public PickBaseline PickBaseline => new(X, Y, Z, R);
+    public PickBaseline PickBaseline => new(X, Y, Z, R, FrameKind, InwardUDeg, InwardVDeg, ApproachRDeg, EntrySwapLengthWidth);
     public SpatialPoint4D Coordinates => new(X, Y, Z, R);
 
     /// <summary>
@@ -92,6 +134,7 @@ public sealed class PalletStationCalibration
         Guid? id = null)
     {
         ValidateCoordinates(baseline.XPick, baseline.YPick, baseline.ZPick, baseline.RPick);
+        ValidateInwardDirection(baseline);
         var targetId = area == PalletRoute.Upper ? PickBaselineAreaA : PickBaselineAreaB;
 
         return new PalletStationCalibration
@@ -105,12 +148,92 @@ public sealed class PalletStationCalibration
             Y = baseline.YPick,
             Z = baseline.ZPick,
             R = PalletKinematics.NormalizeShortestAngle(baseline.RPick),
+            FrameKind = baseline.FrameKind,
+            InwardUDeg = baseline.InwardUDeg,
+            InwardVDeg = baseline.InwardVDeg,
+            ApproachRDeg = baseline.ApproachRDeg,
+            EntrySwapLengthWidth = baseline.EntrySwapLengthWidth,
             Version = 1,
             UpdatedBy = ValidateUser(updatedBy),
             CreatedAt = now,
             UpdatedAt = now,
             Notes = notes?.Trim(),
         };
+    }
+
+    /// <summary>
+    /// 将抓取位标定升级为「定位面」语义，并写入三面交点、箱内方向与入口姿态。
+    /// </summary>
+    public void ConfirmLocatingFaces(
+        PickBaseline baseline,
+        string operatorId,
+        DateTimeOffset now,
+        string? notes = null)
+    {
+        if (TargetType != CalibrationTargetType.PickBaseline)
+        {
+            throw new DomainRuleException(
+                "PickBaselineRequired",
+                "只有输送线抓取位标定可以声明定位面语义，工位标定请使用工位原点维护。");
+        }
+        if (baseline.FrameKind != PickFrameKind.LocatingFaces)
+        {
+            throw new DomainRuleException(
+                "LocatingFacesFrameRequired",
+                "定位面确认必须显式选择「定位面」语义，不能沿用历史示教点。");
+        }
+        ValidateCoordinates(baseline.XPick, baseline.YPick, baseline.ZPick, baseline.RPick);
+        ValidateInwardDirection(baseline);
+        X = baseline.XPick;
+        Y = baseline.YPick;
+        Z = baseline.ZPick;
+        R = PalletKinematics.NormalizeShortestAngle(baseline.RPick);
+        FrameKind = PickFrameKind.LocatingFaces;
+        InwardUDeg = baseline.InwardUDeg;
+        InwardVDeg = baseline.InwardVDeg;
+        ApproachRDeg = baseline.ApproachRDeg;
+        EntrySwapLengthWidth = baseline.EntrySwapLengthWidth;
+        UpdatedBy = ValidateUser(operatorId);
+        UpdatedAt = now;
+        if (!string.IsNullOrWhiteSpace(notes))
+        {
+            Notes = notes.Trim();
+        }
+        Version++;
+    }
+
+    /// <summary>
+    /// 抓住位一旦按定位面确认，后续纯坐标示教不得把语义静默退回历史示教点。
+    /// </summary>
+    public void AssertLocatingFrameUsable()
+    {
+        if (TargetType == CalibrationTargetType.PickBaseline && !PickBaseline.IsLocatingFrame)
+        {
+            throw new DomainRuleException(
+                "PickBaselineFrameUnconfirmed",
+                $"抓取位「{TargetId}」的标定仍为历史示教点语义，未按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认，禁止用于生产取料坐标规划。请先在标定管理中完成定位面确认。");
+        }
+    }
+
+    private static void ValidateInwardDirection(PickBaseline baseline)
+    {
+        if (baseline.FrameKind != PickFrameKind.LocatingFaces)
+        {
+            return;
+        }
+        if (baseline.InwardUDeg is null || baseline.InwardVDeg is null || baseline.ApproachRDeg is null)
+        {
+            throw new DomainRuleException(
+                "PickBaselineDirectionRequired",
+                "定位面标定必须同时提供两个箱内方向角与入口抓取姿态角。请补齐后再保存。");
+        }
+        var delta = ((baseline.InwardUDeg.Value - baseline.InwardVDeg.Value) % 360m + 360m) % 360m;
+        if (delta is not (90m or 270m))
+        {
+            throw new DomainRuleException(
+                "PickBaselineDirectionNotOrthogonal",
+                $"两个箱内方向必须正交（相差 90° 或 270°），当前相差 {delta}°。请核对定位面方向。");
+        }
     }
 
     /// <summary>
@@ -224,7 +347,12 @@ public sealed class PalletStationCalibration
         string updatedBy,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        string? notes) => new()
+        string? notes,
+        PickFrameKind frameKind = PickFrameKind.LegacyTeachPoint,
+        decimal? inwardUDeg = null,
+        decimal? inwardVDeg = null,
+        decimal? approachRDeg = null,
+        bool entrySwapLengthWidth = false) => new()
     {
         Id = id,
         TargetId = targetId,
@@ -240,5 +368,10 @@ public sealed class PalletStationCalibration
         CreatedAt = createdAt,
         UpdatedAt = updatedAt,
         Notes = notes,
+        FrameKind = frameKind,
+        InwardUDeg = inwardUDeg,
+        InwardVDeg = inwardVDeg,
+        ApproachRDeg = approachRDeg,
+        EntrySwapLengthWidth = entrySwapLengthWidth,
     };
 }

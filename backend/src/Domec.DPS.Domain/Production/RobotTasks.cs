@@ -3,6 +3,20 @@ using Domec.DPS.Domain.Common;
 namespace Domec.DPS.Domain.Production;
 
 /// <summary>
+/// 本箱参与整箱坐标规划的长、宽、高（毫米）。三项必须同时有效，缺一即无法规划。
+/// </summary>
+public sealed record BoxDimensions(decimal LengthMm, decimal WidthMm, decimal HeightMm)
+{
+    public bool IsComplete => LengthMm > 0m && WidthMm > 0m && HeightMm > 0m;
+
+    /// <summary>取抓取位读数与已绑定包装规格的汇合结果；尺寸冲突时保留两份读数交由上层提示核对。</summary>
+    public static BoxDimensions? TryCreate(decimal? lengthMm, decimal? widthMm, decimal? heightMm) =>
+        lengthMm is > 0m && widthMm is > 0m && heightMm is > 0m
+            ? new BoxDimensions(lengthMm.Value, widthMm.Value, heightMm.Value)
+            : null;
+}
+
+/// <summary>
 /// 取箱任务（PLZ-002/003/004）：与 PlaceTask 完全独立的状态、序号与审计。
 /// Robot 固定区域映射（ROB-001/002）：Robot1 只服务上层/Layer2，Robot2 只服务下层/Layer1。
 /// </summary>
@@ -29,6 +43,14 @@ public sealed class PickTask
     public decimal PickCoordR { get; private set; }
     public int SuctionCups { get; private set; } = 1;
 
+    /// <summary>本箱实际参与取料规划的长、宽、高（毫米）。</summary>
+    public decimal? BoxLengthMm { get; private set; }
+    public decimal? BoxWidthMm { get; private set; }
+    public decimal? BoxHeightMm { get; private set; }
+
+    /// <summary>本箱已锁定的托盘工位；由 S2 分流决策确定，此处记录以便断线核对。</summary>
+    public string? StationId { get; private set; }
+
     public SpatialPoint4D PickCoord => new(PickCoordX, PickCoordY, PickCoordZ, PickCoordR);
 
     public static PickTask Create(
@@ -39,7 +61,9 @@ public sealed class PickTask
         long pickReqSeq,
         SpatialPoint4D pickCoord,
         int suctionCups,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        BoxDimensions? box = null,
+        string? stationId = null)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(robotId))
         {
@@ -61,6 +85,10 @@ public sealed class PickTask
             PickCoordZ = pickCoord.Z,
             PickCoordR = pickCoord.R,
             SuctionCups = suctionCups,
+            BoxLengthMm = box?.LengthMm,
+            BoxWidthMm = box?.WidthMm,
+            BoxHeightMm = box?.HeightMm,
+            StationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim(),
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
@@ -186,7 +214,11 @@ public sealed class PickTask
         decimal pickCoordY,
         decimal pickCoordZ,
         decimal pickCoordR,
-        int suctionCups) => new()
+        int suctionCups,
+        decimal? boxLengthMm = null,
+        decimal? boxWidthMm = null,
+        decimal? boxHeightMm = null,
+        string? stationId = null) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -205,6 +237,10 @@ public sealed class PickTask
         PickCoordZ = pickCoordZ,
         PickCoordR = pickCoordR,
         SuctionCups = suctionCups,
+        BoxLengthMm = boxLengthMm,
+        BoxWidthMm = boxWidthMm,
+        BoxHeightMm = boxHeightMm,
+        StationId = stationId,
     };
 }
 
@@ -248,6 +284,9 @@ public sealed class PlaceTask
     public int TotalBoxes { get; private set; }
     public int LayerSequence { get; private set; }
 
+    /// <summary>本箱目标托盘周期；PLC 只接收工位号，周期用于区分同一工位换托前后的两块实物托盘。</summary>
+    public Guid? PalletCycleId { get; private set; }
+
     public int TargetLayer => LayerNumber;
     public int TargetBox => LayerSequence > 0 ? LayerSequence : GlobalSequence;
 
@@ -268,7 +307,8 @@ public sealed class PlaceTask
         DateTimeOffset now,
         string? palletCode = null,
         int totalLayers = 0,
-        int totalBoxes = 0)
+        int totalBoxes = 0,
+        Guid? palletCycleId = null)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(palletStationId))
         {
@@ -310,6 +350,7 @@ public sealed class PlaceTask
             PalletCode = palletCode?.Trim(),
             TotalLayers = totalLayers,
             TotalBoxes = totalBoxes,
+            PalletCycleId = palletCycleId,
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
@@ -450,7 +491,8 @@ public sealed class PlaceTask
         int suctionCups,
         string? palletCode,
         int totalLayers,
-        int totalBoxes) => new()
+        int totalBoxes,
+        Guid? palletCycleId = null) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -479,5 +521,6 @@ public sealed class PlaceTask
         PalletCode = palletCode,
         TotalLayers = totalLayers,
         TotalBoxes = totalBoxes,
+        PalletCycleId = palletCycleId,
     };
 }

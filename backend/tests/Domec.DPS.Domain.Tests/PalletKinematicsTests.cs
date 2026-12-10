@@ -24,18 +24,19 @@ public sealed class PalletKinematicsTests
             Rotation: BoxRotation.Deg0,
             LabelFace: "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ: 200m);
+        // 箱高 200mm：目标位 = 原点 Z 300 + 层底面 200 + 箱高 200 = 700mm
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: 200m);
 
-        // 目标位：(1000+500, 2000+400, 300+200, 0°)
+        // 目标位：(1000+500, 2000+400, 300+200+200, 0°)
         Assert.Equal(1500m, result.TargetCoord.X);
         Assert.Equal(2400m, result.TargetCoord.Y);
-        Assert.Equal(500m, result.TargetCoord.Z);
+        Assert.Equal(700m, result.TargetCoord.Z);
         Assert.Equal(0m, result.TargetCoord.R);
 
-        // 预放位：Z 轴抬升 200mm => (1500, 2400, 700, 0°)
+        // 预放位：Z 轴抬升 200mm => (1500, 2400, 900, 0°)
         Assert.Equal(1500m, result.PrePlaceCoord.X);
         Assert.Equal(2400m, result.PrePlaceCoord.Y);
-        Assert.Equal(700m, result.PrePlaceCoord.Z);
+        Assert.Equal(900m, result.PrePlaceCoord.Z);
         Assert.Equal(0m, result.PrePlaceCoord.R);
     }
 
@@ -47,7 +48,7 @@ public sealed class PalletKinematicsTests
         // cos(90°) = 0, sin(90°) = 1
         // targetX = X0 + (xRel*cos - yRel*sin) = 1000 + (500*0 - 400*1) = 600
         // targetY = Y0 + (xRel*sin + yRel*cos) = 2000 + (500*1 + 400*0) = 2500
-        // targetZ = 300 + 200 = 500
+        // targetZ = 300 + 200 + 150(箱高) = 650
         // targetR = 90° + 0° = 90°
         var origin = new StationOrigin(1000m, 2000m, 300m, 90m);
 
@@ -62,16 +63,16 @@ public sealed class PalletKinematicsTests
             Rotation: BoxRotation.Deg0,
             LabelFace: "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ: 150m);
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 150m, safeDeltaZ: 150m);
 
         Assert.Equal(600m, result.TargetCoord.X);
         Assert.Equal(2500m, result.TargetCoord.Y);
-        Assert.Equal(500m, result.TargetCoord.Z);
+        Assert.Equal(650m, result.TargetCoord.Z);
         Assert.Equal(90m, result.TargetCoord.R);
 
         Assert.Equal(600m, result.PrePlaceCoord.X);
         Assert.Equal(2500m, result.PrePlaceCoord.Y);
-        Assert.Equal(650m, result.PrePlaceCoord.Z);
+        Assert.Equal(800m, result.PrePlaceCoord.Z);
         Assert.Equal(90m, result.PrePlaceCoord.R);
     }
 
@@ -105,7 +106,7 @@ public sealed class PalletKinematicsTests
             1, 1, Guid.NewGuid(), 1, 0m, 0m, 0m, BoxRotation.Deg0, "Front");
 
         var ex = Assert.Throws<DomainRuleException>(() =>
-            PalletKinematics.CalculatePlacement(origin, position, invalidDeltaZ));
+            PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: invalidDeltaZ));
         Assert.Equal("InvalidSafeDeltaZ", ex.Code);
     }
 
@@ -132,7 +133,7 @@ public sealed class PalletKinematicsTests
         var position = new PalletPositionSnapshot(
             1, 1, Guid.NewGuid(), 1, 1000m, 0m, 0m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ: 200m);
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: 200m);
 
         // 验证没有截断为 0 且具有高精度浮点分量
         Assert.NotEqual(0m, result.TargetCoord.Y);
@@ -150,13 +151,14 @@ public sealed class PalletKinematicsTests
         var position = new PalletPositionSnapshot(
             1, 1, Guid.NewGuid(), 1, 1000m, 0m, 100m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ: 200m);
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: 200m);
 
         // targetX = 1000 + 1000 * (-0.00872654) = 991.27346m
         // targetY = 1000 + 1000 * (0.99996192) = 1999.96192m
+        // targetZ = 200 + 100 + 200(箱高) = 500m
         Assert.Equal(991.27346m, result.TargetCoord.X);
         Assert.Equal(1999.96192m, result.TargetCoord.Y);
-        Assert.Equal(300m, result.TargetCoord.Z);
+        Assert.Equal(500m, result.TargetCoord.Z);
         Assert.Equal(90.5m, result.TargetCoord.R);
     }
 }
