@@ -995,7 +995,6 @@ export const BarcodeLabelSchema = z
     blockDetail: z.string().nullable(),
     // S2 扫码时分配的具体托盘工位；放料前改派以事件留痕。
     reservedPalletStationId: z.string().nullable(),
-    targetBoxSequence: z.number().int().positive().nullable(),
     createdBy: z.string().nullable(),
     createdAt: timestamp,
     identifiedAt: timestamp.nullable(),

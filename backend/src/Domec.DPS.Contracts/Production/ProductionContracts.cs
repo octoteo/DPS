@@ -284,13 +284,10 @@ public sealed record BarcodeLabelResponse(
     long Version)
 {
     /// <summary>
-    /// S2 扫码时为该箱分配的具体托盘工位（工位号 + 托盘周期标识）。
+    /// S2 扫码时为该箱分配的具体托盘工位。
     /// 取料完成后到放料前的改派以事件留痕，前端据此显示「已分配托盘」。
     /// </summary>
     public string? ReservedPalletStationId { get; init; }
-
-    /// <summary>停放料进行时的目标箱位序号；尚未锁定箱位时为 null。</summary>
-    public int? TargetBoxSequence { get; init; }
 };
 
 public sealed record BarcodeLabelPageResponse(
