@@ -157,6 +157,7 @@ function weightText(flow: BarcodeLabel): string {
               <th>称重结果</th>
               <th>分流方向</th>
               <th>已分配托盘</th>
+              <th>目标箱位</th>
               <th>阻断原因</th>
               <th>更新时间</th>
             </tr>
@@ -174,11 +175,12 @@ function weightText(flow: BarcodeLabel): string {
               <td><WeightResultCell :label="flow" /></td>
               <td>{{ flow.route ? routeLabels[flow.route] : '—' }}</td>
               <td class="mono">{{ flow.reservedPalletStationId ?? '—' }}</td>
+              <td class="mono">{{ flow.targetBoxSequence ?? '—' }}</td>
               <td>{{ flow.blockedReason ? blockedLabels[flow.blockedReason] : '—' }}</td>
               <td class="mono">{{ flow.updatedAt }}</td>
             </tr>
             <tr v-if="!loading && flows.length === 0">
-              <td colspan="8" class="empty-state">尚无单箱流程</td>
+              <td colspan="9" class="empty-state">尚无单箱流程</td>
             </tr>
           </tbody>
         </table>

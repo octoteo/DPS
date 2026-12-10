@@ -260,8 +260,25 @@ internal static class ProductionEndpoints
         var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
         var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
 
+        // 目标箱位来自本箱已提交的放料任务：未派发放料时保持 null，前端据此显示「等待锁定」。
+        var items = new List<BarcodeLabelResponse>(result.Items.Count);
+        foreach (var label in result.Items)
+        {
+            var view = ProductionContractMapper.BarcodeLabel(label);
+            var placeTasks = await repository
+                .ReadPlaceTasksByBarcodeAsync(label.Id, cancellationToken)
+                .ConfigureAwait(false);
+            var current = placeTasks
+                .Where(task => task.Status is DomainProduction.RobotTaskStatus.Submitted
+                    or DomainProduction.RobotTaskStatus.Executing
+                    or DomainProduction.RobotTaskStatus.Done)
+                .OrderByDescending(task => task.CreatedAt)
+                .FirstOrDefault();
+            items.Add(current is null ? view : view with { TargetBoxSequence = current.GlobalSequence });
+        }
+
         return Results.Ok(new BarcodeLabelPageResponse(
-            result.Items.Select(ProductionContractMapper.BarcodeLabel).ToArray(),
+            items,
             result.Page,
             result.PageSize,
             result.Total,

@@ -4213,6 +4213,11 @@ export type components = {
       blockDetail: null | string
       /** @description S2 扫码时分配的具体托盘工位；取料后到放料前的改派以事件留痕。 */
       reservedPalletStationId: null | string
+      /**
+       * Format: int32
+       * @description 放料进行时的目标箱位序号（1 起）；尚未锁定箱位时为 null。
+       */
+      targetBoxSequence: null | number
       createdBy: null | string
       /** Format: date-time */
       createdAt: string
@@ -6688,6 +6693,7 @@ export type BarcodeLabelResponse = {
   blockedReason: null | LabelBlockReason
   blockDetail: string | null
   reservedPalletStationId: string | null
+  targetBoxSequence: number | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null

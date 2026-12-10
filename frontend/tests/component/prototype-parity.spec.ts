@@ -98,6 +98,7 @@ describe('R12 prototype-parity views', () => {
         blockedReason: null,
         blockDetail: null,
         reservedPalletStationId: null,
+        targetBoxSequence: null,
         identifiedAt: '2026-08-30T00:00:00.000Z',
         updatedAt: '2026-08-30T00:00:02.000Z',
         endedAt: null,
