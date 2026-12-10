@@ -3893,6 +3893,8 @@
           "routedAt",
           "blockedReason",
           "blockDetail",
+          "reservedPalletStationId",
+          "targetBoxSequence",
           "createdBy",
           "createdAt",
           "identifiedAt",
@@ -4104,6 +4106,21 @@
               "null",
               "string"
             ]
+          },
+          "reservedPalletStationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "S2 扫码时分配的具体托盘工位；取料后到放料前的改派以事件留痕。"
+          },
+          "targetBoxSequence": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "放料进行时的目标箱位序号；尚未锁定箱位时为 null。"
           },
           "createdBy": {
             "type": [

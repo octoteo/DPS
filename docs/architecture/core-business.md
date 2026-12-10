@@ -116,10 +116,15 @@ sequenceDiagram
     D->>C: 二次读码
     C-->>D: ContainerCode + Quality
     D-->>P: UPPER / LOWER + ContainerCode
-    P->>D: 抓取点到位 + ContainerCode
+    P->>D: 抓取点数据发送 (3028/3032 DataReady)
+    D->>D: 落库本轮到料数据 (箱号/尺寸/重量)
+    D-->>P: 数据接收完成 (DataAck)
+    P->>D: 取料请求 (同工位 PickRequest)
+    D->>D: 与同周期数据汇合 (缺数据/箱号不符则停在派发前)
     D-->>P: PickTask (取料位XYZR, 容器号, 吸盘数 1~3)
     P-->>D: Pick Accepted (镜像参数回读校验)
     P-->>D: Pick Done (状态10) + 锁存机械手当前箱号
+    D-->>P: 输送线取料完成 (QualityFlag → PickDone, 持箱事实提交后)
     D->>D: HeldByRobot + 放料重规划 (计算预放位/目标位XYZR, 层行列, 吸盘数)
     D-->>P: PlaceTask (垛编号, 预放位XYZR, 目标位XYZR, 目标层行列, 吸盘数)
     P-->>D: Place Accepted (镜像参数回读校验)
@@ -130,6 +135,8 @@ sequenceDiagram
 | 阶段 | 输入 | DPS 决策 | 提交点 |
 |---|---|---|---|
 | 读码 | PLC 到位、CAM-01 结果 | 校验 ContainerCode、创建容器流程 | 身份被持久化后响应 PLC |
+| 抓取位到料 | `3028`/`3032` DataReady | 落库本轮箱号、尺寸与重量；A/B 区由输送线点位确定 | 本轮数据落库后才写 DataAck |
+| 取料请求 | 同工位 PickRequest | 与同周期数据汇合；数据缺失、箱号不符或周期残留则停在派发前 | 取料任务建立前完成汇合校验 |
 | 称重 | ContainerCode、重量与质量 | 合格、超差或设备异常 | 重量结果与判定同事务提交 |
 | 分流 | PLC ContainerCode、CAM-02 条码 | 身份一致性与 UPPER/LOWER 路由 | 路由决定持久化后响应 PLC |
 | 取料 | 抓取点 ContainerCode | 匹配单箱与固定工区；计算取料位 XYZR 坐标与吸盘开启数（1~3） | Pick Accepted/Done 分别记录 |

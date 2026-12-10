@@ -571,7 +571,10 @@ internal static class ProductionContractMapper
         label.IdentifiedAt,
         label.UpdatedAt,
         label.EndedAt,
-        label.Version);
+        label.Version)
+    {
+        ReservedPalletStationId = label.ReservedPalletStationId,
+    };
 
     internal static T Parse<T>(Enum value) where T : struct, Enum =>
         Enum.Parse<T>(value.ToString(), ignoreCase: false);

@@ -1,4 +1,4 @@
-﻿import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
@@ -685,6 +685,8 @@ function makeBarcodeLabel(overrides: Partial<BarcodeLabel> = {}): BarcodeLabel {
     routedAt: null,
     blockedReason: null,
     blockDetail: null,
+    reservedPalletStationId: null,
+    targetBoxSequence: null,
     createdBy: null,
     createdAt: timestamp,
     identifiedAt: null,

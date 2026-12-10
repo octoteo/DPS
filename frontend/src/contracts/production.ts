@@ -246,6 +246,10 @@ export interface BarcodeLabel {
   routedAt: string | null
   blockedReason: LabelBlockReason | null
   blockDetail: string | null
+  /** S2 扫码时分配的具体托盘工位；取料后到放料前的改派以事件留痕。 */
+  reservedPalletStationId: string | null
+  /** 放料进行时的目标箱位序号；尚未锁定箱位时为 null。 */
+  targetBoxSequence: number | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null
