@@ -590,7 +590,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 1. 命令需要分发放料副作用（RequiresDispatch 状态）
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PlcHandshake.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
 
         // 2. 原 PickTask 推进为 Done
         Assert.Equal(RobotTaskStatus.Done, pickTask.Status);
@@ -889,7 +889,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 1. 命令执行完成，且产出了向 PLC 派发放料任务的 SideEffectPlan
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PlcHandshake.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
 
         // 2. BarcodeLabel 阶段成功从 Picking 跃迁为 Placing
         Assert.Equal(LinePassStage.Placing, barcodeLabel.LineStage);

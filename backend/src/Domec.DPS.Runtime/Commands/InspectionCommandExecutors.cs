@@ -181,6 +181,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.PickArrivalData => await HandlePickArrivalDataAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickAccepted => await HandlePickAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickWritebackCompleted => await HandlePickWritebackCompletedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceAccepted => await HandlePlaceAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceDone => await HandlePlaceDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.MesEnriched => await HandleMesEnrichedAsync(intent, command, cancellationToken).ConfigureAwait(false),
@@ -1159,13 +1160,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             suctionCups,
             UtcNow(),
             box,
-            flow.ReservedPalletStationId);
+            flow.ReservedPalletStationId,
+            arrival.Cycle?.StationPoint,
+            arrival.Cycle?.CycleId);
         var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (taskSeq == 0)
         {
             return CommandExecutionResult.Completed();
         }
-        await MarkArrivalPickDispatchedAsync(arrival.Cycle, cancellationToken).ConfigureAwait(false);
+        await MarkArrivalPickConsumedAsync(arrival.Cycle, cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(WritePickTaskPlan(command, task, taskSeq));
     }
 
@@ -1194,16 +1197,23 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return new ArrivalJoinResult(null, null, false);
         }
 
-        var stationLabel = area == PalletRoute.Upper ? "A 区抓取位（3028）" : "B 区抓取位（3032）";
         var cycle = await inspectionRepository
-            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .FindArrivalCycleAsync(ArrivalPointKeys.For(intent.ConveyorPoint), cycleId, cancellationToken)
             .ConfigureAwait(false);
         if (cycle is null)
         {
-            return new ArrivalJoinResult(
-                null,
-                $"PickArrivalDataMissing: 纸箱「{flow.Id}」在{stationLabel}的取料请求找不到同一到位周期的 DataReady 数据，已停止取料派发。请核对输送线数据发送与取料请求的先后与周期标识。",
-                false);
+            // 取料请求先于数据到达：建立占位周期等待数据补齐，不丢弃本轮请求。
+            var pending = ConveyorArrivalCycle.RecordPickRequestFirst(
+                Guid.NewGuid(),
+                PlcDeviceId,
+                intent.ConveyorPoint!,
+                area == PalletRoute.Upper ? "3028" : "3032",
+                area,
+                cycleId,
+                flow.Id,
+                UtcNow());
+            await inspectionRepository.UpsertArrivalDataAsync(pending, cancellationToken).ConfigureAwait(false);
+            return new ArrivalJoinResult(pending, null, true);
         }
         if (cycle.Status is ArrivalCycleStatus.Blocked)
         {
@@ -1212,19 +1222,25 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 $"PickArrivalCycleBlocked: {cycle.BlockDetail ?? cycle.BlockedReason}",
                 false);
         }
-
-        var now = UtcNow();
-        var joined = cycle.TryJoinPickRequest(flow.Id, now);
-        if (!joined)
+        if (cycle.Status is ArrivalCycleStatus.PickDispatched
+            or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.Closed)
         {
-            if (cycle.Status == ArrivalCycleStatus.Blocked)
-            {
-                return new ArrivalJoinResult(cycle, $"PickArrivalCycleBlocked: {cycle.BlockDetail ?? cycle.BlockedReason}", false);
-            }
             // 同轮重复高电平 / 重订阅：本轮已建单，保持幂等。
             return new ArrivalJoinResult(cycle, null, true);
         }
-        await inspectionRepository.UpdateArrivalCycleAsync(cycle, cycle.Version - 1, cancellationToken).ConfigureAwait(false);
+
+        // 仅校验，不消费：机械手忙碌被拒后，本箱重放仍可继续。
+        if (!cycle.ValidatePickRequest(flow.Id, UtcNow()))
+        {
+            if (cycle.Status == ArrivalCycleStatus.Blocked)
+            {
+                await inspectionRepository.UpdateArrivalCycleAsync(cycle, cycle.Version - 1, cancellationToken).ConfigureAwait(false);
+                return new ArrivalJoinResult(cycle, $"PickArrivalCycleBlocked: {cycle.BlockDetail ?? cycle.BlockedReason}", false);
+            }
+            return new ArrivalJoinResult(cycle, null, true);
+        }
+
         return new ArrivalJoinResult(cycle, null, false);
     }
 
@@ -1249,15 +1265,19 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var cycle = await inspectionRepository
-            .FindArrivalCycleAsync(point!, cycleId, cancellationToken)
+            .FindArrivalCycleAsync(ArrivalPointKeys.For(point!), cycleId, cancellationToken)
             .ConfigureAwait(false);
-        if (cycle is null)
+        // DataReady 与 PickRequest 是两套独立握手：分别收尾，不能任一路下降沿就结案整个周期。
+        // 输送线确认接收后会撤销 DataReady，此时若关闭周期，取料请求将查到已关闭的周期。
+        var scope = intent.Code;
+        var closesCycle = !string.Equals(scope, "DataReady", StringComparison.OrdinalIgnoreCase);
+
+        if (cycle is not null && closesCycle)
         {
-            return CommandExecutionResult.Completed();
+            var expected = cycle.Version;
+            cycle.Close(UtcNow());
+            await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
         }
-        var expected = cycle.Version;
-        cycle.Close(UtcNow());
-        await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
 
         return CommandExecutionResult.RequiresDispatch(Plan(
             command,
@@ -1266,9 +1286,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             "Conveyor.V1:Operation.StationArrivalHandshakeReset",
             JsonSerializer.Serialize(new
             {
-                cycleId = cycle.CycleId,
-                barcode = cycle.Barcode,
-                area = cycle.Area.ToString(),
+                cycleId,
+                barcode = cycle?.Barcode,
+                area = cycle is null
+                    ? (point.Contains("3032", StringComparison.Ordinal) ? "Lower" : "Upper")
+                    : cycle.Area.ToString(),
+                scope,
             }, JsonOptions)));
     }
 
@@ -1285,7 +1308,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return false;
         }
         var cycle = await inspectionRepository
-            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .FindArrivalCycleAsync(ArrivalPointKeys.For(intent.ConveyorPoint), cycleId, cancellationToken)
             .ConfigureAwait(false);
         return cycle?.Status is ArrivalCycleStatus.Planning
             or ArrivalCycleStatus.PickDispatched
@@ -1293,7 +1316,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             or ArrivalCycleStatus.Closed;
     }
 
-    private async ValueTask MarkArrivalPickDispatchedAsync(
+    /// <summary>
+    /// 取料任务提交成功后才消费本轮到位请求。
+    /// 只有任务确实落库才标记「已消费」，避免机械手忙碌被拒后本箱永久卡死。
+    /// </summary>
+    private async ValueTask MarkArrivalPickConsumedAsync(
         ConveyorArrivalCycle? cycle,
         CancellationToken cancellationToken)
     {
@@ -1302,7 +1329,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return;
         }
         var expected = cycle.Version;
-        cycle.MarkPickDispatched(UtcNow());
+        cycle.MarkPickRequestConsumed(UtcNow());
         await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1391,6 +1418,34 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             await inspectionRepository.UpdatePickTaskAsync(task, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         }
         return CommandExecutionResult.Completed();
+    }
+
+    /// <summary>
+    /// 取料完成已回写输送线：取料握手收尾后，续派本箱已提交的放料任务。
+    /// 机械手状态 10 只带任务与区域，放料续派以此信号为可恢复衔接点，
+    /// 避免「只回写 PickDone 而命令 15 无人派发」。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult> HandlePickWritebackCompletedAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
+        if (string.IsNullOrEmpty(robotId))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var placeTask = await inspectionRepository
+            .FindActivePlaceTaskForRobotAsync(robotId, cancellationToken)
+            .ConfigureAwait(false);
+        if (placeTask is null || placeTask.Status is not (RobotTaskStatus.Planned or RobotTaskStatus.Submitted))
+        {
+            // 尚无可派发的放料任务：放料重规划未完成时保持等待，不重复下发命令 15。
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(
+            WritePlaceTaskPlan(command, placeTask, placeTask.TaskSeq));
     }
 
     // Pick 完成证据（PLZ-004）：Ok → HeldByRobot + 立即重规划放箱；Fail → 任务 Failed + 流程阻断。
@@ -1787,12 +1842,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         BarcodeLabel flow,
         CancellationToken cancellationToken)
     {
-        if (intent.CycleId is not Guid cycleId || string.IsNullOrWhiteSpace(intent.ConveyorPoint))
+        // 机械手状态 10 的信号不带抓取位周期，必须以任务上持久化的关联为准，
+        // 否则取料完成后永远回写不了输送线 PickDone，取料握手无法收尾。
+        var stationPoint = intent.ConveyorPoint ?? task.ArrivalStationPoint;
+        var cycleId = intent.CycleId ?? task.ArrivalCycleId;
+        if (string.IsNullOrWhiteSpace(stationPoint) || cycleId is not Guid resolvedCycle)
         {
             return null;
         }
         var cycle = await inspectionRepository
-            .FindArrivalCycleAsync(intent.ConveyorPoint!, cycleId, cancellationToken)
+            .FindArrivalCycleAsync(ArrivalPointKeys.For(stationPoint), resolvedCycle, cancellationToken)
             .ConfigureAwait(false);
         if (cycle is null)
         {

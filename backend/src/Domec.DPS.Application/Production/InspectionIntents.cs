@@ -24,6 +24,11 @@ public static class InspectionSignalKinds
     public const string PickArrivalData = "PickArrivalData";
     public const string PlaceAccepted = "PlaceAccepted";
     public const string PlaceDone = "PlaceDone";
+    /// <summary>
+    /// 取料完成已回写输送线：取料握手收尾后，续派已提交的放料任务。
+    /// 机械手状态 10 只带任务与区域，放料续派必须以此信号为可恢复的衔接点。
+    /// </summary>
+    public const string PickWritebackCompleted = "PickWritebackCompleted";
     /// <summary>MES 异步条码物料富化完成内部信号。</summary>
     public const string MesEnriched = "MesEnriched";
 
@@ -31,7 +36,7 @@ public static class InspectionSignalKinds
         ConveyorReset or QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
         RoutingRequest or RoutingResult or RoutingCompletionEvidence or
         PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched or
-        PickArrivalData;
+        PickArrivalData or PickWritebackCompleted;
 }
 
 /// <summary>

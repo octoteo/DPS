@@ -24,6 +24,44 @@ public enum ArrivalCycleStatus
 
     /// <summary>本轮阻断，需人工处置。</summary>
     Blocked = 6,
+
+    /// <summary>先收到取料请求，等待 DataReady 数据补齐。</summary>
+    AwaitingData = 7,
+}
+
+/// <summary>
+/// 抓取位到位周期的权威点位键工具。
+/// <para>
+/// 同一工位的 DataReady 与 PickRequest 必须共用一个工位级键：
+/// 若分别按各自信号点位建立周期，数据点位与取料点位永远无法配对。
+/// </para>
+/// </summary>
+public static class ArrivalPointKeys
+{
+    /// <summary>把任一抓取位信号点位（DataReady / PickRequest）归一为该工位的到位周期键。</summary>
+    public static string For(string? pickStationPoint)
+    {
+        if (string.IsNullOrWhiteSpace(pickStationPoint))
+        {
+            throw new DomainRuleException(
+                "ArrivalStationRequired",
+                "抓取位到位周期必须绑定抓取位点位，请检查设备台账配置。");
+        }
+        var trimmed = pickStationPoint.Trim();
+        // 已是工位级键时直接复用。
+        if (trimmed.EndsWith(".Arrival", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+        var station = trimmed["Station".Length..trimmed.IndexOf('.')];
+        if (!PalletStationCalibration.TryParsePickStationArea(station, out _))
+        {
+            throw new DomainRuleException(
+                "UnknownPickStation",
+                $"抓取位点位「{pickStationPoint}」不在支持的抓取位（3028 / 3032）范围内，请核对设备台账配置。");
+        }
+        return $"Station{station}.Arrival";
+    }
 }
 
 /// <summary>
@@ -101,7 +139,7 @@ public sealed class ConveyorArrivalCycle
         {
             Id = id,
             DeviceId = deviceId,
-            StationPoint = stationPoint.Trim(),
+            StationPoint = ArrivalPointKeys.For(stationPoint),
             StationId = stationId.Trim().ToUpperInvariant(),
             Area = area,
             CycleId = cycleId,
@@ -129,19 +167,103 @@ public sealed class ConveyorArrivalCycle
     }
 
     /// <summary>
-    /// PickRequest 上升沿与本轮数据汇合。
-    /// 返回 false 表示本轮已被消费过（重复高电平 / 重订阅），调用方不得重复创建取料任务。
+    /// 先收到 PickRequest 时建立占位周期，等待 DataReady 数据补齐。
+    /// 输送线可能先请求取料再发送数据，此时不得丢弃本轮请求。
     /// </summary>
-    public bool TryJoinPickRequest(string? barcode, DateTimeOffset now)
+    public static ConveyorArrivalCycle RecordPickRequestFirst(
+        Guid id,
+        string deviceId,
+        string stationPoint,
+        string stationId,
+        PalletRoute area,
+        Guid cycleId,
+        string? barcode,
+        DateTimeOffset now)
     {
-        if (Status is ArrivalCycleStatus.Planning
-            or ArrivalCycleStatus.PickDispatched
+        if (string.IsNullOrWhiteSpace(stationPoint) || string.IsNullOrWhiteSpace(stationId))
+        {
+            throw new DomainRuleException("ArrivalStationRequired", "抓取位到位周期必须绑定工位点位与工位号，请检查设备台账配置。");
+        }
+        return new ConveyorArrivalCycle
+        {
+            Id = id,
+            DeviceId = deviceId,
+            StationPoint = ArrivalPointKeys.For(stationPoint),
+            StationId = stationId.Trim().ToUpperInvariant(),
+            Area = area,
+            CycleId = cycleId,
+            Barcode = string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim(),
+            Status = ArrivalCycleStatus.AwaitingData,
+            Version = 1,
+            PickRequestedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>本轮是否有尚未汇合的取料请求（等待数据补齐）。</summary>
+    public bool HasPendingPickRequest =>
+        Status == ArrivalCycleStatus.AwaitingData && PickRequestedAt.HasValue;
+
+    /// <summary>
+    /// 把 DataReady 数据补齐到已存在的周期（先到请求、后到数据）。
+    /// 返回 true 表示本轮因此具备了继续取料的条件。
+    /// </summary>
+    public bool FillDataReady(
+        string? barcode,
+        decimal? grossWeightKg,
+        decimal? netWeightKg,
+        decimal? boxLengthMm,
+        decimal? boxWidthMm,
+        decimal? boxHeightMm,
+        short? qualityFlag,
+        DateTimeOffset now)
+    {
+        if (Status is ArrivalCycleStatus.Blocked or ArrivalCycleStatus.Closed)
+        {
+            return false;
+        }
+        if (HasData)
+        {
+            return false;
+        }
+        Barcode = string.IsNullOrWhiteSpace(barcode) ? Barcode : barcode.Trim();
+        GrossWeightKg = grossWeightKg;
+        NetWeightKg = netWeightKg;
+        BoxLengthMm = boxLengthMm;
+        BoxWidthMm = boxWidthMm;
+        BoxHeightMm = boxHeightMm;
+        QualityFlag = qualityFlag;
+        DataReadyAt = now;
+        if (Status == ArrivalCycleStatus.AwaitingData)
+        {
+            Status = ArrivalCycleStatus.AwaitingPick;
+        }
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
+    /// 校验本次取料请求与本轮到料数据是否可汇合。
+    /// 仅做校验：不改变周期状态。本轮请求必须在取料任务提交成功后才被消费，
+    /// 否则机械手忙碌被拒后，重放会把请求视为已消费，导致本箱永远无法继续。
+    /// 返回 false 表示必须阻断（周期已消费或条码不一致），调用方不得再建任务。
+    /// </summary>
+    public bool ValidatePickRequest(string? barcode, DateTimeOffset now)
+    {
+        if (Status is ArrivalCycleStatus.PickDispatched
             or ArrivalCycleStatus.PickDone
             or ArrivalCycleStatus.Closed)
         {
             return false;
         }
         if (Status == ArrivalCycleStatus.Blocked)
+        {
+            return false;
+        }
+        // 数据尚未到位：请求只能继续等待，不能据空数据规划取料。
+        if (!HasData)
         {
             return false;
         }
@@ -154,17 +276,31 @@ public sealed class ConveyorArrivalCycle
                 now);
             return false;
         }
+        return true;
+    }
+
+    /// <summary>
+    /// 取料任务已提交成功：消费本轮请求并进入派发态。
+    /// 只有任务确实落库后才调用，保证「已消费」语义与业务事实一致。
+    /// </summary>
+    public void MarkPickRequestConsumed(DateTimeOffset now)
+    {
+        if (Status is ArrivalCycleStatus.PickDispatched
+            or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.Closed)
+        {
+            return;
+        }
         PickRequestedAt ??= now;
-        Status = ArrivalCycleStatus.Planning;
+        Status = ArrivalCycleStatus.PickDispatched;
         UpdatedAt = now;
         Version++;
-        return true;
     }
 
     /// <summary>命令 5 已下发并受理。</summary>
     public void MarkPickDispatched(DateTimeOffset now)
     {
-        if (Status == ArrivalCycleStatus.Planning)
+        if (Status == ArrivalCycleStatus.AwaitingPick)
         {
             Status = ArrivalCycleStatus.PickDispatched;
         }

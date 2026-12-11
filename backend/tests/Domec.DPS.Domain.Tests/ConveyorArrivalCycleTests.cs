@@ -41,33 +41,49 @@ public sealed class ConveyorArrivalCycleTests
     }
 
     [Fact]
-    public void TryJoinPickRequest_MergesDataAndRequest_ThenSecondAttemptIsIgnored()
+    public void ValidatePickRequest_ChecksBarcodeWithoutConsumingCycle()
     {
         var cycle = NewCycle();
 
-        Assert.True(cycle.TryJoinPickRequest("BOX-001", Now.AddSeconds(2)));
-        Assert.Equal(ArrivalCycleStatus.Planning, cycle.Status);
+        // 校验阶段不改变状态：机械手若被拒，重放仍可重试本箱。
+        Assert.True(cycle.ValidatePickRequest("BOX-001", Now.AddSeconds(2)));
+        Assert.Equal(ArrivalCycleStatus.AwaitingPick, cycle.Status);
 
-        // 同轮重复高电平 / 重订阅：不得再产生一个取料任务
-        Assert.False(cycle.TryJoinPickRequest("BOX-001", Now.AddSeconds(3)));
+        // 取料任务提交成功后才真正消费本轮请求。
+        cycle.MarkPickRequestConsumed(Now.AddSeconds(2));
+        Assert.Equal(ArrivalCycleStatus.PickDispatched, cycle.Status);
+
+        // 同轮重复高电平 / 重订阅：已消费，不得再建任务。
+        Assert.False(cycle.ValidatePickRequest("BOX-001", Now.AddSeconds(3)));
     }
 
     [Fact]
-    public void TryJoinPickRequest_AfterDispatch_IsRejectedToPreventDuplicateTask()
+    public void ValidatePickRequest_BeforeConsumption_RetriesInsteadOfBlocking()
     {
         var cycle = NewCycle();
-        cycle.TryJoinPickRequest("BOX-001", Now);
-        cycle.MarkPickDispatched(Now);
+        cycle.ValidatePickRequest("BOX-001", Now);
+        cycle.ValidatePickRequest("BOX-001", Now.AddSeconds(1));
 
-        Assert.False(cycle.TryJoinPickRequest("BOX-001", Now.AddSeconds(1)));
+        // 两次校验都不消费，机械手忙碌被拒后本箱仍可继续。
+        Assert.Equal(ArrivalCycleStatus.AwaitingPick, cycle.Status);
     }
 
     [Fact]
-    public void TryJoinPickRequest_WithMismatchedBarcode_BlocksInsteadOfGuessing()
+    public void ValidatePickRequest_AfterConsumption_IsRejectedToPreventDuplicateTask()
+    {
+        var cycle = NewCycle();
+        cycle.ValidatePickRequest("BOX-001", Now);
+        cycle.MarkPickRequestConsumed(Now);
+
+        Assert.False(cycle.ValidatePickRequest("BOX-001", Now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void ValidatePickRequest_WithMismatchedBarcode_BlocksInsteadOfGuessing()
     {
         var cycle = NewCycle();
 
-        Assert.False(cycle.TryJoinPickRequest("BOX-999", Now.AddSeconds(1)));
+        Assert.False(cycle.ValidatePickRequest("BOX-999", Now.AddSeconds(1)));
         Assert.Equal(ArrivalCycleStatus.Blocked, cycle.Status);
         Assert.Equal("PickBarcodeMismatch", cycle.BlockedReason);
     }
@@ -76,8 +92,8 @@ public sealed class ConveyorArrivalCycleTests
     public void MarkPickCompleted_RequiresHeldFactAndIsIdempotent()
     {
         var cycle = NewCycle();
-        cycle.TryJoinPickRequest("BOX-001", Now);
-        cycle.MarkPickDispatched(Now);
+        cycle.ValidatePickRequest("BOX-001", Now);
+        cycle.MarkPickRequestConsumed(Now);
 
         cycle.MarkPickCompleted(Now.AddSeconds(5));
         Assert.Equal(ArrivalCycleStatus.PickDone, cycle.Status);
@@ -91,11 +107,11 @@ public sealed class ConveyorArrivalCycleTests
     public void Close_MakesCycleTerminal()
     {
         var cycle = NewCycle();
-        cycle.TryJoinPickRequest("BOX-001", Now);
+        cycle.ValidatePickRequest("BOX-001", Now);
         cycle.Close(Now);
 
         Assert.Equal(ArrivalCycleStatus.Closed, cycle.Status);
-        Assert.False(cycle.TryJoinPickRequest("BOX-001", Now.AddSeconds(1)));
+        Assert.False(cycle.ValidatePickRequest("BOX-001", Now.AddSeconds(1)));
     }
 
     [Fact]

@@ -848,9 +848,11 @@ internal sealed class SqlSugarInspectionRepository(
         string stationPoint, Guid cycleId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // 归一为工位级键：DataReady 与 PickRequest 使用不同信号点位，查询必须收敛到同一周期。
+        var key = ArrivalPointKeys.For(stationPoint);
         var cycleText = cycleId.ToString("D");
         var entity = database.Queryable<ConveyorArrivalCycleEntity>()
-            .Where(item => item.StationPoint == stationPoint && item.CycleId == cycleText)
+            .Where(item => item.StationPoint == key && item.CycleId == cycleText)
             .First();
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
     }
@@ -859,10 +861,11 @@ internal sealed class SqlSugarInspectionRepository(
         string stationPoint, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var key = ArrivalPointKeys.For(stationPoint);
         var closed = ArrivalCycleStatus.Closed.ToString();
         var blocked = ArrivalCycleStatus.Blocked.ToString();
         var entity = database.Queryable<ConveyorArrivalCycleEntity>()
-            .Where(item => item.StationPoint == stationPoint)
+            .Where(item => item.StationPoint == key)
             .Where(item => item.Status != closed && item.Status != blocked)
             .OrderBy(item => item.UpdatedAt, OrderByType.Desc)
             .First();
@@ -878,12 +881,37 @@ internal sealed class SqlSugarInspectionRepository(
         var existing = database.Queryable<ConveyorArrivalCycleEntity>()
             .Where(item => item.StationPoint == entity.StationPoint && item.CycleId == entity.CycleId)
             .First();
-        if (existing is not null)
+        if (existing is null)
         {
-            return ValueTask.FromResult(existing.ToDomain());
+            database.Insertable(entity).ExecuteCommand();
+            return ValueTask.FromResult(cycle);
         }
-        database.Insertable(entity).ExecuteCommand();
-        return ValueTask.FromResult(cycle);
+
+        // 先收到取料请求、后收到数据：把数据补齐到同一周期，不丢弃本轮请求。
+        var domain = existing.ToDomain();
+        if (!domain.HasData &&
+            domain.FillDataReady(
+                cycle.Barcode,
+                cycle.GrossWeightKg,
+                cycle.NetWeightKg,
+                cycle.BoxLengthMm,
+                cycle.BoxWidthMm,
+                cycle.BoxHeightMm,
+                cycle.QualityFlag,
+                cycle.DataReadyAt))
+        {
+            var updated = database.Updateable(ConveyorArrivalCycleEntity.FromDomain(domain))
+                .Where(current => current.ArrivalCycleId == existing.ArrivalCycleId && current.Version == existing.Version)
+                .ExecuteCommand();
+            if (updated != 1)
+            {
+                throw new DomainRuleException(
+                    "ArrivalCycleVersionConflict",
+                    $"抓取位到位周期「{domain.StationId}」状态已被并发推进，请核对现场实际状态后重试。");
+            }
+            return ValueTask.FromResult(domain);
+        }
+        return ValueTask.FromResult(domain);
     }
 
     public ValueTask UpdateArrivalCycleAsync(

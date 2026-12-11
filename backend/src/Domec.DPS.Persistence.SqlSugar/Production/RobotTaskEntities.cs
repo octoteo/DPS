@@ -30,6 +30,10 @@ internal sealed class PickTaskEntity
     [SugarColumn(ColumnName = "box_height_mm", IsNullable = true)] public double? BoxHeightMm { get; set; }
     [SugarColumn(ColumnName = "station_id", IsNullable = true)] public string? StationId { get; set; }
 
+    // 抓取位到位关联：机械手状态 10 的信号不带周期，取料完成回写必须能从任务恢复。
+    [SugarColumn(ColumnName = "arrival_station_point", IsNullable = true)] public string? ArrivalStationPoint { get; set; }
+    [SugarColumn(ColumnName = "arrival_cycle_id", IsNullable = true)] public string? ArrivalCycleId { get; set; }
+
     public static PickTaskEntity FromDomain(PickTask task) => new()
     {
         TaskId = task.Id.ToString("D"),
@@ -53,6 +57,8 @@ internal sealed class PickTaskEntity
         BoxWidthMm = task.BoxWidthMm is { } width ? (double)width : null,
         BoxHeightMm = task.BoxHeightMm is { } height ? (double)height : null,
         StationId = task.StationId,
+        ArrivalStationPoint = task.ArrivalStationPoint,
+        ArrivalCycleId = task.ArrivalCycleId?.ToString("D"),
     };
 
     public PickTask ToDomain() => PickTask.Rehydrate(
@@ -76,7 +82,9 @@ internal sealed class PickTaskEntity
         BoxLengthMm is { } length ? (decimal)length : null,
         BoxWidthMm is { } width ? (decimal)width : null,
         BoxHeightMm is { } height ? (decimal)height : null,
-        StationId);
+        StationId,
+        ArrivalStationPoint,
+        string.IsNullOrWhiteSpace(ArrivalCycleId) ? null : Guid.Parse(ArrivalCycleId));
 
     private static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
@@ -95,6 +103,8 @@ internal sealed class PlaceTaskEntity
     [SugarColumn(ColumnName = "pallet_station_id")] public string PalletStationId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "global_sequence")] public int GlobalSequence { get; set; }
     [SugarColumn(ColumnName = "layer_number")] public int LayerNumber { get; set; }
+    // 层内箱序：TargetBox 的权威来源，缺列会让重启后回显值退化为全托序号。
+    [SugarColumn(ColumnName = "layer_sequence", IsNullable = true)] public int? LayerSequence { get; set; }
     [SugarColumn(ColumnName = "placement_id")] public string PlacementId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "task_seq", IsNullable = true)] public long? TaskSeq { get; set; }
     [SugarColumn(ColumnName = "status")] public string Status { get; set; } = string.Empty;
@@ -128,6 +138,7 @@ internal sealed class PlaceTaskEntity
         PalletStationId = task.PalletStationId,
         GlobalSequence = task.GlobalSequence,
         LayerNumber = task.LayerNumber,
+        LayerSequence = task.LayerSequence,
         PlacementId = task.PlacementId.ToString("D"),
         TaskSeq = task.TaskSeq,
         Status = task.Status.ToString(),
@@ -179,7 +190,8 @@ internal sealed class PlaceTaskEntity
         PalletCode,
         TotalLayers ?? 0,
         TotalBoxes ?? 0,
-        string.IsNullOrWhiteSpace(PalletCycleId) ? null : Guid.Parse(PalletCycleId));
+        string.IsNullOrWhiteSpace(PalletCycleId) ? null : Guid.Parse(PalletCycleId),
+        LayerSequence ?? 0);
 
     private static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);

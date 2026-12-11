@@ -144,8 +144,10 @@ internal sealed class StationArrivalDataAckHandler(IDeviceInteractionLogger? log
 }
 
 /// <summary>
-/// 抓取位（3028 / 3032）握手复位：撤销 DataAck 与 PickDone。
-/// 下一箱必须关联新的到位周期，因此复位必须真正落点，不能只改本地状态。
+/// 抓取位（3028 / 3032）握手复位：撤销 DataAck 和/或 PickDone。
+/// DataReady 与 PickRequest 是两套独立握手，必须分别收尾：
+/// 输送线确认接收后会撤销 DataReady，此时只能解除 DataAck，不得结案整个到位周期，
+/// 否则取料请求会查到一个已关闭的周期。下一箱必须关联新的到位周期。
 /// </summary>
 internal sealed class StationArrivalHandshakeResetHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
@@ -162,7 +164,7 @@ internal sealed class StationArrivalHandshakeResetHandler(IDeviceInteractionLogg
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<ArrivalResetWriteback>(dispatch.PayloadJson, JsonOptions)
-            ?? new ArrivalResetWriteback(null, null);
+            ?? new ArrivalResetWriteback(null, null, null);
         var isAreaB = string.Equals(payload.Area, "Lower", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(payload.Area, "B", StringComparison.OrdinalIgnoreCase);
         var stationId = isAreaB ? "3032" : "3028";
@@ -170,13 +172,36 @@ internal sealed class StationArrivalHandshakeResetHandler(IDeviceInteractionLogg
         var ackPoint = isAreaB ? ConveyorProfile.Station3032.DataAck : ConveyorProfile.Station3028.DataAck;
         var donePoint = isAreaB ? ConveyorProfile.Station3032.PickDone : ConveyorProfile.Station3028.PickDone;
 
-        var ackWrite = await deviceIo.WriteAsync(conveyorDevice, ackPoint, false, context, cancellationToken).ConfigureAwait(false);
-        evidence.Observe(ackWrite.TransportStatus);
-        var doneWrite = await deviceIo.WriteAsync(conveyorDevice, donePoint, false, context, cancellationToken).ConfigureAwait(false);
-        evidence.Observe(doneWrite.TransportStatus);
+        // 默认两路都复位；按 scope 只解除对应握手。
+        var resetDataAck = !string.Equals(payload.Scope, "PickRequest", StringComparison.OrdinalIgnoreCase);
+        var resetPickDone = !string.Equals(payload.Scope, "DataReady", StringComparison.OrdinalIgnoreCase);
 
-        var succeeded = ackWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            && doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded;
+        var ackStatus = DeviceTransportStatus.ProtocolSucceeded;
+        var doneStatus = DeviceTransportStatus.ProtocolSucceeded;
+        string? ackProtocol = null;
+        string? doneProtocol = null;
+        DeviceIoFaultKind? ackFault = null;
+        DeviceIoFaultKind? doneFault = null;
+
+        if (resetDataAck)
+        {
+            var ackWrite = await deviceIo.WriteAsync(conveyorDevice, ackPoint, false, context, cancellationToken).ConfigureAwait(false);
+            evidence.Observe(ackWrite.TransportStatus);
+            ackStatus = ackWrite.TransportStatus;
+            ackProtocol = ackWrite.ProtocolStatus;
+            ackFault = ackWrite.FaultKind;
+        }
+        if (resetPickDone)
+        {
+            var doneWrite = await deviceIo.WriteAsync(conveyorDevice, donePoint, false, context, cancellationToken).ConfigureAwait(false);
+            evidence.Observe(doneWrite.TransportStatus);
+            doneStatus = doneWrite.TransportStatus;
+            doneProtocol = doneWrite.ProtocolStatus;
+            doneFault = doneWrite.FaultKind;
+        }
+
+        var succeeded = ackStatus == DeviceTransportStatus.ProtocolSucceeded
+            && doneStatus == DeviceTransportStatus.ProtocolSucceeded;
         logger?.Log(
             conveyorDevice.Value,
             DeviceInteractionType.HandshakeClear,
@@ -186,19 +211,19 @@ internal sealed class StationArrivalHandshakeResetHandler(IDeviceInteractionLogg
             correlationId: context.CorrelationId,
             barcode: payload.Barcode,
             detail: succeeded
-                ? $"{stationId} 数据接收与取料完成标志已复位"
-                : $"{stationId} 握手复位未全部成功: DataAck={ackWrite.TransportStatus}, PickDone={doneWrite.TransportStatus}");
+                ? $"{stationId} 握手已复位（DataAck={resetDataAck}, PickDone={resetPickDone}）"
+                : $"{stationId} 握手复位未全部成功: DataAck={ackStatus}, PickDone={doneStatus}");
 
-        if (ackWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        if (ackStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
-            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, ackWrite.TransportStatus,
-                $"{stationId} 数据接收标志复位失败，请检查设备通信。", ackWrite.ProtocolStatus, ackWrite.FaultKind);
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, ackStatus,
+                $"{stationId} 数据接收标志复位失败，请检查设备通信。", ackProtocol, ackFault);
         }
-        return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, doneWrite.ProtocolStatus, null)
-            : DeviceIoSideEffectDispatcher.FromTransport(dispatch, doneWrite.TransportStatus,
-                $"{stationId} 取料完成标志复位失败，请检查设备通信。", doneWrite.ProtocolStatus, doneWrite.FaultKind);
+        return doneStatus == DeviceTransportStatus.ProtocolSucceeded
+            ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, doneProtocol, null)
+            : DeviceIoSideEffectDispatcher.FromTransport(dispatch, doneStatus,
+                $"{stationId} 取料完成标志复位失败，请检查设备通信。", doneProtocol, doneFault);
     }
 
-    private sealed record ArrivalResetWriteback(string? Barcode, string? Area);
+    private sealed record ArrivalResetWriteback(string? Barcode, string? Area, string? Scope);
 }

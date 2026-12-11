@@ -463,7 +463,7 @@ public sealed class MilestoneM3RobustnessTests
         // 实证：B101 配方不匹配被跳过，成功选定配方匹配的 B102 并生成 PlaceTask，命令进入 Executing 且案例结案
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PlcHandshake.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
         Assert.Single(inspectionRepo.PlaceTasks);
         var createdTask = inspectionRepo.PlaceTasks.Values.First();
         Assert.Equal(flow.Id, createdTask.Barcode);
@@ -486,6 +486,7 @@ public sealed class MilestoneM3RobustnessTests
         var inspectionRepo = new M3MemoryInspectionRepository();
         var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-NO-ARRIVAL");
         var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+        var cycleId = Guid.NewGuid();
 
         var result = await executor.ExecuteAsync(
             CreateCommand(new InspectionSignalIntent(
@@ -493,12 +494,15 @@ public sealed class MilestoneM3RobustnessTests
                 Barcode: flow.Id,
                 Area: "Upper",
                 ConveyorPoint: "Station3028.PickRequest",
-                CycleId: Guid.NewGuid())),
+                CycleId: cycleId)),
             CancellationToken.None);
 
-        // 无同周期数据：拒绝并回写拒绝计划，不建立取料任务。
-        Assert.NotNull(result.SideEffectPlan);
+        // 取料请求先于数据到达：不建立取料任务，保留本轮请求等待数据补齐。
+        Assert.Null(result.SideEffectPlan);
         Assert.Empty(inspectionRepo.PickTasks);
+        var pending = inspectionRepo.ArrivalCycles[("Station3028.Arrival", cycleId)];
+        Assert.Equal(ArrivalCycleStatus.AwaitingData, pending.Status);
+        Assert.True(pending.HasPendingPickRequest);
     }
 
     [Fact]
@@ -510,6 +514,7 @@ public sealed class MilestoneM3RobustnessTests
 
         // 上一轮残留数据（不同周期）不得被新一轮复用。
         await SeedArrivalAsync(inspectionRepo, "BOX-STALE-CYCLE", Guid.NewGuid());
+        var freshCycle = Guid.NewGuid();
 
         var result = await executor.ExecuteAsync(
             CreateCommand(new InspectionSignalIntent(
@@ -517,11 +522,13 @@ public sealed class MilestoneM3RobustnessTests
                 Barcode: flow.Id,
                 Area: "Upper",
                 ConveyorPoint: "Station3028.PickRequest",
-                CycleId: Guid.NewGuid())),
+                CycleId: freshCycle)),
             CancellationToken.None);
 
-        Assert.NotNull(result.SideEffectPlan);
+        // 新周期没有数据：等待而不是复用旧数据建单。
+        Assert.Null(result.SideEffectPlan);
         Assert.Empty(inspectionRepo.PickTasks);
+        Assert.True(inspectionRepo.ArrivalCycles[("Station3028.Arrival", freshCycle)].HasPendingPickRequest);
     }
 
     [Fact]
@@ -571,7 +578,7 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Empty(inspectionRepo.PickTasks);
         Assert.Equal(
             ArrivalCycleStatus.Blocked,
-            inspectionRepo.ArrivalCycles[("Station3028.PickRequest", cycleId)].Status);
+            inspectionRepo.ArrivalCycles[("Station3028.Arrival", cycleId)].Status);
     }
 
     [Fact]
@@ -597,7 +604,7 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Empty(inspectionRepo.PickTasks);
         Assert.Equal(
             ArrivalCycleStatus.Blocked,
-            inspectionRepo.ArrivalCycles[("Station3028.PickRequest", cycleId)].Status);
+            inspectionRepo.ArrivalCycles[("Station3028.Arrival", cycleId)].Status);
     }
 
     /// <summary>驱动一张已分流到 Upper 的标签，达到可申请取料的 Routed 阶段。</summary>

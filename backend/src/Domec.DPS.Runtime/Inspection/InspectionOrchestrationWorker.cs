@@ -126,6 +126,20 @@ internal sealed class InspectionOrchestrationWorker(
                 return;
             }
         }
+        if (string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.StationPickDoneWriteback", StringComparison.Ordinal) &&
+            result.Outcome == SideEffectOutcome.Succeeded)
+        {
+            // 取料握手收尾成功：续派本箱已提交的放料任务。
+            // 机械手状态 10 只带任务与区域，PickDone 回写是唯一可恢复的衔接点。
+            using var pickDone = JsonDocument.Parse(dispatch.PayloadJson);
+            var pickArea = pickDone.RootElement.TryGetProperty("area", out var areaElement)
+                ? areaElement.GetString()
+                : null;
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.PickWritebackCompleted,
+                Area: pickArea), cancellationToken).ConfigureAwait(false);
+        }
+
         if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
         {
             try
@@ -1110,6 +1124,9 @@ internal sealed class InspectionOrchestrationWorker(
         };
 
         var activeRequests = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        // 工位级到位周期：同一抓取位的 DataReady 与 PickRequest 必须共用同一个周期标识，
+        // 分别按各自信号点位建周期会让两路信号永远无法汇合。
+        var pickStationCycles = new Dictionary<string, Guid>(StringComparer.Ordinal);
         var checkpoints = provider.GetService<IConveyorCheckpointReader>();
 
         var traces = new Dictionary<string, (string Station, string TraceId)>(StringComparer.Ordinal);
@@ -1127,6 +1144,7 @@ internal sealed class InspectionOrchestrationWorker(
                     }
                     traces.Clear();
                     activeRequests.Clear();
+                    pickStationCycles.Clear();
                     foreach (var checkpoint in restored)
                     {
                         if (!checkpoint.High || !keys.Any(key => key.Key == checkpoint.Point))
@@ -1137,6 +1155,11 @@ internal sealed class InspectionOrchestrationWorker(
                         var station = checkpoint.Point["Station".Length..checkpoint.Point.IndexOf('.')];
                         activeRequests[checkpoint.Point] = cycleId;
                         traces[checkpoint.Point] = (station, Traces.CreateTraceId(station, cycleId));
+                        // 恢复后同一工位的两路高电平必须收敛到同一个到位周期。
+                        if (station is "3028" or "3032")
+                        {
+                            pickStationCycles[station] = cycleId;
+                        }
                     }
                 }
 
@@ -1329,42 +1352,76 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3028.DataReady":
-                            if (isTriggered)
-                            {
-                                await HandleArrivalDataReadyAsync(
-                                    deviceIo, conveyor, point, "Upper", "3028", trace, currentCycleId, stoppingToken).ConfigureAwait(false);
-                            }
-                            break;
-
                         case "Station3032.DataReady":
+                        {
+                            // DataReady 与 PickRequest 共享同一工位级到位周期：
+                            // 分别按各自点位建周期会让两路信号永远无法汇合。
+                            var station = point["Station".Length..point.IndexOf('.')];
+                            var isAreaB = point.StartsWith("Station3032", StringComparison.Ordinal);
                             if (isTriggered)
                             {
+                                if (!pickStationCycles.TryGetValue(station, out var arrivalCycle))
+                                {
+                                    arrivalCycle = Guid.NewGuid();
+                                    pickStationCycles[station] = arrivalCycle;
+                                }
                                 await HandleArrivalDataReadyAsync(
-                                    deviceIo, conveyor, point, "Lower", "3032", trace, currentCycleId, stoppingToken).ConfigureAwait(false);
+                                    deviceIo, conveyor, point, isAreaB ? "Lower" : "Upper",
+                                    isAreaB ? "3032" : "3028", trace, arrivalCycle, stoppingToken).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                // 数据握手单独收尾：只解除 DataAck，不结案本轮周期，
+                                // 否则输送线确认接收后立刻撤销 DataReady，取料将查到已关闭的周期。
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(
+                                        InspectionSignalKinds.ConveyorReset,
+                                        Code: "DataReady",
+                                        ConveyorPoint: point,
+                                        CycleId: pickStationCycles.TryGetValue(station, out var openCycle) ? openCycle : null),
+                                    stoppingToken).ConfigureAwait(false);
                             }
                             break;
+                        }
 
                         case "Station3028.PickRequest":
-                            if (isTriggered)
-                            {
-                                var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions with { InteractionTraceId = trace }, stoppingToken).ConfigureAwait(false);
-                                var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
-                                await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, Barcode: barcode3028, Area: "Upper", ConveyorPoint: point, CycleId: currentCycleId),
-                                    stoppingToken).ConfigureAwait(false);
-                            }
-                            break;
-
                         case "Station3032.PickRequest":
+                        {
+                            var station = point["Station".Length..point.IndexOf('.')];
+                            var isAreaB = point.StartsWith("Station3032", StringComparison.Ordinal);
                             if (isTriggered)
                             {
-                                var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions with { InteractionTraceId = trace }, stoppingToken).ConfigureAwait(false);
-                                var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
+                                if (!pickStationCycles.TryGetValue(station, out var arrivalCycle))
+                                {
+                                    arrivalCycle = Guid.NewGuid();
+                                    pickStationCycles[station] = arrivalCycle;
+                                }
+                                var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+                                var box = await deviceIo.ReadAsync(conveyor, barcodePoint, FreshReadOptions with { InteractionTraceId = trace }, stoppingToken).ConfigureAwait(false);
+                                var barcode = box.Quality is Domain.Devices.DeviceQuality.Good ? box.Value : null;
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, Barcode: barcode3032, Area: "Lower", ConveyorPoint: point, CycleId: currentCycleId),
+                                    new InspectionSignalIntent(
+                                        InspectionSignalKinds.PickRequest,
+                                        Barcode: barcode,
+                                        Area: isAreaB ? "Lower" : "Upper",
+                                        ConveyorPoint: point,
+                                        CycleId: arrivalCycle),
                                     stoppingToken).ConfigureAwait(false);
                             }
+                            else
+                            {
+                                // 取料握手收尾后本轮周期才结案；下一箱必须关联新周期。
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(
+                                        InspectionSignalKinds.ConveyorReset,
+                                        Code: "PickRequest",
+                                        ConveyorPoint: point,
+                                        CycleId: pickStationCycles.TryGetValue(station, out var closingCycle) ? closingCycle : null),
+                                    stoppingToken).ConfigureAwait(false);
+                                pickStationCycles.Remove(station);
+                            }
                             break;
+                        }
                     }
                     if (!isTriggered)
                     {
@@ -1373,8 +1430,12 @@ internal sealed class InspectionOrchestrationWorker(
                             Traces.Close(closed.Station, closed.TraceId);
                         }
 
-                        await SubmitSignalAsync(new InspectionSignalIntent(
-                            InspectionSignalKinds.ConveyorReset, ConveyorPoint: point, CycleId: currentCycleId), stoppingToken).ConfigureAwait(false);
+                        // 抓取位两路信号已在上面按各自握手分别收尾，此处不得重复结案整个周期。
+                        if (!point.Contains("3028", StringComparison.Ordinal) && !point.Contains("3032", StringComparison.Ordinal))
+                        {
+                            await SubmitSignalAsync(new InspectionSignalIntent(
+                                InspectionSignalKinds.ConveyorReset, ConveyorPoint: point, CycleId: currentCycleId), stoppingToken).ConfigureAwait(false);
+                        }
                         activeRequests.Remove(point);
                     }
                 }

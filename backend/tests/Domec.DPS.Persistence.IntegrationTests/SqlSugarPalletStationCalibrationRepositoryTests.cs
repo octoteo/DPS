@@ -41,7 +41,7 @@ public sealed class SqlSugarPalletStationCalibrationRepositoryTests : IAsyncLife
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
 
-        Assert.Equal("0050", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0051", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         var repository = provider.GetRequiredService<IPalletStationCalibrationRepository>();
         var all = await repository.ReadAllAsync(CancellationToken.None);

@@ -309,30 +309,39 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             opening ? new PlaceTaskCycleStart(station, stationVersion, NextCursor()) : null).ConfigureAwait(false);
         if (placeTaskSeq == 0) throw new DomainRuleException("PlaceTargetUnavailable", "放料任务状态已变化，请重新核对恢复案例。");
         if (opening) matrix?.EnqueueStation(station);
+        // 恢复放料必须复用标准放料载荷：缺坐标时设备处理器会补零并置请求位，
+        // 机器人将按错误坐标下探，等同于把恢复变成新的故障。
+        var payload = JsonSerializer.Serialize(new
+        {
+            taskId = placeTask.Id,
+            taskSeq = placeTaskSeq,
+            barcode = placeTask.Barcode,
+            stationId = placeTask.PalletStationId,
+            palletCode = placeTask.PalletCode ?? placeTask.PalletStationId,
+            placementId = placeTask.PlacementId,
+            route = placeTask.Area.ToString(),
+            prePlaceCoordX = placeTask.PrePlaceCoordX,
+            prePlaceCoordY = placeTask.PrePlaceCoordY,
+            prePlaceCoordZ = placeTask.PrePlaceCoordZ,
+            prePlaceCoordR = placeTask.PrePlaceCoordR,
+            targetCoordX = placeTask.TargetCoordX,
+            targetCoordY = placeTask.TargetCoordY,
+            targetCoordZ = placeTask.TargetCoordZ,
+            targetCoordR = placeTask.TargetCoordR,
+            targetLayer = placeTask.TargetLayer,
+            targetBox = placeTask.TargetBox,
+            totalLayers = placeTask.TotalLayers,
+            totalBoxes = placeTask.TotalBoxes,
+            suctionCups = placeTask.SuctionCups,
+        }, JsonOptions);
         var plan = new ProductionSideEffectPlan(
-            new ProductionIntent(Guid.NewGuid(), command.Id, "Inspection.PlaceTaskWriteback", JsonSerializer.Serialize(new
-            {
-                taskId = placeTask.Id,
-                taskSeq = placeTaskSeq,
-                barcode = placeTask.Barcode,
-                stationId = placeTask.PalletStationId,
-                placementId = placeTask.PlacementId,
-                route = placeTask.Area.ToString(),
-            }, JsonOptions), UtcNow()),
+            new ProductionIntent(Guid.NewGuid(), command.Id, "Inspection.PlaceTaskWriteback", payload, UtcNow()),
             new DeviceSideEffectIntent(
                 Guid.NewGuid(),
                 command.Id,
                 "PLC-01",
-                "PlcHandshake.V1:Operation.WritePlaceTask",
-                JsonSerializer.Serialize(new
-                {
-                    taskId = placeTask.Id,
-                    taskSeq = placeTaskSeq,
-                    barcode = placeTask.Barcode,
-                    stationId = placeTask.PalletStationId,
-                    placementId = placeTask.PlacementId,
-                    route = placeTask.Area.ToString(),
-                }, JsonOptions),
+                "PalletizerRobot.V1:Operation.WritePlaceTask",
+                payload,
                 $"recovery:{command.Id:N}",
                 UtcNow()));
         return CommandExecutionResult.RequiresDispatch(plan);

@@ -73,6 +73,9 @@ public sealed class PalletStationCalibration
     /// <summary>抓取位坐标基准语义；工位标定恒为 <see cref="PickFrameKind.LegacyTeachPoint"/>。</summary>
     public PickFrameKind FrameKind { get; private set; } = PickFrameKind.LegacyTeachPoint;
 
+    /// <summary>本标定是否已按定位面语义确认（三面交点 + 箱内方向）。</summary>
+    public bool IsLocatingFrame => FrameKind == PickFrameKind.LocatingFaces;
+
     /// <summary>从定位面指向箱内的水平单位向量角度（度），仅抓取位有效。</summary>
     public decimal? InwardUDeg { get; private set; }
 
@@ -252,6 +255,8 @@ public sealed class PalletStationCalibration
 
     /// <summary>
     /// 参数手工编辑或示教更新坐标。
+    /// 已按定位面确认的抓取位不得被旧示教操作覆盖原点：
+    /// 旧示教写入的是工具坐标，与「三面交点」语义不同，覆盖后取料会从错误原点叠加半箱尺寸。
     /// </summary>
     public void UpdateCoordinates(
         decimal x,
@@ -262,6 +267,12 @@ public sealed class PalletStationCalibration
         DateTimeOffset now,
         string? notes = null)
     {
+        if (IsLocatingFrame)
+        {
+            throw new DomainRuleException(
+                "PickBaselineLocatingFrameProtected",
+                $"抓取位「{TargetId}」已按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认，旧示教操作会覆盖该原点语义，已拒绝保存。请使用定位面确认入口更新该标定。");
+        }
         ValidateCoordinates(x, y, z, r);
         X = x;
         Y = y;

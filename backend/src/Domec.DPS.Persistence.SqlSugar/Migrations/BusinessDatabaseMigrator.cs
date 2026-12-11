@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0050";
+    public const string CurrentVersion = "0051";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -185,6 +185,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "status", "version", "failure_detail", "created_at", "updated_at", "finished_at",
                 "pick_coord_x", "pick_coord_y", "pick_coord_z", "pick_coord_r", "suction_cups",
                 "box_length_mm", "box_width_mm", "box_height_mm", "station_id",
+                "arrival_station_point", "arrival_cycle_id",
             ],
             ["place_tasks"] =
             [
@@ -194,6 +195,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "pre_place_coord_x", "pre_place_coord_y", "pre_place_coord_z", "pre_place_coord_r",
                 "target_coord_x", "target_coord_y", "target_coord_z", "target_coord_r",
                 "suction_cups", "pallet_code", "total_layers", "total_boxes", "pallet_cycle_id",
+                "layer_sequence",
             ],
             ["conveyor_arrival_cycles"] =
             [
@@ -2338,6 +2340,7 @@ internal sealed class BusinessDatabaseMigrator(
         new("0048", "Replace production batches with station scheduling", ReadEmbeddedMigration("0048_production_management_replace_batches.sql")),
         new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
         new("0050", "Persist robot task coordinates and upgrade pick stations to locating-face frames", ReadEmbeddedMigration("0050_pick_station_frame_and_robot_task_coordinates.sql")),
+            new("0051", "Link pick tasks to arrival cycles and persist place layer sequence", ReadEmbeddedMigration("0051_pick_arrival_link_and_layer_sequence.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

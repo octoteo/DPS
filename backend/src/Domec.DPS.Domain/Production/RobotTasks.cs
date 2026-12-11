@@ -51,6 +51,14 @@ public sealed class PickTask
     /// <summary>本箱已锁定的托盘工位；由 S2 分流决策确定，此处记录以便断线核对。</summary>
     public string? StationId { get; private set; }
 
+    /// <summary>
+    /// 本箱关联的抓取位到位点位与周期。
+    /// 取料完成回写输送线 PickDone 时必须能恢复这条关联，
+    /// 因为机械手状态 10 的信号本身不带抓取位周期。
+    /// </summary>
+    public string? ArrivalStationPoint { get; private set; }
+    public Guid? ArrivalCycleId { get; private set; }
+
     public SpatialPoint4D PickCoord => new(PickCoordX, PickCoordY, PickCoordZ, PickCoordR);
 
     public static PickTask Create(
@@ -63,7 +71,9 @@ public sealed class PickTask
         int suctionCups,
         DateTimeOffset now,
         BoxDimensions? box = null,
-        string? stationId = null)
+        string? stationId = null,
+        string? arrivalStationPoint = null,
+        Guid? arrivalCycleId = null)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(robotId))
         {
@@ -89,6 +99,8 @@ public sealed class PickTask
             BoxWidthMm = box?.WidthMm,
             BoxHeightMm = box?.HeightMm,
             StationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim(),
+            ArrivalStationPoint = string.IsNullOrWhiteSpace(arrivalStationPoint) ? null : arrivalStationPoint.Trim(),
+            ArrivalCycleId = arrivalCycleId,
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
@@ -218,7 +230,9 @@ public sealed class PickTask
         decimal? boxLengthMm = null,
         decimal? boxWidthMm = null,
         decimal? boxHeightMm = null,
-        string? stationId = null) => new()
+        string? stationId = null,
+        string? arrivalStationPoint = null,
+        Guid? arrivalCycleId = null) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -241,6 +255,8 @@ public sealed class PickTask
         BoxWidthMm = boxWidthMm,
         BoxHeightMm = boxHeightMm,
         StationId = stationId,
+        ArrivalStationPoint = arrivalStationPoint,
+        ArrivalCycleId = arrivalCycleId,
     };
 }
 
@@ -492,7 +508,8 @@ public sealed class PlaceTask
         string? palletCode,
         int totalLayers,
         int totalBoxes,
-        Guid? palletCycleId = null) => new()
+        Guid? palletCycleId = null,
+        int layerSequence = 0) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -522,5 +539,6 @@ public sealed class PlaceTask
         TotalLayers = totalLayers,
         TotalBoxes = totalBoxes,
         PalletCycleId = palletCycleId,
+        LayerSequence = layerSequence,
     };
 }
