@@ -67,7 +67,7 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
   await page.getByRole('button', { name: '码垛单据台账' }).click()
   const ordersLayout = await page.evaluate(() => {
     const dateInput = document.querySelector<HTMLInputElement>('input[type="date"]')
-    const select = document.querySelector<HTMLSelectElement>('.production-toolbar select')
+    const select = document.querySelector<HTMLSelectElement>('.filter-card select')
     return {
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       dateHeight: dateInput?.getBoundingClientRect().height ?? 0,

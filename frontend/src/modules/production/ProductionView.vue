@@ -727,39 +727,61 @@ watch(
     <p v-if="palletLoadWarning" class="production-message" role="status">{{ palletLoadWarning }}</p>
     <p v-if="notice" class="production-message" role="status">{{ notice }}</p>
 
-    <!-- 主视图 A：每日托盘码垛单据台账 -->
-    <section v-if="activeTab === 'orders'" class="card production-panel" aria-label="托盘码垛单据台账">
-      <div class="production-toolbar">
-        <label>
-          业务日期
-          <div class="date-filter">
-            <input v-model="orderBusinessDate" type="date" aria-label="业务日期" />
-            <IndustrialButton v-if="orderBusinessDate" size="compact" @click="orderBusinessDate = ''"
-              >全部日期</IndustrialButton
-            >
-          </div>
-        </label>
-        <label>
-          单据状态
-          <select v-model="orderStatus">
+    <!-- 筛选工具栏卡片：对齐 DESIGN.md §2.3 紧凑级 36px 标尺与设备日志页 filter-card 结构 -->
+    <section v-if="activeTab === 'orders'" class="card filter-card" aria-label="单据筛选">
+      <div class="filter-row">
+        <div class="filter-field">
+          <label class="filter-label" for="order-business-date">业务日期</label>
+          <input
+            id="order-business-date"
+            v-model="orderBusinessDate"
+            type="date"
+            class="filter-input"
+            aria-label="业务日期"
+          />
+          <IndustrialButton v-if="orderBusinessDate" size="compact" @click="orderBusinessDate = ''"
+            >全部日期</IndustrialButton
+          >
+        </div>
+
+        <div class="filter-field">
+          <label class="filter-label" for="order-status">单据状态</label>
+          <select id="order-status" v-model="orderStatus" class="filter-select">
             <option value="">全部状态</option>
             <option v-for="(label, id) in cycleStatuses" :key="id" :value="id">{{ label }}</option>
           </select>
-        </label>
-        <label>
-          托盘
-          <select v-model="orderPalletId">
+        </div>
+
+        <div class="filter-field">
+          <label class="filter-label" for="order-pallet">托盘</label>
+          <select id="order-pallet" v-model="orderPalletId" class="filter-select">
             <option value="">全部托盘</option>
             <option v-for="pallet in activePallets" :key="pallet.id" :value="pallet.id">
               {{ pallet.code }} · {{ pallet.name }}
             </option>
           </select>
-        </label>
-        <label class="keyword">
-          搜索
-          <input v-model="orderKeyword" placeholder="单据编号、托盘编码、成品或工位" />
-        </label>
+        </div>
+
+        <div class="filter-field search-field">
+          <label class="filter-label" for="order-keyword">搜索</label>
+          <input
+            id="order-keyword"
+            v-model="orderKeyword"
+            class="filter-input"
+            placeholder="单据编号、托盘编码、成品或工位"
+          />
+        </div>
       </div>
+    </section>
+
+    <!-- 主数据表格卡片：单据台账（对齐设备日志页 card__head + 内置分页结构） -->
+    <article v-if="activeTab === 'orders'" class="card data-card" aria-label="托盘码垛单据台账">
+      <header class="card__head data-card__head">
+        <div class="head-title">
+          <span>托盘码垛单据台账</span>
+          <span class="count-badge mono">{{ orderTotal }} 条</span>
+        </div>
+      </header>
       <p v-if="orderError" class="production-message" role="alert">
         {{ orderError }} <IndustrialButton size="compact" @click="refreshOrders">重试</IndustrialButton>
       </p>
@@ -802,53 +824,82 @@ watch(
           <span class="mono">{{ row.endedAt }}</span>
         </template>
       </DataTable>
-      <IndustrialPagination
-        v-if="orderTotal > 0"
-        :page="orderPage"
-        :page-size="orderPageSize"
-        :total="orderTotal"
-        @update:page="orderPage = $event"
-        @update:page-size="changeOrderPageSize"
-      />
-    </section>
+      <footer class="data-card__footer">
+        <IndustrialPagination
+          v-if="orderTotal > 0"
+          :page="orderPage"
+          :page-size="orderPageSize"
+          :total="orderTotal"
+          :loading="loadingOrders"
+          size="compact"
+          layout="full"
+          unit-label="单"
+          @update:page="orderPage = $event"
+          @update:page-size="changeOrderPageSize"
+        />
+      </footer>
+    </article>
 
-    <!-- 辅助视图 B：工位实时监控 -->
-    <section v-else class="card production-panel" aria-label="托盘工位">
-      <div class="production-toolbar">
-        <label
-          >工区
-          <select v-model="zone">
+    <!-- 工位监控筛选卡片：与单据台账保持同一 filter-card 结构 -->
+    <section v-if="activeTab === 'stations'" class="card filter-card" aria-label="工位筛选">
+      <div class="filter-row">
+        <div class="filter-field">
+          <label class="filter-label" for="station-zone">工区</label>
+          <select id="station-zone" v-model="zone" class="filter-select">
             <option value="">全部工区</option>
             <option v-for="item in zones" :key="item">{{ item }}</option>
-          </select></label
-        >
-        <label
-          >状态
-          <select v-model="state">
+          </select>
+        </div>
+
+        <div class="filter-field">
+          <label class="filter-label" for="station-state">状态</label>
+          <select id="station-state" v-model="state" class="filter-select">
             <option value="">全部状态</option>
             <option v-for="(label, id) in states" :key="id" :value="id">{{ label }}</option>
-          </select></label
-        >
-        <label class="keyword">搜索 <input v-model="keyword" placeholder="工位、托盘、成品或配方" /></label>
-        <div class="seg-pill" role="group" aria-label="工位视图">
-          <button
-            type="button"
-            :class="{ active: stationView === 'matrix' }"
-            :aria-pressed="stationView === 'matrix'"
-            @click="stationView = 'matrix'"
-          >
-            可视化矩阵
-          </button>
-          <button
-            type="button"
-            :class="{ active: stationView === 'table' }"
-            :aria-pressed="stationView === 'table'"
-            @click="stationView = 'table'"
-          >
-            高密度列表
-          </button>
+          </select>
+        </div>
+
+        <div class="filter-field search-field">
+          <label class="filter-label" for="station-keyword">搜索</label>
+          <input
+            id="station-keyword"
+            v-model="keyword"
+            class="filter-input"
+            placeholder="工位、托盘、成品或配方"
+          />
+        </div>
+
+        <div class="filter-actions">
+          <div class="seg-pill" role="group" aria-label="工位视图">
+            <button
+              type="button"
+              :class="{ active: stationView === 'matrix' }"
+              :aria-pressed="stationView === 'matrix'"
+              @click="stationView = 'matrix'"
+            >
+              可视化矩阵
+            </button>
+            <button
+              type="button"
+              :class="{ active: stationView === 'table' }"
+              :aria-pressed="stationView === 'table'"
+              @click="stationView = 'table'"
+            >
+              高密度列表
+            </button>
+          </div>
         </div>
       </div>
+    </section>
+
+    <!-- 工位数据卡片：矩阵与高密度列表共用同一外壳，保持卡片标题栏一致 -->
+    <article v-if="activeTab === 'stations'" class="card data-card" aria-label="托盘工位">
+      <header class="card__head data-card__head">
+        <div class="head-title">
+          <span>{{ stationView === 'matrix' ? '工位实时矩阵' : '托盘工位列表' }}</span>
+          <span class="count-badge mono">{{ filtered.length }} 个</span>
+        </div>
+      </header>
       <p v-if="error" class="production-message" role="alert">
         {{ error }} <IndustrialButton size="compact" @click="refreshList">重试</IndustrialButton>
       </p>
@@ -914,7 +965,7 @@ watch(
           ><span class="mono">{{ row.progress }}</span></template
         >
       </DataTable>
-    </section>
+    </article>
 
     <Teleport to="body">
       <!-- 新建码垛单据弹窗 -->
@@ -1365,10 +1416,109 @@ watch(
   height: var(--dps-control-height-dense, 28px);
 }
 
-.production-panel {
+/* ── 筛选工具栏卡片 ──
+   与设备日志页 filter-card 保持同一视觉与交互契约：独立卡片、标签与控件同行、
+   控件统一 36px 紧凑级标尺并置于 --dps-surface-2 辅助面。 */
+.filter-card {
   min-width: 0;
-  display: grid;
+  padding: 10px 14px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.filter-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dps-muted);
+  white-space: nowrap;
+}
+
+.filter-select,
+.filter-input {
+  min-height: var(--dps-input-height, 36px);
+  height: var(--dps-input-height, 36px);
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--dps-text);
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius);
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+
+.filter-select:focus,
+.filter-input:focus {
+  border-color: var(--dps-primary);
+}
+
+/* 搜索框吸收剩余宽度，并允许在窄视口自由收缩，防止撑裂筛选行 */
+.search-field {
+  flex: 1 1 180px;
+}
+
+.search-field .filter-input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 右侧动作区（视图切换胶囊）由 margin-left: auto 推到行尾 */
+.filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* ── 主数据表格卡片 ── */
+.data-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.data-card__head {
+  background: var(--dps-surface-2);
+}
+
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dps-text);
+}
+
+.count-badge {
+  font-size: 11px;
+  color: var(--dps-muted);
+  font-weight: 500;
+}
+
+/* 分页区：卡片底部独立区域，以上边框与表格内容分隔 */
+.data-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 
 /* 抽屉内部头部：左标题 + 右关闭按钮 */
@@ -1385,31 +1535,11 @@ watch(
   margin: 0;
 }
 
-.production-toolbar {
-  display: flex;
-  align-items: end;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 12px;
-}
-
-.production-toolbar label,
 .station-form label,
 .pallet-picker {
   display: grid;
   gap: 4px;
   min-width: 0;
-}
-
-.date-filter {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.keyword {
-  flex: 1 1 12rem;
 }
 
 .station-actions,
@@ -1533,8 +1663,6 @@ dd {
 
 .station-form input,
 .station-form select,
-.production-toolbar input,
-.production-toolbar select,
 .start-form input,
 .pallet-picker select,
 .station-drawer select {
