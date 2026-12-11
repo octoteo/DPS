@@ -131,13 +131,23 @@ internal sealed class InspectionOrchestrationWorker(
         {
             // 取料握手收尾成功：续派本箱已提交的放料任务。
             // 机械手状态 10 只带任务与区域，PickDone 回写是唯一可恢复的衔接点。
+            // 衔接信号必须绑定具体取料任务与到位周期：只带区域会让同区第二箱命中第一箱的幂等记录。
             using var pickDone = JsonDocument.Parse(dispatch.PayloadJson);
-            var pickArea = pickDone.RootElement.TryGetProperty("area", out var areaElement)
-                ? areaElement.GetString()
-                : null;
+            var root = pickDone.RootElement;
+            var pickArea = root.TryGetProperty("area", out var areaElement) ? areaElement.GetString() : null;
+            var pickBarcode = root.TryGetProperty("barcode", out var barcodeElement) ? barcodeElement.GetString() : null;
+            var pickCycle = root.TryGetProperty("cycleId", out var cycleElement) && cycleElement.TryGetGuid(out var parsedCycle)
+                ? parsedCycle
+                : (Guid?)null;
+            var pickTaskId = root.TryGetProperty("taskId", out var taskElement) && taskElement.TryGetGuid(out var parsedTask)
+                ? parsedTask
+                : (Guid?)null;
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.PickWritebackCompleted,
-                Area: pickArea), cancellationToken).ConfigureAwait(false);
+                Barcode: pickBarcode,
+                Area: pickArea,
+                RobotTaskId: pickTaskId,
+                CycleId: pickCycle), cancellationToken).ConfigureAwait(false);
         }
 
         if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
@@ -1083,6 +1093,104 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
+    /// <summary>
+    /// 恢复两路信号之间重启时仍然等待取料的本轮周期。
+    /// 输送线确认接收后可先撤销 DataReady 再发 PickRequest；若此时重启，两路电平都为低，
+    /// 只恢复高电平检查点会丢掉该周期，稍后的 PickRequest 将生成新 GUID 无法对上本箱数据。
+    /// </summary>
+    private async ValueTask RestoreOpenPickStationCyclesAsync(
+        Dictionary<string, Guid> pickStationCycles,
+        CancellationToken cancellationToken)
+    {
+        if (InspectionRepository is null)
+        {
+            return;
+        }
+        foreach (var station in new[] { "3028", "3032" })
+        {
+            if (pickStationCycles.ContainsKey(station))
+            {
+                continue;
+            }
+            var cycle = await InspectionRepository
+                .FindOpenArrivalCycleAsync($"Station{station}.Arrival", cancellationToken)
+                .ConfigureAwait(false);
+            if (cycle is null ||
+                cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone)
+            {
+                continue;
+            }
+            pickStationCycles[station] = cycle.CycleId;
+        }
+    }
+
+    /// <summary>
+    /// 周期性重试仍等待取料的本轮周期。
+    /// PLC 保持请求高电平期间不会再产生边沿通知，机械手忙碌被拒与「请求先于数据」两种场景
+    /// 都只能靠这里重新触发；重试序号让命令身份区别于首次，避免被幂等去重。
+    /// </summary>
+    private async ValueTask ReconcilePendingPickRequestsAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        Dictionary<string, Guid> pickStationCycles,
+        Dictionary<string, int> retryAttempts,
+        CancellationToken cancellationToken)
+    {
+        if (InspectionRepository is null)
+        {
+            return;
+        }
+        foreach (var station in new[] { "3028", "3032" })
+        {
+            if (!pickStationCycles.TryGetValue(station, out var cycleId))
+            {
+                continue;
+            }
+            var cycle = await InspectionRepository
+                .FindArrivalCycleAsync($"Station{station}.Arrival", cycleId, cancellationToken)
+                .ConfigureAwait(false);
+            if (cycle is null ||
+                cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDispatched
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone)
+            {
+                continue;
+            }
+            // 数据未到：等待 DataReady 补齐后由本轮或后续重试触发。
+            if (!cycle.HasData || string.IsNullOrWhiteSpace(cycle.Barcode))
+            {
+                continue;
+            }
+
+            var isAreaB = string.Equals(station, "3032", StringComparison.Ordinal);
+            var pickRequestPoint = isAreaB
+                ? ConveyorProfile.Station3032.PickRequest
+                : ConveyorProfile.Station3028.PickRequest;
+            var level = await deviceIo
+                .ReadAsync(conveyor, pickRequestPoint, FreshReadOptions, cancellationToken)
+                .ConfigureAwait(false);
+            if (level is not { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: true })
+            {
+                continue;
+            }
+
+            var attempt = retryAttempts.TryGetValue(station, out var previous) ? previous + 1 : 1;
+            retryAttempts[station] = attempt;
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.PickRequest,
+                Barcode: cycle.Barcode,
+                Area: isAreaB ? "Lower" : "Upper",
+                ConveyorPoint: pickRequestPoint.Key.ToString(),
+                CycleId: cycle.CycleId,
+                RetryAttempt: attempt), cancellationToken).ConfigureAwait(false);
+            // 每轮只推进一个工位，避免同轮同时抢占两区机械手。
+            break;
+        }
+    }
+
     private sealed record CameraTriggerPayload(Guid? QrCycleId);
 
     private sealed record RoutingTriggerPayload(Guid? RoutingCycleId, string? Barcode);
@@ -1127,6 +1235,10 @@ internal sealed class InspectionOrchestrationWorker(
         // 工位级到位周期：同一抓取位的 DataReady 与 PickRequest 必须共用同一个周期标识，
         // 分别按各自信号点位建周期会让两路信号永远无法汇合。
         var pickStationCycles = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        // 同一周期的取料重试计数：PLC 保持高电平期间不会再有边沿通知，
+        // 机械手忙碌或数据后到必须能发出可区分的重试信号。
+        var pickRetryAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var lastPickReconcileAt = DateTimeOffset.MinValue;
         var checkpoints = provider.GetService<IConveyorCheckpointReader>();
 
         var traces = new Dictionary<string, (string Station, string TraceId)>(StringComparer.Ordinal);
@@ -1145,6 +1257,7 @@ internal sealed class InspectionOrchestrationWorker(
                     traces.Clear();
                     activeRequests.Clear();
                     pickStationCycles.Clear();
+                    pickRetryAttempts.Clear();
                     foreach (var checkpoint in restored)
                     {
                         if (!checkpoint.High || !keys.Any(key => key.Key == checkpoint.Point))
@@ -1161,6 +1274,10 @@ internal sealed class InspectionOrchestrationWorker(
                             pickStationCycles[station] = cycleId;
                         }
                     }
+
+                    // 两路信号之间重启时可能全部为低电平，但库中仍有等待取料的本轮周期。
+                    // 只恢复高电平检查点会丢掉该周期，稍后的 PickRequest 将生成新 GUID 无法对上本箱数据。
+                    await RestoreOpenPickStationCyclesAsync(pickStationCycles, stoppingToken).ConfigureAwait(false);
                 }
 
                 var changes = deviceIo.ObserveAsync(conveyor, keys, stoppingToken);
@@ -1438,6 +1555,15 @@ internal sealed class InspectionOrchestrationWorker(
                         }
                         activeRequests.Remove(point);
                     }
+                }
+
+                // PLC 保持取料请求高电平期间订阅循环不会再有边沿通知：
+                // 机械手忙碌被拒或取料请求先于数据到达时，必须周期性重试，否则纸箱停在抓取位。
+                if (DateTimeOffset.UtcNow - lastPickReconcileAt >= TimeSpan.FromSeconds(1))
+                {
+                    lastPickReconcileAt = DateTimeOffset.UtcNow;
+                    await ReconcilePendingPickRequestsAsync(
+                        deviceIo, conveyor, pickStationCycles, pickRetryAttempts, stoppingToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

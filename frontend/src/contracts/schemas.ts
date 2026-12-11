@@ -1544,6 +1544,11 @@ export const CalibrationSavePayloadSchema = z.object({
   z: z.number(),
   r: z.number(),
   notes: z.string().nullable().optional(),
+  frameKind: z.enum(['LegacyTeachPoint', 'LocatingFaces']).nullable().optional(),
+  inwardUDeg: z.number().nullable().optional(),
+  inwardVDeg: z.number().nullable().optional(),
+  approachRDeg: z.number().nullable().optional(),
+  entrySwapLengthWidth: z.boolean().nullable().optional(),
 })
 
 export const DeviceSuctionCupStatusSchema = z.object({

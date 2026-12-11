@@ -17,6 +17,21 @@ public sealed record BoxDimensions(decimal LengthMm, decimal WidthMm, decimal He
 }
 
 /// <summary>
+/// 命令 5 派发前锁定的整箱放料规划。
+/// 取料前一次算出目标工位、托盘周期、箱位与预放/目标坐标，
+/// 持箱后直接据此下发命令 15，避免重规划时选到别的托盘或箱位。
+/// </summary>
+public sealed record PlacePlan(
+    string PalletStationId,
+    Guid? PalletCycleId,
+    PalletPositionSnapshot Position,
+    SpatialPoint4D PrePlaceCoord,
+    SpatialPoint4D TargetCoord,
+    int SuctionCups,
+    int TotalLayers,
+    int TotalBoxes);
+
+/// <summary>
 /// 取箱任务（PLZ-002/003/004）：与 PlaceTask 完全独立的状态、序号与审计。
 /// Robot 固定区域映射（ROB-001/002）：Robot1 只服务上层/Layer2，Robot2 只服务下层/Layer1。
 /// </summary>
@@ -59,6 +74,9 @@ public sealed class PickTask
     public string? ArrivalStationPoint { get; private set; }
     public Guid? ArrivalCycleId { get; private set; }
 
+    /// <summary>命令 5 前锁定的整箱放料规划；为空表示按持箱后现状重规划（历史路径）。</summary>
+    public PlacePlan? PlacePlan { get; private set; }
+
     public SpatialPoint4D PickCoord => new(PickCoordX, PickCoordY, PickCoordZ, PickCoordR);
 
     public static PickTask Create(
@@ -73,7 +91,8 @@ public sealed class PickTask
         BoxDimensions? box = null,
         string? stationId = null,
         string? arrivalStationPoint = null,
-        Guid? arrivalCycleId = null)
+        Guid? arrivalCycleId = null,
+        PlacePlan? placePlan = null)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(robotId))
         {
@@ -101,6 +120,7 @@ public sealed class PickTask
             StationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim(),
             ArrivalStationPoint = string.IsNullOrWhiteSpace(arrivalStationPoint) ? null : arrivalStationPoint.Trim(),
             ArrivalCycleId = arrivalCycleId,
+            PlacePlan = placePlan,
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
@@ -232,7 +252,8 @@ public sealed class PickTask
         decimal? boxHeightMm = null,
         string? stationId = null,
         string? arrivalStationPoint = null,
-        Guid? arrivalCycleId = null) => new()
+        Guid? arrivalCycleId = null,
+        PlacePlan? placePlan = null) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -257,6 +278,7 @@ public sealed class PickTask
         StationId = stationId,
         ArrivalStationPoint = arrivalStationPoint,
         ArrivalCycleId = arrivalCycleId,
+        PlacePlan = placePlan,
     };
 }
 

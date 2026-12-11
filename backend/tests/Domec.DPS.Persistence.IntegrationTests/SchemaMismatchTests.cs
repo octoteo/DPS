@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0052", exception.Message);
+        Assert.Contains("current is 0053", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0052 schema", exception.Message);
+        Assert.Contains("does not match the required 0053 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -170,7 +170,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
         // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion）。
-        const string currentVersion = "0052";
+        const string currentVersion = "0053";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -193,8 +193,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0052）。
-            Assert.Equal(52, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0053）。
+            Assert.Equal(53, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -204,7 +204,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(52, rowCountAfterRemigrate);
+            Assert.Equal(53, rowCountAfterRemigrate);
         }
     }
 

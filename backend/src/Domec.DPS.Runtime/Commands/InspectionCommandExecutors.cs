@@ -928,13 +928,46 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code, bom));
         }
 
+        // S2 定托：为空工位当场开单，使「工位号 + 托盘周期」在分流时即成对存在。
+        // 否则空工位到持箱后才开周期，期间换托无法被识别，容量预占也无处挂靠。
+        var target = candidates.GetValueOrDefault(decided.Route);
+        var reservedCycleId = target?.CurrentCycle?.Id;
+        if (target is { State: PalletStationState.Empty } && flow.Recipe is { } recipe &&
+            !string.IsNullOrWhiteSpace(flow.FinishedMaterialCode))
+        {
+            var materialCode = flow.FinishedMaterialCode!;
+            var stationVersion = target.StateVersion;
+            var material = materialRepository is null
+                ? null
+                : await materialRepository.FindByCodeAsync(materialCode, cancellationToken).ConfigureAwait(false);
+            var now = UtcNow();
+            var palletSnapshot = await PalletBindingHelper.ResolveOptionalActivePalletSnapshotAsync(
+                palletRepository, target.Configuration.PalletId, cancellationToken).ConfigureAwait(false);
+            var businessDate = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            target.StartCycle(
+                Guid.NewGuid(),
+                recipe,
+                new PalletCycleMaterial(material?.Id, materialCode, flow.FinishedMaterialName ?? material?.Name),
+                command.ActorUserId,
+                now,
+                stationVersion,
+                null,
+                businessDate,
+                palletSnapshot);
+            await productionRepository
+                .StartPalletCycleAsync(target, stationVersion, NextCursor(), cancellationToken)
+                .ConfigureAwait(false);
+            stationMatrixSynchronizer?.EnqueueStation(target);
+            reservedCycleId = target.CurrentCycle?.Id;
+        }
+
         var expectedVersion = flow.Version;
         flow.ApplyRouteDecision(
             decided.Route,
             policy!.PolicyVersion,
             UtcNow(),
-            candidates.GetValueOrDefault(decided.Route)?.Id,
-            candidates.GetValueOrDefault(decided.Route)?.CurrentCycle?.Id);
+            target?.Id,
+            reservedCycleId);
         var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
             WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, bom));
@@ -1136,10 +1169,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
         if (await inspectionRepository.HasUnfinishedTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false))
         {
-            var busyEvent = BuildEvent(
-                InspectionEventKinds.RobotBusy, flow.Id, "RobotBusy",
-                $"Robot '{robotId}' still has an unfinished task; new pick is rejected (PLZ-004).");
-            await inspectionRepository.TryCommitRoutingRejectionAsync(busyEvent, NextCursor(), cancellationToken).ConfigureAwait(false);
+            // 机械手忙碌：本轮请求保持待取，由订阅侧重试推进，避免纸箱停在抓取位。
+            // 重试只留一次忙碌事实，避免每秒重试刷出大量重复事件。
+            if (intent.RetryAttempt is null or 0)
+            {
+                var busyEvent = BuildEvent(
+                    InspectionEventKinds.RobotBusy, flow.Id, "RobotBusy",
+                    $"Robot '{robotId}' still has an unfinished task; new pick is deferred until the channel is free (PLZ-004).");
+                await inspectionRepository.TryCommitRoutingRejectionAsync(busyEvent, NextCursor(), cancellationToken).ConfigureAwait(false);
+            }
             return CommandExecutionResult.Completed();
         }
 
@@ -1167,7 +1205,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             planning.Box,
             flow.ReservedPalletStationId,
             arrival.Cycle?.StationPoint,
-            arrival.Cycle?.CycleId);
+            arrival.Cycle?.CycleId,
+            planning.PlacePlan);
         var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (taskSeq == 0)
         {
@@ -1184,7 +1223,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     private readonly record struct BoxPlanResolution(
         SpatialPoint4D? PickCoordinate,
         BoxDimensions? Box,
-        string? BlockDetail);
+        string? BlockDetail,
+        PlacePlan? PlacePlan = null);
 
     /// <summary>
     /// 命令 5 派发前完成整箱规划：
@@ -1250,8 +1290,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var cycle = target.CurrentCycle;
         if (cycle is null)
         {
-            // 空工位在持箱后才开托盘周期，此处无法锁定具体箱位；取料仍可执行，
-            // 但必须确认工位具备开工条件（配方与箱规可推导），箱位在持箱后锁定。
+            // S2 已在分流时为空工位开单；走到这里说明是历史在途箱（升级前已分流）。
+            // 缺周期时无法锁定箱位，按持箱后重规划处理，但仍要求配方可推导。
             if (flow.Recipe is null)
             {
                 return new BoxPlanResolution(
@@ -1283,7 +1323,17 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 $"PlaceCoordinateOutOfRange: 纸箱「{flow.Id}」在目标工位「{target.Id}」算出的预放位或目标位几何关系不成立（目标位低于承载面或预放位未高于目标位），已停止取料派发。请核对该工位标定与配方层高。");
         }
 
-        return new BoxPlanResolution(pickCoord.Coordinate, box, null);
+        // 命令 5 前锁定完整规划：持箱后按同一工位、同一周期、同一箱位下发命令 15。
+        var plan = new PlacePlan(
+            target.Id,
+            cycle.Id,
+            position,
+            placement.PrePlaceCoord,
+            placement.TargetCoord,
+            flow.DecideSuctionCups(),
+            flow.Recipe?.LayerCount ?? 0,
+            flow.Recipe?.TotalBoxes ?? 0);
+        return new BoxPlanResolution(pickCoord.Coordinate, box, null, plan);
     }
 
     private static bool DimensionsMatch(BoxDimensions left, BoxDimensions right) =>
@@ -1555,12 +1605,37 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return CommandExecutionResult.Completed();
         }
+
+        // 衔接信号必须能证明「本条就是刚完成取料的那一箱」：
+        // 取料任务须已完成（持箱事实与通道复位的前提），且放料任务属于同一纸箱。
+        if (intent.RobotTaskId is not Guid pickTaskId)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var pickTask = await inspectionRepository
+            .FindPickTaskAsync(pickTaskId, cancellationToken)
+            .ConfigureAwait(false);
+        if (pickTask is null || pickTask.Status != RobotTaskStatus.Done)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        if (!string.IsNullOrWhiteSpace(intent.Barcode) &&
+            !string.Equals(intent.Barcode, pickTask.Barcode, StringComparison.OrdinalIgnoreCase))
+        {
+            return CommandExecutionResult.Completed();
+        }
+
         var placeTask = await inspectionRepository
             .FindActivePlaceTaskForRobotAsync(robotId, cancellationToken)
             .ConfigureAwait(false);
         if (placeTask is null || placeTask.Status is not (RobotTaskStatus.Planned or RobotTaskStatus.Submitted))
         {
             // 尚无可派发的放料任务：放料重规划未完成时保持等待，不重复下发命令 15。
+            return CommandExecutionResult.Completed();
+        }
+        // 放料任务必须属于本次取料的那一箱，避免同区两箱串单后下发错误坐标。
+        if (!string.Equals(placeTask.Barcode, pickTask.Barcode, StringComparison.OrdinalIgnoreCase))
+        {
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
@@ -1613,6 +1688,44 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
         // 输送线 PickDone 必须在持箱事实提交之后回写，否则输送线会在机械手夹稳之前放行。
         var pickDonePlan = await TryWriteConveyorPickDoneAsync(intent, command, task, flow, cancellationToken).ConfigureAwait(false);
+
+        // 命令 5 前已锁定完整规划：目标工位与托盘周期都未变时，直接按锁定规划下发命令 15，
+        // 不再重新选托、选箱位、读标定，避免持箱后现场变化导致落到别的托盘。
+        if (task.PlacePlan is { PalletCycleId: Guid lockedCycleId } lockedPlan)
+        {
+            var lockedStation = await productionRepository
+                .FindPalletStationAsync(lockedPlan.PalletStationId, cancellationToken)
+                .ConfigureAwait(false);
+            if (lockedStation is not null && lockedStation.CurrentCycle?.Id == lockedCycleId)
+            {
+                var plannedPlaceTask = PlaceTask.Create(
+                    Guid.NewGuid(),
+                    flow.Id,
+                    area!.Value,
+                    robotId,
+                    lockedStation.Id,
+                    lockedStation.Configuration.RouteDomain,
+                    lockedPlan.Position,
+                    lockedPlan.PrePlaceCoord,
+                    lockedPlan.TargetCoord,
+                    lockedPlan.SuctionCups,
+                    UtcNow(),
+                    lockedStation.Id,
+                    lockedPlan.TotalLayers,
+                    lockedPlan.TotalBoxes,
+                    lockedCycleId);
+                var plannedFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+                var plannedFlowVersion = plannedFlow.Version;
+                plannedFlow.BeginPlacing(UtcNow(), lockedStation.Id);
+                var plannedTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
+                    plannedPlaceTask, plannedFlow, plannedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+                if (plannedTaskSeq != 0)
+                {
+                    return pickDonePlan
+                        ?? CommandExecutionResult.RequiresDispatch(WritePlaceTaskPlan(command, plannedPlaceTask, plannedTaskSeq));
+                }
+            }
+        }
 
         // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
@@ -2011,6 +2124,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             JsonSerializer.Serialize(new
             {
                 cycleId = cycle.CycleId,
+                taskId = task.Id,
                 barcode = flow.Id,
                 area = cycle.Area.ToString(),
                 decision = "Ok",

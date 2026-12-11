@@ -17,7 +17,12 @@ internal static class InspectionSignalIdentity
             intent.Area,
             intent.CycleId,
             intent.RobotTaskId,
-            barcode = intent.Kind == InspectionSignalKinds.MesEnriched ? intent.Barcode : null,
+            // 取料续派必须按纸箱区分：只按区域会让同区第二箱命中第一箱的幂等记录。
+            barcode = intent.Kind is InspectionSignalKinds.MesEnriched or InspectionSignalKinds.PickWritebackCompleted
+                ? intent.Barcode
+                : null,
+            // 同一周期的重试需要与首次不同的身份，否则机械手忙碌后的重试会被去重丢弃。
+            intent.RetryAttempt,
         });
         return new Guid(SHA256.HashData(identity).AsSpan(0, 16));
     }

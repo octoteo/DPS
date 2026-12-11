@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 230
+// Schemas: 231
 
 export type paths = {
   '/api/v1/materials': {
@@ -4463,6 +4463,14 @@ export type components = {
       /** Format: double */
       r: number | string
       notes?: null | string
+      frameKind?: components['schemas']['PickFrameKind']
+      /** Format: double */
+      inwardUDeg?: null | number
+      /** Format: double */
+      inwardVDeg?: null | number
+      /** Format: double */
+      approachRDeg?: null | number
+      entrySwapLengthWidth?: null | boolean
     }
     CalibrationSnapshotResponse: {
       stations: components['schemas']['PalletStationCalibrationResponse'][]
@@ -5880,6 +5888,8 @@ export type components = {
        */
       decimals: number | string
     }
+    /** @enum {string} */
+    PickFrameKind: 'LegacyTeachPoint' | 'LocatingFaces'
     PickPointCalibrationResponse: {
       area: string
       /** Format: double */
@@ -5896,6 +5906,14 @@ export type components = {
       updatedAt: string
       updatedBy: null | string
       notes: null | string
+      frameKind?: components['schemas']['PickFrameKind']
+      /** Format: double */
+      inwardUDeg?: null | number
+      /** Format: double */
+      inwardVDeg?: null | number
+      /** Format: double */
+      approachRDeg?: null | number
+      entrySwapLengthWidth?: null | boolean
     }
     ProblemDetails: {
       type?: null | string
@@ -6878,6 +6896,11 @@ export type CalibrationSavePayload = {
   z: number | string
   r: number | string
   notes?: string | null
+  frameKind?: PickFrameKind
+  inwardUDeg?: number | null
+  inwardVDeg?: number | null
+  approachRDeg?: number | null
+  entrySwapLengthWidth?: boolean | null
 }
 
 export type CalibrationSnapshotResponse = {
@@ -8030,6 +8053,8 @@ export type PeripheralTriggerResponse = {
   decimals?: number | string
 }
 
+export type PickFrameKind = 'LegacyTeachPoint' | 'LocatingFaces'
+
 export type PickPointCalibrationResponse = {
   area: string
   pickX: number | string
@@ -8040,6 +8065,11 @@ export type PickPointCalibrationResponse = {
   updatedAt: string
   updatedBy: string | null
   notes: string | null
+  frameKind?: PickFrameKind
+  inwardUDeg?: number | null
+  inwardVDeg?: number | null
+  approachRDeg?: number | null
+  entrySwapLengthWidth?: boolean | null
 }
 
 export type ProblemDetails = {

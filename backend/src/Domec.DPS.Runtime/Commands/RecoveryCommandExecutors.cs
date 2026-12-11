@@ -173,6 +173,15 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             ?? throw new DomainRuleException("PalletStationNotFound", $"PalletStation '{intent.PalletStationId}' was not found.");
         if (station.CurrentCycle is not { } cycle || !string.Equals(cycle.Material.Code, flow.FinishedMaterialCode, StringComparison.OrdinalIgnoreCase))
             throw new DomainRuleException("RecoveryMaterialMismatch", "箱体成品与工位当前托盘不一致，请核对实际码放并处理异常。");
+
+        // 人工补交必须与正常完成使用同一周期校验：
+        // 同一工位若已换上同成品的新托盘，按当前周期补交会把旧箱记到新托盘上。
+        if (task.PalletCycleId is Guid boundCycle && cycle.Id != boundCycle)
+        {
+            throw new DomainRuleException(
+                "RecoveryPalletCycleMismatch",
+                $"放料任务绑定托盘周期「{boundCycle}」，但工位「{station.Id}」当前周期为「{cycle.Id}」，判断为换托后仍在补交旧箱，已保留核对状态。请核对现场实际托盘与箱位后处理。");
+        }
         var expectedTaskVersion = task.Version;
         var expectedStationVersion = station.StateVersion;
         var expectedFlowVersion = flow.Version;

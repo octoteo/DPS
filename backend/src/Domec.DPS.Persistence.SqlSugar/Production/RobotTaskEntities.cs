@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Domec.DPS.Domain.Production;
 using SqlSugar;
 
@@ -6,6 +8,11 @@ namespace Domec.DPS.Persistence.SqlSugar.Production;
 [SugarTable("pick_tasks")]
 internal sealed class PickTaskEntity
 {
+    private static readonly JsonSerializerOptions PlanJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
     [SugarColumn(ColumnName = "task_id", IsPrimaryKey = true)] public string TaskId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "barcode")] public string Barcode { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "area")] public string Area { get; set; } = string.Empty;
@@ -34,6 +41,9 @@ internal sealed class PickTaskEntity
     [SugarColumn(ColumnName = "arrival_station_point", IsNullable = true)] public string? ArrivalStationPoint { get; set; }
     [SugarColumn(ColumnName = "arrival_cycle_id", IsNullable = true)] public string? ArrivalCycleId { get; set; }
 
+    // 命令 5 前锁定的整箱放料规划（JSON）：重启后命令 15 必须能按同一规划下发。
+    [SugarColumn(ColumnName = "planned_place_json", IsNullable = true)] public string? PlannedPlaceJson { get; set; }
+
     public static PickTaskEntity FromDomain(PickTask task) => new()
     {
         TaskId = task.Id.ToString("D"),
@@ -59,6 +69,7 @@ internal sealed class PickTaskEntity
         StationId = task.StationId,
         ArrivalStationPoint = task.ArrivalStationPoint,
         ArrivalCycleId = task.ArrivalCycleId?.ToString("D"),
+        PlannedPlaceJson = task.PlacePlan is null ? null : JsonSerializer.Serialize(task.PlacePlan, PlanJsonOptions),
     };
 
     public PickTask ToDomain() => PickTask.Rehydrate(
@@ -84,7 +95,8 @@ internal sealed class PickTaskEntity
         BoxHeightMm is { } height ? (decimal)height : null,
         StationId,
         ArrivalStationPoint,
-        string.IsNullOrWhiteSpace(ArrivalCycleId) ? null : Guid.Parse(ArrivalCycleId));
+        string.IsNullOrWhiteSpace(ArrivalCycleId) ? null : Guid.Parse(ArrivalCycleId),
+        string.IsNullOrWhiteSpace(PlannedPlaceJson) ? null : JsonSerializer.Deserialize<PlacePlan>(PlannedPlaceJson, PlanJsonOptions));
 
     private static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);

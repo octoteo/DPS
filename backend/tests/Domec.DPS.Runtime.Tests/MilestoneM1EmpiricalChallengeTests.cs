@@ -685,6 +685,74 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     }
 
     /// <summary>
+    /// 人工确认已放料必须与正常完成使用同一周期校验：
+    /// 同一工位换上同成品的新托盘后，补交旧任务不得把旧箱记到新周期上。
+    /// </summary>
+    [Fact]
+    public async Task RecoveryExecution_PlaceTask_ConfirmedPlaced_RejectsPalletCycleChange()
+    {
+        var recoveryRepo = new ChallengeMemoryRecoveryRepository();
+        var inspectionRepo = new ChallengeMemoryInspectionRepository();
+        var productionRepo = new ChallengeMemoryProductionRepository();
+        var timeProvider = new ChallengeMutableTimeProvider(BaseNow);
+        var versionClock = new ChallengeVersionClock();
+
+        var recipe = CreateTestPublishedRecipe(Guid.NewGuid());
+        var station = PalletStation.Create("A102", TestStationConfig("A102"), BaseNow);
+        station.SetPalletPresence(true, BaseNow, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", BaseNow, station.StateVersion);
+        productionRepo.Stations[station.Id] = station;
+
+        var executor = new RecoveryResolveTaskCommandExecutor(
+            recoveryRepo, inspectionRepo, productionRepo, versionClock, timeProvider);
+
+        var placeTaskId = Guid.NewGuid();
+        var barcode = "BOX-PLACE-SWAPPED";
+        var position = station.CurrentCycle!.Recipe.Positions.First(p => p.LayerNumber == 2);
+        var boundCycleId = station.CurrentCycle.Id;
+        var placeTask = PlaceTask.Create(
+            placeTaskId, barcode, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper,
+            position, SpatialPoint4D.Zero, SpatialPoint4D.Zero, 1, BaseNow,
+            palletCode: station.Id, totalLayers: 3, totalBoxes: 6, palletCycleId: boundCycleId);
+        placeTask.MarkSubmitted(802, BaseNow);
+        placeTask.MarkExecuting(BaseNow);
+        placeTask.MarkUnknown("Power loss while placing", BaseNow);
+        inspectionRepo.PlaceTasks[placeTaskId] = placeTask;
+
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Placing, BaseNow, station.CurrentCycle!.Recipe);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
+
+        // 现场已换托：同一工位换上同成品的新周期（按仓库重载后的新实例模拟）。
+        var swapped = PalletStation.Create("A102", TestStationConfig("A102"), BaseNow);
+        swapped.SetPalletPresence(true, BaseNow, swapped.StateVersion);
+        swapped.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", BaseNow, swapped.StateVersion);
+        productionRepo.Stations[station.Id] = swapped;
+
+        var recoveryCase = RecoveryCase.Open(
+            Guid.NewGuid(), RecoveryTargetKind.PlaceTask, placeTaskId.ToString("D"), barcode,
+            RecoveryReason.RobotTaskUnknown, "Pallet swapped", BaseNow);
+        recoveryRepo.CreatedCases.Add(recoveryCase);
+
+        var intent = new RecoveryResolveTaskIntent(
+            recoveryCase.Id,
+            nameof(RecoveryVerdict.ConfirmedPlaced),
+            PalletStationId: station.Id,
+            GlobalSequence: position.GlobalSequence);
+        var command = ProductionCommand.Create(
+            Guid.NewGuid(), CommandTypes.RecoveryResolveTask,
+            JsonSerializer.Serialize(intent, JsonOptions),
+            "hash", "operator", "corr-swap", "operator resolution", null, BaseNow);
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        // 周期不符必须拒绝补交，且不改写工位箱位与流程状态。
+        Assert.NotEqual(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.Equal("RecoveryPalletCycleMismatch", result.FailureCode);
+        Assert.Empty(station.CurrentCycle!.Placements);
+        Assert.Equal(LinePassStage.Placing, barcodeLabel.LineStage);
+    }
+
+    /// <summary>
     /// 【实证挑战 10】恶意/非法处置裁决的 Fail-Closed 安全拦截：
     /// 实证：若操作员对 PickTask 给出了 ConfirmedPlaced，或对 PlaceTask 给出了 ConfirmedStillAtPickStation，
     /// 执行器必须以 RecoveryVerdictMismatch 严厉拒绝，RecoveryCase 必须严格保持为 Open，禁止脏写！

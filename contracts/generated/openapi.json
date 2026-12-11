@@ -5052,6 +5052,36 @@
               "null",
               "string"
             ]
+          },
+          "frameKind": {
+            "$ref": "#/components/schemas/PickFrameKind"
+          },
+          "inwardUDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "inwardVDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "approachRDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "entrySwapLengthWidth": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -10639,6 +10669,13 @@
           }
         }
       },
+      "PickFrameKind": {
+        "enum": [
+          "LegacyTeachPoint",
+          "LocatingFaces"
+        ],
+        "type": "string"
+      },
       "PickPointCalibrationResponse": {
         "required": [
           "area",
@@ -10710,6 +10747,36 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "frameKind": {
+            "$ref": "#/components/schemas/PickFrameKind"
+          },
+          "inwardUDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "inwardVDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "approachRDeg": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "entrySwapLengthWidth": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

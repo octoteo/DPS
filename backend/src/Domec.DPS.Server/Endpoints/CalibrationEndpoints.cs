@@ -103,5 +103,10 @@ internal static class CalibrationEndpoints
             Version: item.Version,
             UpdatedAt: item.UpdatedAt,
             UpdatedBy: item.UpdatedBy,
-            Notes: item.Notes);
+            Notes: item.Notes,
+            FrameKind: Enum.Parse<Domec.DPS.Contracts.Calibration.PickFrameKind>(item.FrameKind.ToString(), ignoreCase: false),
+            InwardUDeg: item.InwardUDeg,
+            InwardVDeg: item.InwardVDeg,
+            ApproachRDeg: item.ApproachRDeg,
+            EntrySwapLengthWidth: item.EntrySwapLengthWidth);
 }

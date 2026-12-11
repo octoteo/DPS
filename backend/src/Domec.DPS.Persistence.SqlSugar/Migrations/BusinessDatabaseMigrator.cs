@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0052";
+    public const string CurrentVersion = "0053";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -186,7 +186,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "status", "version", "failure_detail", "created_at", "updated_at", "finished_at",
                 "pick_coord_x", "pick_coord_y", "pick_coord_z", "pick_coord_r", "suction_cups",
                 "box_length_mm", "box_width_mm", "box_height_mm", "station_id",
-                "arrival_station_point", "arrival_cycle_id",
+                "arrival_station_point", "arrival_cycle_id", "planned_place_json",
             ],
             ["place_tasks"] =
             [
@@ -2343,6 +2343,7 @@ internal sealed class BusinessDatabaseMigrator(
         new("0050", "Persist robot task coordinates and upgrade pick stations to locating-face frames", ReadEmbeddedMigration("0050_pick_station_frame_and_robot_task_coordinates.sql")),
             new("0051", "Link pick tasks to arrival cycles and persist place layer sequence", ReadEmbeddedMigration("0051_pick_arrival_link_and_layer_sequence.sql")),
             new("0052", "Bind the pallet cycle reserved at S2 routing", ReadEmbeddedMigration("0052_label_reserved_pallet_cycle.sql")),
+            new("0053", "Persist the place plan locked before pick dispatch", ReadEmbeddedMigration("0053_pick_task_place_plan.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

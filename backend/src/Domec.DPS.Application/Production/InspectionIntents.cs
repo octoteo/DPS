@@ -65,4 +65,10 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("cycleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CycleId = null,
     [property: JsonPropertyName("boxLengthMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxLengthMm = null,
     [property: JsonPropertyName("boxWidthMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxWidthMm = null,
-    [property: JsonPropertyName("boxHeightMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxHeightMm = null);
+    [property: JsonPropertyName("boxHeightMm"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BoxHeightMm = null,
+    /// <summary>
+    /// 同一到位周期的重试序号。
+    /// PLC 保持高电平期间订阅循环不会再产生新通知，机械手忙碌或数据后到必须有可区分的重试信号，
+    /// 否则命令 ID 与首次一致会被幂等去重。
+    /// </summary>
+    [property: JsonPropertyName("retryAttempt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RetryAttempt = null);

@@ -47,8 +47,9 @@ public sealed record CalibrationSaveIntent(
     decimal R,
     string? Notes = null,
     // 抓取位坐标基准语义；缺省保持历史示教点，不影响既有工位标定。
-    PickFrameKind FrameKind = PickFrameKind.LegacyTeachPoint,
+    // 可空：客户端未提交该字段时保持历史示教点语义，避免反序列化拒绝。
+    PickFrameKind? FrameKind = null,
     decimal? InwardUDeg = null,
     decimal? InwardVDeg = null,
     decimal? ApproachRDeg = null,
-    bool EntrySwapLengthWidth = false);
+    bool? EntrySwapLengthWidth = null);

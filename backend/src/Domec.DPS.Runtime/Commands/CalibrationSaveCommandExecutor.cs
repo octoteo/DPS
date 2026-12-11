@@ -50,7 +50,7 @@ internal sealed class CalibrationSaveCommandExecutor(
 
             // 更新实体坐标与审计信息（R 轴经运动学就近归一化）
             if (payload.TargetType == CalibrationTargetType.PickBaseline &&
-                payload.FrameKind == PickFrameKind.LocatingFaces)
+                payload.FrameKind is PickFrameKind.LocatingFaces)
             {
                 // 抓取位按定位面语义确认：写入三面交点、箱内方向与入口姿态
                 current.ConfirmLocatingFaces(
@@ -59,11 +59,11 @@ internal sealed class CalibrationSaveCommandExecutor(
                         payload.Y,
                         payload.Z,
                         payload.R,
-                        payload.FrameKind,
+                        payload.FrameKind!.Value,
                         payload.InwardUDeg,
                         payload.InwardVDeg,
                         payload.ApproachRDeg,
-                        payload.EntrySwapLengthWidth),
+                        payload.EntrySwapLengthWidth ?? false),
                     command.ActorUserId,
                     now,
                     payload.Notes);
