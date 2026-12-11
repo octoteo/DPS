@@ -291,6 +291,12 @@ public sealed record BarcodeLabelResponse(
 
     /// <summary>放料进行时的目标箱位序号（1 起）；尚未锁定箱位时为 null。</summary>
     public int? TargetBoxSequence { get; init; }
+
+    /// <summary>
+    /// 抓取位侧当前阻断与处置指引（如缺定位面标定）。
+    /// 与标签自身阻断原因分开携带，避免现场只看到空白却无法定位缺项。
+    /// </summary>
+    public string? PickStationBlockDetail { get; init; }
 };
 
 public sealed record BarcodeLabelPageResponse(

@@ -176,7 +176,12 @@ function weightText(flow: BarcodeLabel): string {
               <td>{{ flow.route ? routeLabels[flow.route] : '—' }}</td>
               <td class="mono">{{ flow.reservedPalletStationId ?? '—' }}</td>
               <td class="mono">{{ flow.targetBoxSequence ?? '—' }}</td>
-              <td>{{ flow.blockedReason ? blockedLabels[flow.blockedReason] : '—' }}</td>
+              <td>
+                {{ flow.blockedReason ? blockedLabels[flow.blockedReason] : '—' }}
+                <span v-if="flow.pickStationBlockDetail" class="mono block-detail">
+                  {{ flow.pickStationBlockDetail }}
+                </span>
+              </td>
               <td class="mono">{{ flow.updatedAt }}</td>
             </tr>
             <tr v-if="!loading && flows.length === 0">
@@ -269,6 +274,14 @@ function weightText(flow: BarcodeLabel): string {
   text-align: center;
   opacity: 0.7;
   padding: 1rem 0;
+}
+
+/* 抓取位阻断详情与标签阻断原因同格展示，避免两行挤占列宽。 */
+.block-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.85em;
+  opacity: 0.8;
 }
 
 .pager {

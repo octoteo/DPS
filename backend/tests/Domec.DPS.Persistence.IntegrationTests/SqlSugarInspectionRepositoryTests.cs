@@ -316,6 +316,60 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Place_task_layer_sequence_survives_reload_so_target_box_keeps_layer_scope()
+    {
+        // TargetBox 以层内箱序为准：第二层第 1 箱读回后仍应为 1，而不是全托第 9 箱。
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var recipes = _provider.GetRequiredService<IRecipeRepository>();
+        var recipe = await SavePublishedRecipeAsync(recipes);
+
+        var station = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(91), CancellationToken.None);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", Now, station.StateVersion);
+        await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(92), CancellationToken.None);
+
+        var flow = NewFlow("BOX-LAYER-SEQ-0001", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(93), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now);
+        await repository.UpdateBarcodeLabelSimpleAsync(routed, routedVersion, Cursor(94), CancellationToken.None);
+        var held = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        held.MarkHeldByRobot(Now);
+        var heldVersion = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.Version;
+        await repository.UpdateBarcodeLabelSimpleAsync(held, heldVersion, Cursor(95), CancellationToken.None);
+
+        var live = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var position = new PalletPositionSnapshot(
+            GlobalSequence: 9,
+            LayerNumber: 2,
+            PlacementId: Guid.NewGuid(),
+            LayerSequence: 1,
+            XMm: 0m,
+            YMm: 0m,
+            ZMm: 0m,
+            Rotation: Domec.DPS.Domain.Recipes.BoxRotation.Deg0,
+            LabelFace: "Front");
+        var placeTask = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", live.Id, live.Configuration.RouteDomain, position,
+            new SpatialPoint4D(1500m, 2400m, 900m, 0m),
+            new SpatialPoint4D(1500m, 2400m, 700m, 0m),
+            suctionCups: 2, Now, palletCode: "A101", totalLayers: 5, totalBoxes: 30, palletCycleId: live.CurrentCycle!.Id);
+        var submitting = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var submittingVersion = submitting.Version;
+        submitting.BeginPlacing(Now);
+        await repository.TryCommitPlaceTaskAsync(placeTask, submitting, submittingVersion, Cursor(96), CancellationToken.None);
+
+        var reloaded = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
+
+        Assert.Equal(9, reloaded.GlobalSequence);
+        Assert.Equal(1, reloaded.LayerSequence);
+        Assert.Equal(1, reloaded.TargetBox);
+    }
+
+    [Fact]
     public async Task Arrival_cycle_upsert_is_idempotent_for_same_station_and_cycle()
     {
         // 重订阅或 PLC 重发同轮 DataReady 时，首份数据事实不得被覆盖。

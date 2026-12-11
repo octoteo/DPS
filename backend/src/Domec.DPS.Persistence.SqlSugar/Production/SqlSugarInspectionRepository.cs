@@ -872,6 +872,19 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
     }
 
+    public ValueTask<ConveyorArrivalCycle?> FindCurrentArrivalCycleByBarcodeAsync(
+        string barcode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var closed = ArrivalCycleStatus.Closed.ToString();
+        var entity = database.Queryable<ConveyorArrivalCycleEntity>()
+            .Where(item => item.Barcode == barcode)
+            .Where(item => item.Status != closed)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Desc)
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
     public ValueTask<ConveyorArrivalCycle> UpsertArrivalDataAsync(
         ConveyorArrivalCycle cycle, CancellationToken cancellationToken)
     {

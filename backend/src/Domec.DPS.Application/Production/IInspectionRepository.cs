@@ -217,6 +217,13 @@ public interface IInspectionRepository
     ValueTask<ConveyorArrivalCycle?> FindOpenArrivalCycleAsync(string stationPoint, CancellationToken cancellationToken) =>
         ValueTask.FromResult<ConveyorArrivalCycle?>(null);
 
+    /// <summary>
+    /// 读取某箱当前未结案的抓取位到位周期。
+    /// 生产管理需要据此展示抓取位侧阻断（如缺定位面标定），否则现场只看到空白。
+    /// </summary>
+    ValueTask<ConveyorArrivalCycle?> FindCurrentArrivalCycleByBarcodeAsync(string barcode, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ConveyorArrivalCycle?>(null);
+
     /// <summary>彻底物理删除条码标签记录（生产运维/误建档清理）。</summary>
     ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(
         string barcode,

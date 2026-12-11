@@ -27,6 +27,7 @@ public sealed class BarcodeLabelEntity
     [SugarColumn(ColumnName = "raw_text", IsNullable = true)] public string? RawText { get; set; }
     [SugarColumn(ColumnName = "raw_metadata_json", IsNullable = true)] public string? RawMetadataJson { get; set; }
     [SugarColumn(ColumnName = "reserved_pallet_station_id", IsNullable = true)] public string? ReservedPalletStationId { get; set; }
+    [SugarColumn(ColumnName = "reserved_pallet_cycle_id", IsNullable = true)] public string? ReservedPalletCycleId { get; set; }
     [SugarColumn(ColumnName = "recipe_version_id", IsNullable = true)] public string? RecipeVersionId { get; set; }
     [SugarColumn(ColumnName = "recipe_snapshot_json", IsNullable = true)] public string? RecipeSnapshotJson { get; set; }
     [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
@@ -70,6 +71,7 @@ public sealed class BarcodeLabelEntity
         RawText = label.RawText,
         RawMetadataJson = label.Metadata.Count > 0 ? JsonSerializer.Serialize(label.Metadata, options) : null,
         ReservedPalletStationId = label.ReservedPalletStationId,
+        ReservedPalletCycleId = label.ReservedPalletCycleId?.ToString("D"),
         RecipeVersionId = label.Recipe?.RecipeVersionId.ToString("D"),
         RecipeSnapshotJson = label.Recipe is not null ? JsonSerializer.Serialize(label.Recipe, options) : null,
         WeightUnit = label.WeightUnit,
@@ -138,7 +140,8 @@ public sealed class BarcodeLabelEntity
         Parse(UpdatedAt),
         ParseNullable(EndedAt),
         Version,
-        ReservedPalletStationId);
+        ReservedPalletStationId,
+        string.IsNullOrWhiteSpace(ReservedPalletCycleId) ? null : Guid.Parse(ReservedPalletCycleId));
 
     internal static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);

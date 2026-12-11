@@ -76,6 +76,32 @@ public sealed class RoutingDecisionTests
     }
 
     [Fact]
+    public void Route_decision_binds_the_pallet_cycle_so_a_pallet_swap_is_detectable()
+    {
+        var flow = PublishedWeighedFlow();
+        flow.BeginRouting(Now.AddMinutes(1));
+        var cycleId = Guid.NewGuid();
+
+        flow.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now.AddMinutes(2), "A101", cycleId);
+
+        // S2 必须同时绑定工位号与当时托盘周期：只绑工位号时，换托后无法识别周期变化。
+        Assert.Equal("A101", flow.ReservedPalletStationId);
+        Assert.Equal(cycleId, flow.ReservedPalletCycleId);
+    }
+
+    [Fact]
+    public void Route_decision_without_cycle_still_binds_the_station()
+    {
+        var flow = PublishedWeighedFlow();
+        flow.BeginRouting(Now.AddMinutes(1));
+
+        flow.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now.AddMinutes(2), "A101");
+
+        Assert.Equal("A101", flow.ReservedPalletStationId);
+        Assert.Null(flow.ReservedPalletCycleId);
+    }
+
+    [Fact]
     public void Unconfigured_policy_is_never_routable_and_neither_is_a_missing_domain()
     {
         var unconfigured = Assert.IsType<RoutingDecisionOutcome.NotRoutable>(

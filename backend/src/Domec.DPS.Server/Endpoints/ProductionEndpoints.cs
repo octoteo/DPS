@@ -274,7 +274,17 @@ internal static class ProductionEndpoints
                     or DomainProduction.RobotTaskStatus.Done)
                 .OrderByDescending(task => task.CreatedAt)
                 .FirstOrDefault();
-            items.Add(current is null ? view : view with { TargetBoxSequence = current.GlobalSequence });
+            // 抓取位侧阻断（如缺定位面标定）不在标签自身字段上，必须单独投影，否则现场看到空白。
+            var arrival = await repository
+                .FindCurrentArrivalCycleByBarcodeAsync(label.Id, cancellationToken)
+                .ConfigureAwait(false);
+            items.Add(view with
+            {
+                TargetBoxSequence = current?.GlobalSequence,
+                PickStationBlockDetail = arrival is { Status: DomainProduction.ArrivalCycleStatus.Blocked }
+                    ? arrival.BlockDetail ?? arrival.BlockedReason
+                    : null,
+            });
         }
 
         return Results.Ok(new BarcodeLabelPageResponse(

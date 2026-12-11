@@ -38,6 +38,12 @@ public sealed class BarcodeLabel
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public string? ReservedPalletStationId { get; private set; }
+
+    /// <summary>
+    /// S2 分流时绑定的托盘周期。
+    /// 同一工位换托后周期会变化，放料前必须用它识别「绑定托已换掉」而不是静默沿用新托。
+    /// </summary>
+    public Guid? ReservedPalletCycleId { get; private set; }
     public RecipeProductionSnapshot? Recipe { get; private set; }
     public string? WeightUnit { get; private set; }
     public DeviceQuality WeightQuality { get; private set; }
@@ -674,7 +680,12 @@ public sealed class BarcodeLabel
         return true;
     }
 
-    public void ApplyRouteDecision(PalletRoute route, string routingPolicyVersion, DateTimeOffset now, string? reservedPalletStationId = null)
+    public void ApplyRouteDecision(
+        PalletRoute route,
+        string routingPolicyVersion,
+        DateTimeOffset now,
+        string? reservedPalletStationId = null,
+        Guid? reservedPalletCycleId = null)
     {
         if (LineStage != LinePassStage.Routing)
         {
@@ -684,6 +695,7 @@ public sealed class BarcodeLabel
         }
         Route = route;
         ReservedPalletStationId = reservedPalletStationId;
+        ReservedPalletCycleId = reservedPalletCycleId;
         RoutingPolicyVersion = routingPolicyVersion;
         LineStage = LinePassStage.RouteCommitted;
         UpdatedAt = now;
@@ -850,7 +862,8 @@ public sealed class BarcodeLabel
         DateTimeOffset updatedAt,
         DateTimeOffset? endedAt,
         long version,
-        string? reservedPalletStationId = null)
+        string? reservedPalletStationId = null,
+        Guid? reservedPalletCycleId = null)
     {
         return new BarcodeLabel
         {
@@ -872,6 +885,7 @@ public sealed class BarcodeLabel
             Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
 
             ReservedPalletStationId = reservedPalletStationId,
+            ReservedPalletCycleId = reservedPalletCycleId,
             Recipe = recipe,
             WeightUnit = weightUnit,
             WeightQuality = weightQuality,

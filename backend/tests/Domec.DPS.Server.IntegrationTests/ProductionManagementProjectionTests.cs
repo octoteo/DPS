@@ -66,6 +66,65 @@ public sealed class ProductionManagementProjectionTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task LabelList_ShowsPickStationBlockDetailWhenArrivalCycleBlocked()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        await factory.SeedOperatorAsync(UserName, Password, includeInspectionRead: true);
+        var client = await CreateClientAsync(factory);
+
+        var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
+        var barcode = await SeedRoutedLabelAsync(inspection, "BOX-BLOCKED-1");
+        var cycleId = Guid.NewGuid();
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(),
+            "CONVEYOR-01",
+            "Station3028.PickRequest",
+            "3028",
+            DomainPalletRoute.Upper,
+            cycleId,
+            barcode,
+            grossWeightKg: 12m,
+            netWeightKg: 11m,
+            boxLengthMm: 600m,
+            boxWidthMm: 400m,
+            boxHeightMm: 300m,
+            qualityFlag: null,
+            DateTimeOffset.UtcNow);
+        var stored = await inspection.UpsertArrivalDataAsync(cycle, CancellationToken.None);
+        var expectedVersion = stored.Version;
+        stored.Block(
+            "PickPlanningBlocked",
+            "PickBaselineFrameUnconfirmed: 抓取位「A 区」尚未确认定位面，请先在标定管理中完成定位面确认。",
+            DateTimeOffset.UtcNow);
+        await inspection.UpdateArrivalCycleAsync(stored, expectedVersion, CancellationToken.None);
+
+        var page = await client.GetFromJsonAsync<BarcodeLabelPageResponse>(
+            $"/api/v1/labels?keyword={barcode}");
+
+        Assert.NotNull(page);
+        var shown = Assert.Single(page!.Items);
+        Assert.Contains("PickBaselineFrameUnconfirmed", shown.PickStationBlockDetail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LabelList_WithoutArrivalCycle_HasNoPickStationBlockDetail()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        await factory.SeedOperatorAsync(UserName, Password, includeInspectionRead: true);
+        var client = await CreateClientAsync(factory);
+
+        var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
+        var barcode = await SeedRoutedLabelAsync(inspection, "BOX-CLEAN-1");
+
+        var page = await client.GetFromJsonAsync<BarcodeLabelPageResponse>(
+            $"/api/v1/labels?keyword={barcode}");
+
+        Assert.NotNull(page);
+        var shown = Assert.Single(page!.Items);
+        Assert.Null(shown.PickStationBlockDetail);
+    }
+
     private static async Task<HttpClient> CreateClientAsync(DpsWebApplicationFactory factory)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions

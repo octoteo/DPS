@@ -929,7 +929,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var expectedVersion = flow.Version;
-        flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow(), candidates.GetValueOrDefault(decided.Route)?.Id);
+        flow.ApplyRouteDecision(
+            decided.Route,
+            policy!.PolicyVersion,
+            UtcNow(),
+            candidates.GetValueOrDefault(decided.Route)?.Id,
+            candidates.GetValueOrDefault(decided.Route)?.CurrentCycle?.Id);
         var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
             WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, bom));
@@ -1138,28 +1143,28 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        // 整箱规划：缺定位面标定、箱高或目标工位标定时，必须在派发前阻断并指明缺项。
-        var pickCoord = await ResolvePickCoordinateAsync(area.Value, flow, cancellationToken).ConfigureAwait(false);
-        if (pickCoord.Coordinate is null)
+        // 整箱规划：缺定位面标定、箱高、目标箱位或目标工位标定时，必须在派发前阻断并指明缺项。
+        // 命令 5 一旦下发机械手就会动作，此时才发现缺项会留下已持箱却无放料任务的机械手。
+        var planning = await ResolveBoxPlanBeforePickAsync(area.Value, flow, arrival.Cycle, cancellationToken).ConfigureAwait(false);
+        if (planning.BlockDetail is not null)
         {
-            await BlockArrivalCycleAsync(arrival.Cycle, "PickPlanningBlocked", pickCoord.BlockDetail!, cancellationToken).ConfigureAwait(false);
-            return await RejectPickRequestAsync(command, barcode, pickCoord.BlockDetail!, cancellationToken).ConfigureAwait(false);
+            await BlockArrivalCycleAsync(arrival.Cycle, "PickPlanningBlocked", planning.BlockDetail, cancellationToken).ConfigureAwait(false);
+            return await RejectPickRequestAsync(command, barcode, planning.BlockDetail, cancellationToken).ConfigureAwait(false);
         }
 
         var expectedFlowVersion = flow.Version;
         flow.BeginPicking(UtcNow());
         var suctionCups = flow.DecideSuctionCups();
-        var box = flow.BoxDimensions;
         var task = PickTask.Create(
             Guid.NewGuid(),
             flow.Id,
             area.Value,
             robotId,
             0,
-            pickCoord.Coordinate.Value,
+            planning.PickCoordinate!.Value,
             suctionCups,
             UtcNow(),
-            box,
+            planning.Box,
             flow.ReservedPalletStationId,
             arrival.Cycle?.StationPoint,
             arrival.Cycle?.CycleId);
@@ -1171,6 +1176,120 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         await MarkArrivalPickConsumedAsync(arrival.Cycle, cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(WritePickTaskPlan(command, task, taskSeq));
     }
+
+    /// <summary>
+    /// 命令 5 派发前的整箱规划校验结果。
+    /// <see cref="BlockDetail"/> 非空表示必须停在派发前。
+    /// </summary>
+    private readonly record struct BoxPlanResolution(
+        SpatialPoint4D? PickCoordinate,
+        BoxDimensions? Box,
+        string? BlockDetail);
+
+    /// <summary>
+    /// 命令 5 派发前完成整箱规划：
+    /// 1. 取料坐标用本箱有效尺寸（优先本轮实测）计算；
+    /// 2. 本轮读数与已绑定包装规格冲突时保留两份读数并提示核对；
+    /// 3. 目标箱位、目标工位标定与预放/目标坐标必须可算出并通过作业范围校验。
+    /// </summary>
+    private async ValueTask<BoxPlanResolution> ResolveBoxPlanBeforePickAsync(
+        PalletRoute area,
+        BarcodeLabel flow,
+        ConveyorArrivalCycle? arrival,
+        CancellationToken cancellationToken)
+    {
+        var stationLabel = area == PalletRoute.Upper ? "A 区抓取位（3028）" : "B 区抓取位（3032）";
+
+        // 本轮实测优先；缺实测退回已绑定包装规格。
+        var measured = arrival?.Box;
+        var bound = flow.BoxDimensions;
+        if (measured is not null && bound is not null && !DimensionsMatch(measured, bound))
+        {
+            return new BoxPlanResolution(
+                null,
+                null,
+                $"PickDimensionConflict: 纸箱「{flow.Id}」在{stationLabel}的本轮实测尺寸 {measured.LengthMm}×{measured.WidthMm}×{measured.HeightMm} mm 与已绑定包装规格 {bound.LengthMm}×{bound.WidthMm}×{bound.HeightMm} mm 不一致，已停止取料派发。请核对实物箱规与物料清单后人工处置。");
+        }
+        var box = measured ?? bound;
+        if (box is null)
+        {
+            return new BoxPlanResolution(
+                null,
+                null,
+                $"BoxDimensionRequired: 纸箱「{flow.Id}」在{stationLabel}缺少完整有效箱规，无法计算取料高度与目标位下探高度，已停止取料派发。请核对包装规格与物料清单箱规。");
+        }
+
+        var pickCoord = await ResolvePickCoordinateAsync(area, flow, box, cancellationToken).ConfigureAwait(false);
+        if (pickCoord.Coordinate is null)
+        {
+            return new BoxPlanResolution(null, box, pickCoord.BlockDetail);
+        }
+
+        // 目标箱位与目标工位标定必须此刻可算，否则不允许机械手先持箱。
+        var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+        var inFlight = await ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
+        var target = _stationAllocator.SelectTarget(area, flow, stations, inFlight, CanEnter);
+        if (target is null)
+        {
+            return new BoxPlanResolution(
+                null,
+                box,
+                $"PlaceTargetUnavailable: 纸箱「{flow.Id}」在 {area} 区暂无可放置的目标托盘工位，已停止取料派发。请核对工位在位、容量与调度模式后重试。");
+        }
+        var targetCalibration = calibrationRepository is null
+            ? null
+            : await calibrationRepository.GetByStationAsync(target.Id, cancellationToken).ConfigureAwait(false);
+        if (targetCalibration is null)
+        {
+            return new BoxPlanResolution(
+                null,
+                box,
+                $"StationCalibrationMissing: 目标工位「{target.Id}」缺少托盘原点标定，已停止取料派发。请在标定管理中完成该工位标定。");
+        }
+
+        var cycle = target.CurrentCycle;
+        if (cycle is null)
+        {
+            // 空工位在持箱后才开托盘周期，此处无法锁定具体箱位；取料仍可执行，
+            // 但必须确认工位具备开工条件（配方与箱规可推导），箱位在持箱后锁定。
+            if (flow.Recipe is null)
+            {
+                return new BoxPlanResolution(
+                    null,
+                    box,
+                    $"RecipeRequired: 纸箱「{flow.Id}」缺少已发布配方，无法推导目标箱位，已停止取料派发。请核对配方发布状态。");
+            }
+            return new BoxPlanResolution(pickCoord.Coordinate, box, null);
+        }
+
+        var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)
+            .FirstOrDefault(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
+        if (position is null)
+        {
+            return new BoxPlanResolution(
+                null,
+                box,
+                $"PlacementExhausted: 目标工位「{target.Id}」当前托盘周期已无可用箱位，已停止取料派发。请核对托盘容量与换托状态。");
+        }
+
+        var placement = PalletKinematics.CalculatePlacement(
+            targetCalibration.Origin, position, box.HeightMm, PalletKinematics.DefaultSafeDeltaZ);
+        if (placement.TargetCoord.Z < targetCalibration.Origin.Z0 ||
+            placement.PrePlaceCoord.Z <= placement.TargetCoord.Z)
+        {
+            return new BoxPlanResolution(
+                null,
+                box,
+                $"PlaceCoordinateOutOfRange: 纸箱「{flow.Id}」在目标工位「{target.Id}」算出的预放位或目标位几何关系不成立（目标位低于承载面或预放位未高于目标位），已停止取料派发。请核对该工位标定与配方层高。");
+        }
+
+        return new BoxPlanResolution(pickCoord.Coordinate, box, null);
+    }
+
+    private static bool DimensionsMatch(BoxDimensions left, BoxDimensions right) =>
+        Math.Abs(left.LengthMm - right.LengthMm) <= 1m &&
+        Math.Abs(left.WidthMm - right.WidthMm) <= 1m &&
+        Math.Abs(left.HeightMm - right.HeightMm) <= 1m;
 
     /// <summary>
     /// 取料请求与本轮到料数据汇合结果。
@@ -1355,6 +1474,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     private async ValueTask<PickCoordinateResolution> ResolvePickCoordinateAsync(
         PalletRoute area,
         BarcodeLabel flow,
+        BoxDimensions? box,
         CancellationToken cancellationToken)
     {
         var stationLabel = area == PalletRoute.Upper ? "A 区抓取位（3028）" : "B 区抓取位（3032）";
@@ -1372,7 +1492,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 $"PickBaselineFrameUnconfirmed: 纸箱「{flow.Id}」在{stationLabel}的标定仍为历史示教点语义，未按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认，已停止取料派发。请先在标定管理中完成定位面确认。");
         }
 
-        var box = flow.BoxDimensions;
         if (box is null)
         {
             return PickCoordinateResolution.Blocked(
@@ -1516,17 +1635,25 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var openingCycle = target.State == PalletStationState.Empty;
         var stationVersion = target.StateVersion;
 
-        // S2 已在扫码时绑定具体托盘周期；持箱后若实际落点与绑定不一致，必须记录改派原因，
+        // S2 已在扫码时绑定具体托盘周期；持箱后若实际落点或周期与绑定不一致，必须记录改派原因，
         // 而不是静默换托——否则生产单据会指向一个操作员没有预期的托盘。
         var boundStationId = flow.ReservedPalletStationId;
-        if (!string.IsNullOrEmpty(boundStationId) &&
-            !string.Equals(boundStationId, target.Id, StringComparison.OrdinalIgnoreCase))
+        var boundCycleId = flow.ReservedPalletCycleId;
+        var stationChanged = !string.IsNullOrEmpty(boundStationId) &&
+            !string.Equals(boundStationId, target.Id, StringComparison.OrdinalIgnoreCase);
+        var cycleChanged = boundCycleId is Guid reserved &&
+            target.CurrentCycle is { } liveCycle && liveCycle.Id != reserved;
+        if (stationChanged || cycleChanged)
         {
             var reallocation = BuildEvent(
                 InspectionEventKinds.PickStationReallocated,
                 flow.Id,
                 "PickStationReallocated",
-                $"纸箱「{flow.Id}」S2 绑定的托盘工位「{boundStationId}」在持箱后不可用，已改派至「{target.Id}」，请核对改派原因。");
+                $"纸箱「{flow.Id}」S2 绑定的托盘" +
+                (cycleChanged ? $"周期「{boundCycleId}」已换托" : string.Empty) +
+                (stationChanged && cycleChanged ? "且" : string.Empty) +
+                (stationChanged ? $"工位「{boundStationId}」不可用" : string.Empty) +
+                $"，已改派至「{target.Id}」（当前周期「{target.CurrentCycle?.Id}」），请核对改派原因。");
             var recorded = await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null, null, reallocation, NextCursor(), cancellationToken).ConfigureAwait(false);
             if (!recorded)
@@ -1700,6 +1827,21 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var station = await productionRepository.FindPalletStationAsync(task.PalletStationId, cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("PalletStationNotFound", $"PalletStation '{task.PalletStationId}' was not found.");
         var expectedStationVersion = station.StateVersion;
+
+        // 任务绑定周期必须与工位当前周期一致：换托后仍按旧箱位提交会把箱子记到新托盘上。
+        if (task.PalletCycleId is Guid boundCycle &&
+            (station.CurrentCycle is null || station.CurrentCycle.Id != boundCycle))
+        {
+            var mismatch = BuildEvent(
+                InspectionEventKinds.PlaceTargetUnavailable,
+                flow.Id,
+                "PlaceTargetUnavailable",
+                $"纸箱「{flow.Id}」的放料任务绑定托盘周期「{boundCycle}」，但工位「{station.Id}」当前周期为「{station.CurrentCycle?.Id}」，判断为换托后仍在按旧箱位提交，已停止码放提交。请核对现场托盘与机械手状态后人工处置。");
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null, mismatch, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
         // Place Done 成功证据：任务进入 Done 终态（PLZ-004），否则机器人永久占用（PLZ-003/004）。
         task.MarkDone(UtcNow());
         station.RecordPlacement(task.GlobalSequence, UtcNow(), expectedStationVersion);

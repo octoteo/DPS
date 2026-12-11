@@ -250,6 +250,8 @@ export interface BarcodeLabel {
   reservedPalletStationId: string | null
   /** 放料进行时的目标箱位序号；尚未锁定箱位时为 null。 */
   targetBoxSequence: number | null
+  /** 抓取位侧当前阻断与处置指引（如缺定位面标定）。 */
+  pickStationBlockDetail: string | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null

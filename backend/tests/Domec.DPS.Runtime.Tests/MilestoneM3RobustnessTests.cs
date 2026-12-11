@@ -538,7 +538,11 @@ public sealed class MilestoneM3RobustnessTests
         var flow = SeedRoutedUpperFlow(inspectionRepo, "BOX-JOIN-OK");
         var cycleId = Guid.NewGuid();
         await SeedArrivalAsync(inspectionRepo, "BOX-JOIN-OK", cycleId);
-        var executor = CreateSignalExecutor(inspectionRepo, calibrationRepository: LocatingFrameCalibrations());
+        // 命令 5 派发前必须能算目标箱位，因此需要可接箱的目标工位。
+        var productionRepo = new M3MemoryProductionRepository();
+        productionRepo.SeedEmptyUpperStation();
+        var executor = CreateSignalExecutor(
+            inspectionRepo, productionRepo, calibrationRepository: LocatingFrameCalibrations());
 
         var request = CreateCommand(new InspectionSignalIntent(
             InspectionSignalKinds.PickRequest,
@@ -626,9 +630,13 @@ public sealed class MilestoneM3RobustnessTests
 
     private static async Task SeedArrivalAsync(M3MemoryInspectionRepository repo, string barcode, Guid cycleId)
     {
+        // 本轮实测尺寸必须与本箱已绑定包装规格一致，否则按设计停在派发前。
+        var box = repo.Flows.TryGetValue(barcode, out var seeded) && seeded.BoxDimensions is { } dims
+            ? dims
+            : BoxDimensions.TryCreate(600m, 400m, 300m)!;
         var cycle = ConveyorArrivalCycle.RecordDataReady(
             Guid.NewGuid(), "PLC-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
-            barcode, 12m, 11m, 600m, 400m, 300m, null, Now);
+            barcode, 12m, 11m, box.LengthMm, box.WidthMm, box.HeightMm, null, Now);
         await repo.UpsertArrivalDataAsync(cycle, CancellationToken.None);
     }
 
@@ -647,7 +655,12 @@ public sealed class MilestoneM3RobustnessTests
             ValueTask.FromResult<PalletStationCalibration?>(null);
 
         public ValueTask<PalletStationCalibration?> GetByStationAsync(string stationId, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<PalletStationCalibration?>(null);
+            // 命令 5 派发前必须能算出目标箱位与目标坐标，因此目标工位需要有效的托盘原点标定。
+            ValueTask.FromResult<PalletStationCalibration?>(
+                stationId.StartsWith("A", StringComparison.OrdinalIgnoreCase)
+                    ? PalletStationCalibration.CreateStation(
+                        stationId, new StationOrigin(0m, 0m, 300m, 0m), "engineer", Now)
+                    : null);
 
         public ValueTask<PalletStationCalibration?> GetPickBaselineAsync(PalletRoute area, CancellationToken cancellationToken) =>
             ValueTask.FromResult(area == PalletRoute.Upper ? _upper : null);
@@ -857,6 +870,20 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ConcurrentDictionary<string, PalletStation> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>预置一个可接箱的空托盘工位，供「取料派发前必须能算出目标箱位」的用例使用。</summary>
+        public void SeedEmptyUpperStation(string stationId = "A101")
+        {
+            var station = PalletStation.Create(stationId, UpperStationConfig(stationId), Now);
+            station.SetPalletPresence(true, Now, station.StateVersion);
+            Stations[station.Id] = station;
+        }
+
+        private static PalletStationConfiguration UpperStationConfig(string id)
+        {
+            var index = Domec.DPS.Runtime.Devices.PalletStationIndexMap.GetIndex(id);
+            return new(PalletRouteDomain.Upper, "A", index, index, true, PalletDispatchMode.Auto, null, Guid.NewGuid());
+        }
 
         public ValueTask<PalletStation?> FindPalletStationAsync(string palletStationId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Stations.TryGetValue(palletStationId, out var s) ? s : null);

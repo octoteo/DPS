@@ -4218,6 +4218,8 @@ export type components = {
        * @description 放料进行时的目标箱位序号（1 起）；尚未锁定箱位时为 null。
        */
       targetBoxSequence: null | number
+      /** @description 抓取位侧当前阻断与处置指引（如缺定位面标定）。 */
+      pickStationBlockDetail: null | string
       createdBy: null | string
       /** Format: date-time */
       createdAt: string
@@ -6694,6 +6696,7 @@ export type BarcodeLabelResponse = {
   blockDetail: string | null
   reservedPalletStationId: string | null
   targetBoxSequence: number | null
+  pickStationBlockDetail: string | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null
