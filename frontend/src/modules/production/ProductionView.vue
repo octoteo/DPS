@@ -196,7 +196,7 @@ const orderRows = computed(() =>
     recipe: cycle.recipe.recipeCode,
     progress: `${String(cycle.totalPlacedCount)}/${String(cycle.recipe.totalBoxes)} 箱 · ${String(cycle.currentLayer)}/${String(cycle.recipe.layerCount)} 层`,
     status: cycleStatuses[cycle.status],
-    statusCode: cycle.status,
+    statusTone: cycleTone(cycle.status),
     stationId: cycle.palletStationId,
     startedAt: timeFormat.format(new Date(cycle.startedAt)),
     endedAt: cycle.endedAt ? timeFormat.format(new Date(cycle.endedAt)) : '—',
@@ -221,6 +221,7 @@ const rows = computed(() =>
     zone: station.zoneName,
     route: routes[station.routeDomain],
     status: statusLabel(station),
+    statusTone: stationTone(station),
     presence: presenceLabel(station),
     pallet: stationPalletLabel(station),
     material: materialLabel(station),
@@ -300,6 +301,37 @@ function cyclePalletLabel(cycle: PalletCycle) {
 }
 function statusLabel(station: PalletStation) {
   return station.isEnabled ? states[station.state] : '已停用'
+}
+
+/** 工位状态语义色。 */
+type StatusTone = 'success' | 'warning' | 'danger' | 'neutral'
+
+/**
+ * 工位状态 → 语义色调。
+ *
+ * 依据 DESIGN.md §1.2「报警永远拥有最高视觉优先级」：现场阻断属于硬故障，
+ * 必须使用危险色而非中性灰，否则与普通空闲状态视觉权重相同，操作员难以即时发现。
+ * 满垛 / 清线中 / 待核对属于需要关注的中间态，使用警示色。
+ */
+function stationTone(station: PalletStation): StatusTone {
+  if (!station.isEnabled) return 'neutral'
+  if (station.state === 'Blocked') return 'danger'
+  if (station.state === 'Active') return 'success'
+  if (station.state === 'Full' || station.state === 'Clearing' || station.state === 'Reconciling')
+    return 'warning'
+  return 'neutral'
+}
+
+/**
+ * 单据状态 → 语义色调。
+ *
+ * 正式完工与正在码放属于预期正向流转（成功色）；清线与提前结垛是需要关注的
+ * 非正常收尾（警示色）；人为终止属于异常终结，必须使用危险色引起追溯关注。
+ */
+function cycleTone(status: PalletCycleStatus): StatusTone {
+  if (status === 'Terminated') return 'danger'
+  if (status === 'Active' || status === 'Completed') return 'success'
+  return 'warning'
 }
 function presenceLabel(station: PalletStation) {
   return station.isPalletPresent ? (station.state === 'Empty' ? '空盘就绪' : '托盘在位') : '未放盘'
@@ -646,25 +678,30 @@ watch(
 </script>
 
 <template>
-  <div class="production-page">
-    <header class="production-header">
-      <h1>生产管理</h1>
-      <div class="header-actions">
-        <div class="view-switch" role="group" aria-label="生产管理视图">
-          <IndustrialButton
-            size="compact"
-            :variant="activeTab === 'orders' ? 'primary' : 'default'"
+  <div class="page production-page">
+    <header class="page-head">
+      <div>
+        <h1>生产管理</h1>
+        <p>每日托盘码垛单据台账与工位实时监控</p>
+      </div>
+      <div class="page-actions">
+        <div class="seg-pill" role="group" aria-label="生产管理视图">
+          <button
+            type="button"
+            :class="{ active: activeTab === 'orders' }"
             :aria-pressed="activeTab === 'orders'"
             @click="activeTab = 'orders'"
-            >码垛单据台账</IndustrialButton
           >
-          <IndustrialButton
-            size="compact"
-            :variant="activeTab === 'stations' ? 'primary' : 'default'"
+            码垛单据台账
+          </button>
+          <button
+            type="button"
+            :class="{ active: activeTab === 'stations' }"
             :aria-pressed="activeTab === 'stations'"
             @click="activeTab = 'stations'"
-            >工位实时监控</IndustrialButton
           >
+            工位实时监控
+          </button>
         </div>
         <IndustrialButton
           v-if="activeTab === 'orders'"
@@ -753,16 +790,7 @@ watch(
           <span class="mono">{{ row.progress }}</span>
         </template>
         <template #cell-status="{ row }">
-          <StatusTag
-            :tone="
-              row.statusCode === 'Active' || row.statusCode === 'Completed'
-                ? 'success'
-                : row.statusCode === 'Clearing'
-                  ? 'warning'
-                  : 'neutral'
-            "
-            :label="row.status"
-          />
+          <StatusTag :tone="row.statusTone" :label="row.status" />
         </template>
         <template #cell-stationId="{ row }">
           <span class="mono">{{ row.stationId }}</span>
@@ -802,21 +830,23 @@ watch(
           </select></label
         >
         <label class="keyword">搜索 <input v-model="keyword" placeholder="工位、托盘、成品或配方" /></label>
-        <div class="view-switch" role="group" aria-label="工位视图">
-          <IndustrialButton
-            size="compact"
-            :variant="stationView === 'matrix' ? 'primary' : 'default'"
+        <div class="seg-pill" role="group" aria-label="工位视图">
+          <button
+            type="button"
+            :class="{ active: stationView === 'matrix' }"
             :aria-pressed="stationView === 'matrix'"
             @click="stationView = 'matrix'"
-            >可视化矩阵</IndustrialButton
           >
-          <IndustrialButton
-            size="compact"
-            :variant="stationView === 'table' ? 'primary' : 'default'"
+            可视化矩阵
+          </button>
+          <button
+            type="button"
+            :class="{ active: stationView === 'table' }"
             :aria-pressed="stationView === 'table'"
             @click="stationView = 'table'"
-            >高密度列表</IndustrialButton
           >
+            高密度列表
+          </button>
         </div>
       </div>
       <p v-if="error" class="production-message" role="alert">
@@ -835,16 +865,7 @@ watch(
         >
           <div class="station-heading">
             <strong class="mono">{{ station.palletStationId }}</strong>
-            <StatusTag
-              :tone="
-                station.state === 'Active'
-                  ? 'success'
-                  : station.state === 'Full' || station.state === 'Clearing'
-                    ? 'warning'
-                    : 'neutral'
-              "
-              :label="statusLabel(station)"
-            />
+            <StatusTag :tone="stationTone(station)" :label="statusLabel(station)" />
           </div>
           <div class="station-subtitle">
             {{ station.zoneName }} · {{ routes[station.routeDomain] }} · {{ presenceLabel(station) }}
@@ -879,6 +900,10 @@ watch(
             row.id
           }}</IndustrialButton></template
         >
+
+        <template #cell-status="{ row }">
+          <StatusTag :tone="row.statusTone" :label="row.status" />
+        </template>
         <template #cell-pallet="{ row }"
           ><span class="mono">{{ row.pallet }}</span></template
         >
@@ -978,7 +1003,7 @@ watch(
           aria-label="生产单据详情"
           @keydown.esc="closeOrderDetail"
         >
-          <header class="production-header">
+          <header class="drawer-head">
             <h2>
               单据 <span class="mono">{{ orderDetail?.documentNo || '读取中…' }}</span>
             </h2>
@@ -1092,7 +1117,7 @@ watch(
           aria-label="工位详情"
           @keydown.esc="closeDetail"
         >
-          <header class="production-header">
+          <header class="drawer-head">
             <h2>
               工位 <span class="mono">{{ selectedId }}</span>
             </h2>
@@ -1320,14 +1345,34 @@ watch(
 </template>
 
 <style scoped>
-.production-page,
+.production-page {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+/* 全局 .page-head 自带 12px 下边距，与父级 grid 的 gap 叠加会使头部间距翻倍，
+   因此在本页内显式归零，由父级 gap 统一分发间距（遵循布局主权归父级的原则）。 */
+.production-page > .page-head {
+  margin-bottom: 0;
+}
+
+/* DESIGN.md §2.3 致密级标尺为 28px ~ 30px。全局 .seg-pill 在 ≤1366px 视口下
+   为适配标题栏被压缩至 26px，但本页胶囊位于页面头部操作轨而非标题栏，
+   由父级显式绑定致密级下限，保证两级视口下交互尺寸一致。 */
+.production-page .seg-pill {
+  height: var(--dps-control-height-dense, 28px);
+}
+
 .production-panel {
   min-width: 0;
   display: grid;
   gap: 12px;
 }
 
-.production-header {
+/* 抽屉内部头部：左标题 + 右关闭按钮 */
+.drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1335,15 +1380,7 @@ watch(
   gap: 12px;
 }
 
-.header-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.production-header h1,
-.production-header h2,
+.drawer-head h2,
 .station-editor h2 {
   margin: 0;
 }
@@ -1375,7 +1412,6 @@ watch(
   flex: 1 1 12rem;
 }
 
-.view-switch,
 .station-actions,
 .editor-actions,
 .start-form {
@@ -1457,14 +1493,23 @@ dd {
 .station-drawer,
 .station-editor {
   background: var(--dps-surface);
-  color: var(--dps-ink);
+
+  /* 工控抽屉与弹窗的文字色使用全局内容色 --dps-text；
+     原先引用的 --dps-ink 在全库未定义，会退化为继承色，导致深色主题下对比度不稳定。 */
+  color: var(--dps-text);
   min-width: 0;
   padding: 18px;
-  overflow: auto;
+
+  /* DESIGN.md §4.3：检视面板只允许纵向滚动，水平方向必须隐藏，
+     防止等宽编号或长物料名把抽屉撑出横向滚动条。 */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
+/* DESIGN.md §4.3：检视抽屉宽度固定于 320px ~ 360px 区间。
+   本页单据详情需容纳 9 项字段与 5 列层排布表，取规范上限 360px。 */
 .station-drawer {
-  width: min(100%, 600px);
+  width: min(100%, 360px);
 }
 
 .station-editor {
@@ -1474,10 +1519,11 @@ dd {
   border-radius: 4px;
 }
 
+/* DESIGN.md §4.3：表单网格标准两列、间距 8px，同行控件高度强对齐 */
 .station-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
   margin: 14px 0;
 }
 

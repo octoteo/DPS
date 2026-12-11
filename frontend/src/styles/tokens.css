@@ -26,6 +26,14 @@
   --dps-font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
   --dps-radius: 5px;
   --dps-touch: 46px;
+  /* 紧凑级与致密级高度标尺：DESIGN.md §2.3 三级高度阶梯。
+     集中声明后，组件内的 var(--dps-input-height, 36px) 回退值仅作为兜底，
+     避免任一组件漏写回退值时退化为浏览器默认高度。 */
+  --dps-input-height: 36px;
+  --dps-control-height-dense: 28px;
+  /* 模态与抽屉的统一遮罩色：基于工控暖灰墨色的半透明层，
+     避免各页面各自硬编码裸色值导致遮罩深浅不一致。 */
+  --dps-overlay: rgb(43 38 32 / 46%);
   --dps-density-unit: 1;
 }
 
@@ -51,11 +59,15 @@ html[data-theme='dark'] {
   --dps-canvas-bg: #171b1e;
   --dps-grid-line: #394148;
   --dps-shadow: 0 24px 75px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.35);
+  /* 深色主题下遮罩需更深，才能在低亮度背景上形成足够的前后层分离 */
+  --dps-overlay: rgb(0 0 0 / 62%);
 }
 
 html[data-density='compact'] {
   --dps-density-unit: 0.85;
-  --dps-touch: 38px;
+  /* DESIGN.md §2.3：触控级高度下限为 42px。紧凑密度可压缩留白，
+     但主操作按键必须保持在戴手套可点按的安全下限之上。 */
+  --dps-touch: 42px;
 }
 html[data-density='standard'] {
   --dps-density-unit: 1;
