@@ -50,7 +50,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         // 推进 1 秒
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 250 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }
@@ -85,7 +85,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         // 推进 1 秒，触发整型溢出
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 250 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }
@@ -149,7 +149,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
         for (var i = 1; i <= 3; i++)
         {
             timeProvider.Advance(TimeSpan.FromSeconds(1));
-            for (var wait = 0; wait < 50 && watchdog.ConsecutiveFailures < i; wait++)
+            for (var wait = 0; wait < 250 && watchdog.ConsecutiveFailures < i; wait++)
             {
                 await Task.Delay(10);
             }
@@ -162,7 +162,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
         // 恢复通信
         channel.SimulateWriteFailure = false;
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var wait = 0; wait < 50 && watchdog.ConsecutiveFailures > 0; wait++)
+        for (var wait = 0; wait < 250 && watchdog.ConsecutiveFailures > 0; wait++)
         {
             await Task.Delay(10);
         }
@@ -585,13 +585,15 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         public override DateTimeOffset GetUtcNow() => _utcNow;
 
-        public async Task WaitForTimerAsync(int timeoutMs = 1000)
+        public async Task WaitForTimerAsync(int timeoutMs = 10_000)
         {
             var sw = global::System.Diagnostics.Stopwatch.StartNew();
             while (_timers.Count == 0 && sw.ElapsedMilliseconds < timeoutMs)
             {
                 await Task.Delay(5);
             }
+            // 并行测试负载下宿主循环可能尚未进入等待状态；留出调度余量，断言保持不变。
+            await Task.Delay(20);
         }
 
         public void Advance(TimeSpan delta)
