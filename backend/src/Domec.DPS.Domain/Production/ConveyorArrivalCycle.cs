@@ -48,19 +48,16 @@ public static class ArrivalPointKeys
                 "抓取位到位周期必须绑定抓取位点位，请检查设备台账配置。");
         }
         var trimmed = pickStationPoint.Trim();
-        // 已是工位级键时直接复用。
-        if (trimmed.EndsWith(".Arrival", StringComparison.OrdinalIgnoreCase))
-        {
-            return trimmed;
-        }
-        var station = trimmed["Station".Length..trimmed.IndexOf('.')];
-        if (!PalletStationCalibration.TryParsePickStationArea(station, out _))
+        const string prefix = "Station";
+        var separator = trimmed.IndexOf('.');
+        if (!trimmed.StartsWith(prefix, StringComparison.Ordinal) || separator <= prefix.Length ||
+            !PalletStationCalibration.TryParsePickStationArea(trimmed[prefix.Length..separator], out _))
         {
             throw new DomainRuleException(
                 "UnknownPickStation",
                 $"抓取位点位「{pickStationPoint}」不在支持的抓取位（3028 / 3032）范围内，请核对设备台账配置。");
         }
-        return $"Station{station}.Arrival";
+        return trimmed[..separator] + ".Arrival";
     }
 }
 
@@ -227,7 +224,15 @@ public sealed class ConveyorArrivalCycle
         {
             return false;
         }
-        Barcode = string.IsNullOrWhiteSpace(barcode) ? Barcode : barcode.Trim();
+        if (!string.IsNullOrWhiteSpace(Barcode) && !string.IsNullOrWhiteSpace(barcode) &&
+            !string.Equals(Barcode, barcode.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            Block("PickBarcodeMismatch",
+                $"抓取位本轮到位请求条码「{Barcode}」与到料数据条码「{barcode.Trim()}」不一致，请核对实物箱号与输送线数据后人工处置。",
+                now);
+            return true;
+        }
+        Barcode = string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim();
         GrossWeightKg = grossWeightKg;
         NetWeightKg = netWeightKg;
         BoxLengthMm = boxLengthMm;
@@ -267,7 +272,7 @@ public sealed class ConveyorArrivalCycle
         {
             return false;
         }
-        if (!string.IsNullOrWhiteSpace(barcode) && !string.IsNullOrWhiteSpace(Barcode) &&
+        if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(Barcode) ||
             !string.Equals(barcode.Trim(), Barcode, StringComparison.OrdinalIgnoreCase))
         {
             Block(

@@ -81,6 +81,7 @@ public static class DependencyInjection
         // 抓取位（3028 / 3032）握手：数据接收确认、取料完成回写、握手复位
         services.AddSingleton<IStationOperationHandler, StationArrivalDataAckHandler>();
         services.AddSingleton<IStationOperationHandler, StationPickDoneWritebackHandler>();
+        services.AddSingleton<IStationOperationHandler, StationPickChannelAdmissionHandler>();
         services.AddSingleton<IStationOperationHandler, StationArrivalHandshakeResetHandler>();
 
         // 注册设备通信与交互日志 (无锁内存通道 + 环形热区 + 后台批量刷盘与双重滚动淘汰)

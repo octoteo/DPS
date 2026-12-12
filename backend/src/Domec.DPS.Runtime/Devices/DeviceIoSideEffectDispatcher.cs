@@ -664,6 +664,12 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         protocolCode,
         detail);
 
+    /// <summary>确定性预派发拒绝：载荷或配置错误，重试不会改变结果，按命令 Failed 终态处理。</summary>
+    internal static SideEffectDispatchResult PreDispatchRejected(
+        DeviceSideEffectDispatch dispatch,
+        string detail,
+        string protocolCode) => NotDispatched(dispatch, detail, protocolCode);
+
     private static SideEffectDispatchResult FromPreDispatchFailure(
         DeviceSideEffectDispatch dispatch,
         DispatchEvidence evidence,
@@ -749,9 +755,12 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         // 写入既有 PLC 握手点位（保证向下兼容）
-        await W(PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
-        await W(PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty).ConfigureAwait(false);
-        await W(PlcHandshakeProfile.Response.PickTaskReady, true).ConfigureAwait(false);
+        if (dispatch.OperationKey == "PlcHandshake.V1:Operation.WritePickTask")
+        {
+            await W(PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PickTaskReady, true).ConfigureAwait(false);
+        }
 
         // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
         var isAreaA = string.Equals(payload.Area, "Upper", StringComparison.OrdinalIgnoreCase) ||
@@ -828,10 +837,13 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         // 写入既有 PLC 握手点位（保证向下兼容）
-        await W(PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId).ConfigureAwait(false);
-        await W(PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty).ConfigureAwait(false);
-        await W(PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty).ConfigureAwait(false);
-        await W(PlcHandshakeProfile.Response.PlaceTaskReady, true).ConfigureAwait(false);
+        if (dispatch.OperationKey == "PlcHandshake.V1:Operation.WritePlaceTask")
+        {
+            await W(PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskReady, true).ConfigureAwait(false);
+        }
 
         // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
         var isAreaA = string.Equals(payload.Route, "Upper", StringComparison.OrdinalIgnoreCase) ||

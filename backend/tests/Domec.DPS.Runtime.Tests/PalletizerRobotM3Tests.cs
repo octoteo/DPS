@@ -15,6 +15,7 @@ using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Inspection;
+using StationHandlers = Domec.DPS.Runtime.Devices.StationHandlers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -28,6 +29,163 @@ public sealed class PalletizerRobotM3Tests
     // =========================================================================
     // 1. 19 项 Echo 参数镜像校验测试 (PalletizerTaskEchoVerifier)
     // =========================================================================
+
+    [Theory]
+    [InlineData(false, SideEffectOutcome.Succeeded)]
+    [InlineData(true, SideEffectOutcome.DispatchedButUnknown)]
+    [InlineData(null, SideEffectOutcome.DispatchedButUnknown)]
+    public async Task PickDoneWritebackRequiresFreshRobotReplyLow(bool? reply, SideEffectOutcome expected)
+    {
+        var io = new MockDeviceIo();
+        if (reply.HasValue)
+        {
+            io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, reply.Value);
+        }
+        var handler = new StationHandlers.StationPickDoneWritebackHandler(
+            Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
+            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
+        var dispatch = new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "CONVEYOR-01", handler.OperationKey, """{"area":"Lower","decision":"Ok"}""", "cycle", 1, "epoch", Now);
+        var outcome = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+        Assert.Equal(expected, outcome.Outcome);
+        Assert.Equal(ConveyorProfile.Station3032.PickDone.Key, io.WrittenPoints[^2].Key);
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+        Assert.Equal("B-ROBOT", io.LastWriteDevice);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_MissingArea_IsRejectedBeforeAnyDeviceWrite()
+    {
+        var io = new MockDeviceIo();
+        var handler = new StationHandlers.StationPickChannelAdmissionHandler(
+            Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
+            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
+        var payload = JsonSerializer.Serialize(new
+        {
+            barcode = "BOX-A",
+            area = "",
+            cycleId = Guid.NewGuid(),
+            pickTaskId = Guid.NewGuid(),
+            placeTaskId = Guid.NewGuid(),
+            writebackPending = false,
+        });
+        var dispatch = new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "CONVEYOR-01", handler.OperationKey, payload, "cycle", 1, "epoch", Now);
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        // 缺失执行区属于确定性预派发拒绝：不写任何点位，命令按失败终态处理。
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal("ConfigurationError", result.ProtocolCode);
+        Assert.Empty(io.WrittenPoints);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]   // 回复仍保持高电平
+    [InlineData(false, true, false)]   // 回复低电平但已失鲜
+    [InlineData(false, false, true)]   // 回复质量异常
+    public async Task PickChannelAdmission_RequiresFreshGoodReplyLow(
+        bool replyHigh, bool replyStale, bool replyBadQuality)
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, false);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, replyHigh);
+        if (replyStale)
+        {
+            io.StalePoints.Add(PalletizerRobotProfile.TaskB.ReplyRequest.Key);
+        }
+        if (replyBadQuality)
+        {
+            io.BadPoints.Add(PalletizerRobotProfile.TaskB.ReplyRequest.Key);
+        }
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(area: "Lower", writebackPending: false);
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        // 任一条件不成立：保留持箱事实、返回未知，绝不放行命令 15；也不得补写输送线 PickDone。
+        Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
+        Assert.Contains("机械手通道复位尚未确认", result.Detail);
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == ConveyorProfile.Station3032.PickDone.Key);
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_WhenConveyorRequestHigh_CompletesPickDoneBeforeRelease()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(area: "Lower", writebackPending: false);
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        // 数据在前、提交标志最后：品质 → PickDone → 撤销机械手请求。
+        Assert.Equal(ConveyorProfile.Station3032.WriteQualityFlag.Key, io.WrittenPoints[^3].Key);
+        Assert.Equal(ConveyorProfile.Station3032.PickDone.Key, io.WrittenPoints[^2].Key);
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+        Assert.Equal("B-ROBOT", io.LastWriteDevice);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_WithPendingWriteback_WritesQualityAndPickDoneThenReleasesRobot()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(area: "Lower", writebackPending: true);
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal(ConveyorProfile.Station3032.WriteQualityFlag.Key, io.WrittenPoints[^3].Key);
+        Assert.Equal(ConveyorProfile.Station3032.PickDone.Key, io.WrittenPoints[^2].Key);
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_WithoutCycleAssociation_IsRejected()
+    {
+        var io = new MockDeviceIo();
+        var handler = CreateAdmissionHandler();
+        var dispatch = new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "CONVEYOR-01", handler.OperationKey,
+            JsonSerializer.Serialize(new { barcode = "BOX-A", area = "Lower", writebackPending = true }),
+            "cycle", 1, "epoch", Now);
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal("InvalidSideEffectPayload", result.ProtocolCode);
+        Assert.Empty(io.WrittenPoints);
+    }
+
+    private static StationHandlers.StationPickChannelAdmissionHandler CreateAdmissionHandler() =>
+        new(Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
+            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
+
+    private static DeviceSideEffectDispatch CreateAdmissionDispatch(string area, bool writebackPending)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            barcode = "BOX-ADMISSION",
+            area,
+            cycleId = Guid.NewGuid(),
+            pickTaskId = Guid.NewGuid(),
+            placeTaskId = Guid.NewGuid(),
+            writebackPending,
+        });
+        return new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "CONVEYOR-01", "Conveyor.V1:Operation.PickChannelAdmission", payload, "cycle", 1, "epoch", Now);
+    }
 
     [Fact]
     public void EchoVerifier_Cmd5_PerfectMatch_ReturnsSuccess()
@@ -551,7 +709,10 @@ public sealed class PalletizerRobotM3Tests
     private sealed class MockDeviceIo : IDeviceIo
     {
         private readonly Dictionary<DevicePointKey, object?> _points = new();
+        public string? LastWriteDevice { get; private set; }
         public List<(DevicePointKey Key, object? Value)> WrittenPoints { get; } = [];
+        public HashSet<DevicePointKey> BadPoints { get; } = [];
+        public HashSet<DevicePointKey> StalePoints { get; } = [];
 
         public void SetPointValue<T>(DevicePoint<T> point, T value)
         {
@@ -565,8 +726,8 @@ public sealed class PalletizerRobotM3Tests
                 var converted = (T)Convert.ChangeType(val!, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
                 return ValueTask.FromResult(new DeviceValue<T>(
                     converted,
-                    DeviceQuality.Good,
-                    DeviceFreshness.Fresh,
+                    BadPoints.Contains(point.Key) ? DeviceQuality.Bad : DeviceQuality.Good,
+                    StalePoints.Contains(point.Key) ? DeviceFreshness.Stale : DeviceFreshness.Fresh,
                     null,
                     DateTimeOffset.UtcNow,
                     1,
@@ -587,6 +748,7 @@ public sealed class PalletizerRobotM3Tests
         public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, CancellationToken cancellationToken = default)
         {
             _points[point.Key] = value;
+            LastWriteDevice = device.Value;
             WrittenPoints.Add((point.Key, value));
             return ValueTask.FromResult(new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "Good", DateTimeOffset.UtcNow));
         }
@@ -649,7 +811,7 @@ public sealed class PalletizerRobotM3Tests
         public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new InspectionRejectionCommit(true, 1L)); }
         public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BarcodeLabel?>(null); }
@@ -662,7 +824,7 @@ public sealed class PalletizerRobotM3Tests
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]); }
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(flow); }
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<PlaceTask?>(null); }
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
         public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }

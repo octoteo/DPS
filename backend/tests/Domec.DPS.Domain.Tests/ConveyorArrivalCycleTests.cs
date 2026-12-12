@@ -89,6 +89,19 @@ public sealed class ConveyorArrivalCycleTests
     }
 
     [Fact]
+    public void FillDataReady_WithDifferentBarcode_PreservesOriginalRequestAndBlocks()
+    {
+        var cycle = ConveyorArrivalCycle.RecordPickRequestFirst(Guid.NewGuid(), "CONVEYOR-01",
+            "Station3028.PickRequest", "3028", PalletRoute.Upper, Guid.NewGuid(), "BOX-001", Now);
+
+        Assert.True(cycle.FillDataReady("BOX-999", 12m, 11m, 600m, 400m, 300m, null, Now.AddSeconds(1)));
+        Assert.Equal("BOX-001", cycle.Barcode);
+        Assert.Equal("PickBarcodeMismatch", cycle.BlockedReason);
+        Assert.Equal(ArrivalCycleStatus.Blocked, cycle.Status);
+        Assert.Contains("BOX-999", cycle.BlockDetail);
+    }
+
+    [Fact]
     public void MarkPickCompleted_RequiresHeldFactAndIsIdempotent()
     {
         var cycle = NewCycle();

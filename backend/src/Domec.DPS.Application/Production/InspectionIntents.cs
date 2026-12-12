@@ -71,4 +71,5 @@ public sealed record InspectionSignalIntent(
     /// PLC 保持高电平期间订阅循环不会再产生新通知，机械手忙碌或数据后到必须有可区分的重试信号，
     /// 否则命令 ID 与首次一致会被幂等去重。
     /// </summary>
-    [property: JsonPropertyName("retryAttempt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RetryAttempt = null);
+    [property: JsonPropertyName("retryAttempt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RetryAttempt = null,
+    [property: JsonPropertyName("arrivalQualityFlag"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] short? ArrivalQualityFlag = null);

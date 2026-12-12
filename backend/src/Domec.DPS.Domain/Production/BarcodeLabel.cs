@@ -778,7 +778,7 @@ public sealed class BarcodeLabel
         Version++;
     }
 
-    public void BeginPlacing(DateTimeOffset now, string? stationId = null)
+    public void BeginPlacing(DateTimeOffset now, string? stationId = null, Guid? palletCycleId = null)
     {
         if (LineStage != LinePassStage.HeldByRobot)
         {
@@ -786,7 +786,11 @@ public sealed class BarcodeLabel
                 "HeldByRobotRequired",
                 $"Barcode '{Id}' is in stage {LineStage} and cannot begin placing.");
         }
-        ReservedPalletStationId = stationId ?? ReservedPalletStationId;
+        if (stationId is not null)
+        {
+            ReservedPalletStationId = stationId;
+            ReservedPalletCycleId = palletCycleId;
+        }
         LineStage = LinePassStage.Placing;
         UpdatedAt = now;
         Version++;
@@ -802,6 +806,7 @@ public sealed class BarcodeLabel
         }
         LineStage = LinePassStage.Placed;
         ReservedPalletStationId = null;
+        ReservedPalletCycleId = null;
         Status = LabelStatus.Completed;
         EndedAt = now;
         UpdatedAt = now;

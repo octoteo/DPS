@@ -8,6 +8,7 @@ using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Materials;
 using Domec.DPS.Domain.Pallets;
@@ -216,31 +217,53 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Equal(PalletRoute.Manual.ToString(), root.GetProperty("route").GetString());
     }
 
-    [Fact]
-    public async Task RoutingDecision_OnEmptyStation_OpensPalletCycleAtS2()
+    [Theory]
+    [InlineData(false, "A101")]
+    [InlineData(true, "A102")]
+    public async Task RoutingDecision_OnEmptyStation_OpensPalletCycleAtS2(bool stationChanged, string expectedStationId)
     {
         // S2 定托：选中空工位时必须当场开单，使工位号与托盘周期在分流时即成对存在；
         // 否则换托发生在取料前无法被识别，容量预占也无处挂靠。
         var inspectionRepo = new M3MemoryInspectionRepository();
         var productionRepo = new M3MemoryProductionRepository();
         // 空工位须绑定托盘才能被自动调度选中（与现场台账一致）。
-        var empty = PalletStation.Create(
-            "A101",
-            new PalletStationConfiguration(PalletRouteDomain.Upper, "A", 1, 1, true, PalletDispatchMode.Auto, null, Guid.NewGuid()),
-            Now);
-        empty.SetPalletPresence(true, Now, empty.StateVersion);
-        productionRepo.Stations[empty.Id] = empty;
+        productionRepo.SeedEmptyUpperStation("A101");
+        productionRepo.SeedEmptyUpperStation("A102");
+        var target = productionRepo.Stations[expectedStationId];
+        var expectedStationVersion = target.StateVersion;
 
         var recipe = CreatePublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
-        var flow = BarcodeLabel.CreateFromScan("BOX-S2-OPEN", snapshot, Now);
-        flow.BeginWeighing(Now);
-        flow.ApplyWeightResult(
-            new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
-            10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
-        flow.CompleteFromEvidence(WeightVerdict.Continue, 301, Now);
-        flow.BeginRouting(Now);
+        BarcodeLabel CreateRoutingLabel()
+        {
+            var label = BarcodeLabel.CreateFromScan("BOX-S2-OPEN", snapshot, Now);
+            label.BeginWeighing(Now);
+            label.ApplyWeightResult(
+                new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
+                10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
+            label.CompleteFromEvidence(WeightVerdict.Continue, 301, Now);
+            label.BeginRouting(Now);
+            return label;
+        }
+
+        var flow = CreateRoutingLabel();
         inspectionRepo.Flows[flow.Id] = flow;
+        Guid? rejectedCycleId = null;
+        if (stationChanged)
+        {
+            inspectionRepo.BeforeCommitRouteDecision = cycleStart =>
+            {
+                if (cycleStart?.Station.Id != "A101")
+                {
+                    return;
+                }
+                // 模拟数据库回滚草拟周期，且并发更新使 A101 当前没有在位托盘。
+                rejectedCycleId = cycleStart.Station.CurrentCycle!.Id;
+                productionRepo.Stations["A101"] = PalletStation.Create("A101", cycleStart.Station.Configuration, Now);
+                inspectionRepo.Flows[flow.Id] = CreateRoutingLabel();
+                throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请重新筛选可用托盘。");
+            };
+        }
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
         var result = await executor.ExecuteAsync(
@@ -254,10 +277,16 @@ public sealed class MilestoneM3RobustnessTests
 
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         var routed = inspectionRepo.Flows["BOX-S2-OPEN"];
-        Assert.Equal("A101", routed.ReservedPalletStationId);
+        Assert.Equal(expectedStationId, routed.ReservedPalletStationId);
         Assert.NotNull(routed.ReservedPalletCycleId);
-        Assert.NotNull(empty.CurrentCycle);
-        Assert.Equal(empty.CurrentCycle!.Id, routed.ReservedPalletCycleId);
+        Assert.NotNull(target.CurrentCycle);
+        Assert.Equal(target.CurrentCycle!.Id, routed.ReservedPalletCycleId);
+        Assert.NotNull(inspectionRepo.RouteCycleStart);
+        Assert.Equal(expectedStationVersion, inspectionRepo.RouteCycleStart.ExpectedStateVersion);
+        Assert.Equal(routed.ReservedPalletCycleId, inspectionRepo.RouteCycleStart.Station.CurrentCycle!.Id);
+        Assert.Equal(stationChanged, rejectedCycleId.HasValue);
+        Assert.NotEqual(rejectedCycleId, routed.ReservedPalletCycleId);
+        Assert.Single(productionRepo.Stations.Values, station => station.CurrentCycle is not null);
     }
 
     [Fact]
@@ -386,6 +415,8 @@ public sealed class MilestoneM3RobustnessTests
         flow.BeginPicking(Now);
         flow.MarkHeldByRobot(Now); // 进入 HeldByRobot
         inspectionRepo.Flows[flow.Id] = flow;
+        // 恢复放料必须能关联已完成的取料任务与抓取位到位周期。
+        SeedProvenDonePick(inspectionRepo, flow.Id);
 
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(),
@@ -467,6 +498,8 @@ public sealed class MilestoneM3RobustnessTests
         flow.BeginPicking(Now);
         flow.MarkHeldByRobot(Now); // 进入 HeldByRobot
         inspectionRepo.Flows[flow.Id] = flow;
+        // 恢复放料必须能关联已完成的取料任务与抓取位到位周期。
+        SeedProvenDonePick(inspectionRepo, flow.Id, PalletRoute.Lower, "B102");
 
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(),
@@ -484,7 +517,7 @@ public sealed class MilestoneM3RobustnessTests
             productionRepo,
             new M3TestVersionClock(),
             TimeProvider.System,
-            calibrations: CalibrationsFor("B101", "B102"));
+            calibrations: CalibrationsFor("B101", "B102"), runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
 
         var intent = new RecoveryResolveTaskIntent(
             recoveryCase.Id,
@@ -504,16 +537,252 @@ public sealed class MilestoneM3RobustnessTests
 
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
-        // 实证：B101 配方不匹配被跳过，成功选定配方匹配的 B102 并生成 PlaceTask，命令进入 Executing 且案例结案
+        // 实证：B101 配方不匹配被跳过，成功选定配方匹配的 B102 并生成 PlaceTask；
+        // 放料必须先经抓取位通道准入（与正常路径共用握手规则），命令进入 Executing 且案例结案。
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan.SideEffect.OperationKey);
         Assert.Single(inspectionRepo.PlaceTasks);
         var createdTask = inspectionRepo.PlaceTasks.Values.First();
         Assert.Equal(flow.Id, createdTask.Barcode);
         Assert.Equal("B102", createdTask.PalletStationId);
         Assert.Equal(PalletRoute.Lower, createdTask.Area);
+        using (var admission = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            var root = admission.RootElement;
+            Assert.Equal(flow.Id, root.GetProperty("barcode").GetString());
+            Assert.Equal("Lower", root.GetProperty("area").GetString());
+            Assert.True(root.GetProperty("writebackPending").GetBoolean());
+        }
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
+    }
+
+    /// <summary>
+    /// F01：取料任务 Done 到放料任务提交之间的持箱窗口必须计入机械手占用。
+    /// 本区仍由机械手持有纸箱时，同区第二箱不得获得第二条命令 5；占用必须能从持久化事实恢复。
+    /// </summary>
+    [Fact]
+    public async Task PickRequest_WhileRobotHoldsBox_BlocksSecondPickAndSurvivesRestart()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-HELD-MUTEX");
+        var held = SeedRoutedUpperFlow(inspection, "BOX-HELD-A", recipe);
+        production.SeedActiveUpperStation(held);
+        _ = SeedProvenDonePick(inspection, held.Id);
+        held.BeginPicking(Now);
+        held.MarkHeldByRobot(Now);
+
+        var next = SeedRoutedUpperFlow(inspection, "BOX-NEXT-B", recipe);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, next.Id, cycleId);
+        var request = new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            Barcode: next.Id,
+            Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest",
+            CycleId: cycleId,
+            RetryAttempt: 1);
+
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        var first = await executor.ExecuteAsync(CreateCommand(request), CancellationToken.None);
+
+        Assert.Null(first.SideEffectPlan);
+        Assert.Single(inspection.PickTasks);
+        Assert.DoesNotContain(inspection.PickTasks.Values, task => task.Barcode == next.Id);
+        Assert.Equal(LinePassStage.Routed, next.LineStage);
+
+        // 进程重启后占用必须从持久化事实恢复，不得因内存状态丢失而重复派发命令 5。
+        var restarted = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        var second = await restarted.ExecuteAsync(
+            CreateCommand(request with { RetryAttempt = 2 }), CancellationToken.None);
+        Assert.Null(second.SideEffectPlan);
+        Assert.Single(inspection.PickTasks);
+    }
+
+    /// <summary>F01：持箱任务确认放下后，下一箱只获准一次取料；同轮重复高电平不得重复建单。</summary>
+    [Fact]
+    public async Task PickRequest_AfterHeldBoxPlaced_AllowsNextPickExactlyOnce()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-HELD-RELEASE");
+        var held = SeedRoutedUpperFlow(inspection, "BOX-COMPLETE-A", recipe);
+        var station = production.SeedActiveUpperStation(held);
+        _ = SeedProvenDonePick(inspection, held.Id);
+        var cycle = station.CurrentCycle!;
+        var place = PlaceTask.Create(
+            Guid.NewGuid(), held.Id, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper,
+            cycle.Recipe.Positions[0], SpatialPoint4D.Zero, SpatialPoint4D.Zero, 2, Now, station.Id,
+            cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes, cycle.Id);
+        place.MarkSubmitted(2, Now);
+        place.MarkExecuting(Now);
+        place.MarkDone(Now);
+        inspection.PlaceTasks[place.Id] = place;
+        held.BeginPicking(Now);
+        held.MarkHeldByRobot(Now);
+        held.BeginPlacing(Now, station.Id, cycle.Id);
+        held.MarkPlaced(Now);
+
+        var next = SeedRoutedUpperFlow(inspection, "BOX-COMPLETE-B", recipe);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, next.Id, cycleId);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        var request = new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            Barcode: next.Id,
+            Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest",
+            CycleId: cycleId,
+            RetryAttempt: 1);
+
+        var first = await executor.ExecuteAsync(CreateCommand(request), CancellationToken.None);
+        Assert.NotNull(first.SideEffectPlan);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePickTask", first.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Single(inspection.PickTasks, task => task.Value.Barcode == next.Id);
+
+        // 同轮重复高电平 / 重订阅：只允许一条取料任务。
+        await executor.ExecuteAsync(CreateCommand(request with { RetryAttempt = 2 }), CancellationToken.None);
+        Assert.Single(inspection.PickTasks, task => task.Value.Barcode == next.Id);
+    }
+
+    /// <summary>F02：恢复放料缺少取料任务与抓取位到位周期关联时必须阻断，绝不下发命令 15。</summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeld_WithoutArrivalCycle_BlocksBeforePlaceDispatch()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-NO-CYCLE");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-NO-CYCLE", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        production.SeedActiveUpperStation(flow);
+        var donePick = PickTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 1,
+            new SpatialPoint4D(1000m, 2000m, 850m, 0m), 2, Now,
+            new BoxDimensions(400m, 300m, 250m), "A101");
+        donePick.MarkSubmitted(1, Now);
+        donePick.MarkExecuting(Now);
+        donePick.MarkUnknown("power loss", Now);
+        donePick.MarkDone(Now);
+        inspection.PickTasks[donePick.Id] = donePick;
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var executor = CreateRecoveryExecutor(recoveryRepo, inspection, production);
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("PickArrivalCycleMissing", result.FailureCode);
+        Assert.Null(result.SideEffectPlan);
+        Assert.Empty(inspection.PlaceTasks);
+        Assert.Equal(RecoveryCaseStatus.Open, recoveryCase.Status);
+    }
+
+    /// <summary>F02：原放料任务已派发但结果未知时必须先对账，禁止直接重发命令 15 或新建第二条放料任务。</summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeld_WhenPlaceAlreadyDispatchedUnknown_RequiresReconciliation()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-UNKNOWN");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-UNKNOWN", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        _ = SeedProvenDonePick(inspection, flow.Id);
+        var cycle = station.CurrentCycle!;
+        var unprovenPlace = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper,
+            cycle.Recipe.Positions[0], SpatialPoint4D.Zero, SpatialPoint4D.Zero, 2, Now, station.Id,
+            cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes, cycle.Id);
+        unprovenPlace.MarkSubmitted(2, Now);
+        unprovenPlace.MarkExecuting(Now);
+        unprovenPlace.MarkUnknown("dispatch result unknown", Now);
+        inspection.PlaceTasks[unprovenPlace.Id] = unprovenPlace;
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var executor = CreateRecoveryExecutor(recoveryRepo, inspection, production);
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("PlaceTaskNeedsReconciliation", result.FailureCode);
+        Assert.Null(result.SideEffectPlan);
+        Assert.Single(inspection.PlaceTasks);
+        Assert.Equal(RecoveryCaseStatus.Open, recoveryCase.Status);
+    }
+
+    /// <summary>F02：恢复放料先经抓取位通道准入，与正常路径共用握手规则，成功后由标准续派下发命令 15。</summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeld_DispatchesChannelAdmissionInsteadOfCommand15()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-ADMISSION");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-ADMISSION", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        production.SeedActiveUpperStation(flow);
+        var provenPick = SeedProvenDonePick(inspection, flow.Id);
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var executor = CreateRecoveryExecutor(recoveryRepo, inspection, production);
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal("CONVEYOR-01", result.SideEffectPlan.SideEffect.DeviceId);
+        Assert.Equal(LinePassStage.Placing, flow.LineStage);
+        Assert.Single(inspection.PlaceTasks);
+        using (var admission = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            var root = admission.RootElement;
+            Assert.Equal(flow.Id, root.GetProperty("barcode").GetString());
+            Assert.Equal("Upper", root.GetProperty("area").GetString());
+            Assert.Equal(provenPick.Id, root.GetProperty("pickTaskId").GetGuid());
+            Assert.Equal(provenPick.ArrivalCycleId, root.GetProperty("cycleId").GetGuid());
+            Assert.True(root.GetProperty("writebackPending").GetBoolean());
+        }
+        Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
+    }
+
+    /// <summary>F02：已提交但未证明下发的放料任务只补做通道准入，不得新建第二条放料任务。</summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeld_ResumesSubmittedPlaceTaskWithoutCreatingSecond()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-RESUME");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-RESUME", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        _ = SeedProvenDonePick(inspection, flow.Id);
+        var cycle = station.CurrentCycle!;
+        var submitted = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper,
+            cycle.Recipe.Positions[0], SpatialPoint4D.Zero, SpatialPoint4D.Zero, 2, Now, station.Id,
+            cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes, cycle.Id);
+        submitted.MarkSubmitted(2, Now);
+        inspection.PlaceTasks[submitted.Id] = submitted;
+        flow.BeginPlacing(Now, station.Id, cycle.Id);
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var executor = CreateRecoveryExecutor(recoveryRepo, inspection, production);
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Single(inspection.PlaceTasks);
+        Assert.Equal(submitted.Id, inspection.PlaceTasks.Keys.Single());
     }
 
     #endregion
@@ -583,7 +852,7 @@ public sealed class MilestoneM3RobustnessTests
         var cycleId = Guid.NewGuid();
         await SeedArrivalAsync(inspectionRepo, "BOX-RETRY", cycleId);
         var productionRepo = new M3MemoryProductionRepository();
-        productionRepo.SeedEmptyUpperStation();
+        productionRepo.SeedActiveUpperStation(flow);
         var executor = CreateSignalExecutor(
             inspectionRepo, productionRepo, calibrationRepository: LocatingFrameCalibrations());
 
@@ -629,7 +898,7 @@ public sealed class MilestoneM3RobustnessTests
         await SeedArrivalAsync(inspectionRepo, "BOX-JOIN-OK", cycleId);
         // 命令 5 派发前必须能算目标箱位，因此需要可接箱的目标工位。
         var productionRepo = new M3MemoryProductionRepository();
-        productionRepo.SeedEmptyUpperStation();
+        productionRepo.SeedActiveUpperStation(flow);
         var executor = CreateSignalExecutor(
             inspectionRepo, productionRepo, calibrationRepository: LocatingFrameCalibrations());
 
@@ -642,11 +911,80 @@ public sealed class MilestoneM3RobustnessTests
         var first = await executor.ExecuteAsync(request, CancellationToken.None);
         Assert.NotNull(first.SideEffectPlan);
         Assert.Equal("PalletizerRobot.V1:Operation.WritePickTask", first.SideEffectPlan.SideEffect.OperationKey);
-        Assert.Single(inspectionRepo.PickTasks);
+        var plan = Assert.IsType<PlacePlan>(Assert.Single(inspectionRepo.PickTasks.Values).PlacePlan);
+        Assert.Equal(productionRepo.Stations["A101"].CurrentCycle!.Id, plan.PalletCycleId);
+        Assert.Equal(250m, plan.PrePlaceCoord.Z - plan.TargetCoord.Z);
 
         // 同轮重复高电平 / 重订阅：不得再建第二个取料任务。
         await executor.ExecuteAsync(request, CancellationToken.None);
         Assert.Single(inspectionRepo.PickTasks);
+    }
+
+    [Theory]
+    [InlineData(false, "安全抬升量")]
+    [InlineData(true, "超出本区作业范围")]
+    public async Task PickRequest_WithoutUsableWorkArea_StopsBeforeAnyPickTask(bool configured, string expectedDetail)
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-WORK-AREA");
+        production.SeedActiveUpperStation(flow);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, flow.Id, cycleId);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations(),
+            upperWorkArea: PalletizerWorkAreaFixture.Area(maxZ: 400m), workAreaConfigured: configured);
+
+        await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest, Barcode: flow.Id, Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest", CycleId: cycleId)), CancellationToken.None);
+
+        Assert.Empty(inspection.PickTasks);
+        Assert.Equal(LinePassStage.Routed, flow.LineStage);
+        Assert.Contains(expectedDetail, inspection.ArrivalCycles[("Station3028.Arrival", cycleId)].BlockDetail);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PickWritebackCompleted_RevalidatesLockedStationBeforeDispatch(bool clearing)
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-PLACE-CONTINUATION");
+        var station = production.SeedActiveUpperStation(flow);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, flow.Id, cycleId);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest, Barcode: flow.Id, Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest", CycleId: cycleId)), CancellationToken.None);
+        var pick = Assert.Single(inspection.PickTasks.Values);
+        pick.MarkSubmitted(1, Now);
+        pick.MarkExecuting(Now);
+        pick.MarkDone(Now);
+        flow.MarkHeldByRobot(Now);
+        if (clearing)
+        {
+            station.RequestClear("测试申请出垛", "tester", Now, station.StateVersion);
+        }
+
+        var result = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickWritebackCompleted, Barcode: flow.Id, Area: "Upper",
+            RobotTaskId: pick.Id, CycleId: cycleId)), CancellationToken.None);
+
+        if (clearing)
+        {
+            Assert.Empty(inspection.PlaceTasks);
+            Assert.Null(result.SideEffectPlan);
+            Assert.Equal(LinePassStage.HeldByRobot, flow.LineStage);
+        }
+        else
+        {
+            var placement = Assert.Single(inspection.PlaceTasks.Values);
+            Assert.Equal(pick.PlacePlan!.Position.GlobalSequence, placement.GlobalSequence);
+            Assert.Equal(pick.PlacePlan.TargetCoord, placement.TargetCoord);
+            Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan!.SideEffect.OperationKey);
+        }
     }
 
     [Fact]
@@ -701,9 +1039,12 @@ public sealed class MilestoneM3RobustnessTests
     }
 
     /// <summary>驱动一张已分流到 Upper 的标签，达到可申请取料的 Routed 阶段。</summary>
-    private static BarcodeLabel SeedRoutedUpperFlow(M3MemoryInspectionRepository repo, string barcode)
+    private static BarcodeLabel SeedRoutedUpperFlow(
+        M3MemoryInspectionRepository repo,
+        string barcode,
+        RecipeVersion? recipe = null)
     {
-        var recipe = CreatePublishedRecipe("RCP-PICK-" + barcode);
+        recipe ??= CreatePublishedRecipe("RCP-PICK-" + barcode);
         var flow = BarcodeLabel.CreateFromScan(barcode, RecipeProductionSnapshot.Capture(recipe), Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
@@ -715,6 +1056,39 @@ public sealed class MilestoneM3RobustnessTests
         flow.CompleteRouting(PalletRoute.Upper, 2, Now);
         repo.Flows[barcode] = flow;
         return flow;
+    }
+
+    /// <summary>
+    /// 预置一张已完成取料、仍由机械手持箱且关联了抓取位到位周期的取料任务。
+    /// 恢复放料必须能关联这条事实，才能核对输送线回写与通道复位。
+    /// </summary>
+    private static PickTask SeedProvenDonePick(
+        M3MemoryInspectionRepository repo,
+        string barcode,
+        PalletRoute area = PalletRoute.Upper,
+        string stationId = "A101")
+    {
+        var stationKey = area == PalletRoute.Upper ? "3028" : "3032";
+        var point = $"Station{stationKey}.PickRequest";
+        var box = repo.Flows.TryGetValue(barcode, out var seeded) && seeded.BoxDimensions is { } dims
+            ? dims
+            : BoxDimensions.TryCreate(400m, 300m, 250m)!;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "PLC-01", point, stationKey, area, Guid.NewGuid(),
+            barcode, 12m, 11m, box.LengthMm, box.WidthMm, box.HeightMm,
+            area == PalletRoute.Lower ? (short)1 : null, Now);
+        cycle.MarkPickRequestConsumed(Now);
+        repo.ArrivalCycles[(cycle.StationPoint, cycle.CycleId)] = cycle;
+        var task = PickTask.Create(
+            Guid.NewGuid(), barcode, area, area == PalletRoute.Upper ? "Robot1" : "Robot2", 1,
+            new SpatialPoint4D(1000m, 2000m, 850m, 0m), 2, Now, box, stationId,
+            cycle.StationPoint, cycle.CycleId);
+        task.MarkSubmitted(1, Now);
+        task.MarkExecuting(Now);
+        task.MarkUnknown("power loss", Now);
+        task.MarkDone(Now);
+        repo.PickTasks[task.Id] = task;
+        return task;
     }
 
     private static async Task SeedArrivalAsync(M3MemoryInspectionRepository repo, string barcode, Guid cycleId)
@@ -778,13 +1152,16 @@ public sealed class MilestoneM3RobustnessTests
         IInspectionRepository inspectionRepo,
         IProductionRepository? productionRepo = null,
         ForkliftOfflineSafetyService? forkliftService = null,
-        IPalletStationCalibrationRepository? calibrationRepository = null)
+        IPalletStationCalibrationRepository? calibrationRepository = null,
+        PalletizerWorkAreaOptions? upperWorkArea = null,
+        bool workAreaConfigured = true)
     {
         var runtimeOptions = Options.Create(new InspectionRuntimeOptions
         {
             PlcDeviceId = "PLC-01",
             ScaleDeviceId = "SCALE-01",
-            CameraDeviceId = "CAM-01"
+            CameraDeviceId = "CAM-01",
+            UpperPalletizerWorkArea = workAreaConfigured ? upperWorkArea ?? PalletizerWorkAreaFixture.Area() : null,
         });
         var weightPolicyOptions = Options.Create(new InspectionWeightPolicyOptions
         {
@@ -820,6 +1197,45 @@ public sealed class MilestoneM3RobustnessTests
             null,
             null,
             Now);
+
+    private static RecoveryCase OpenRecoveryCase(M3MemoryRecoveryRepository repo, string barcode)
+    {
+        var recoveryCase = RecoveryCase.Open(
+            Guid.NewGuid(),
+            RecoveryTargetKind.BarcodeLabel,
+            barcode,
+            barcode,
+            RecoveryReason.HeldByRobotStalled,
+            "恢复放行验证",
+            Now);
+        repo.CreatedCases.Add(recoveryCase);
+        return recoveryCase;
+    }
+
+    private static ProductionCommand CreateRecoveryCommand(RecoveryCase recoveryCase, RecoveryVerdict verdict) =>
+        ProductionCommand.Create(
+            Guid.NewGuid(),
+            CommandTypes.RecoveryResolveTask,
+            JsonSerializer.Serialize(
+                new RecoveryResolveTaskIntent(recoveryCase.Id, verdict.ToString()), JsonOptions),
+            "hash",
+            "operator",
+            "corr-recovery",
+            null,
+            null,
+            Now);
+
+    private static RecoveryResolveTaskCommandExecutor CreateRecoveryExecutor(
+        M3MemoryRecoveryRepository recoveryRepo,
+        M3MemoryInspectionRepository inspectionRepo,
+        M3MemoryProductionRepository productionRepo) =>
+        new(recoveryRepo,
+            inspectionRepo,
+            productionRepo,
+            new M3TestVersionClock(),
+            TimeProvider.System,
+            calibrations: CalibrationsFor("A101", "A102", "B101", "B102"),
+            runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
 
     private static RecipeVersion CreatePublishedRecipe(string code = "RCP-PUB-01")
     {
@@ -878,13 +1294,19 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(Flows.Values.Where(f => f.IsUnfinished).ToArray());
 
-        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public PalletCycleStart? RouteCycleStart { get; private set; }
+
+        public Action<PalletCycleStart?>? BeforeCommitRouteDecision { get; set; }
+
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null)
         {
+            BeforeCommitRouteDecision?.Invoke(cycleStart);
+            RouteCycleStart = cycleStart;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
         }
 
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null)
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
@@ -913,12 +1335,27 @@ public sealed class MilestoneM3RobustnessTests
             return ValueTask.FromResult(1L);
         }
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult(PickTasks.TryGetValue(taskId, out var p) ? p : null);
-        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PickTask>>(PickTasks.Values.Where(task => task.Barcode == barcode).ToArray());
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PlaceTask>>(PlaceTasks.Values.Where(task => task.Barcode == barcode).ToArray());
+        public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            PickTasks[task.Id] = task;
+            return ValueTask.CompletedTask;
+        }
+
+        /// <summary>按持箱阶段占用判断：取料任务 Done 后到放料任务提交前，纸箱仍在机械手上。</summary>
+        public ValueTask<bool> HasHeldBoxForAreaAsync(PalletRoute area, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Flows.Values.Any(flow => flow.Route == area &&
+                flow.LineStage is LinePassStage.HeldByRobot or LinePassStage.Placing));
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult(PlaceTasks.TryGetValue(taskId, out var p) ? p : null);
-        public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(PickTasks.Values.FirstOrDefault(task =>
+                task.RobotId == robotId && task.Status is RobotTaskStatus.Submitted or RobotTaskStatus.Executing));
+        public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(PlaceTasks.Values.FirstOrDefault(task => task.RobotId == robotId &&
+                task.Status is RobotTaskStatus.Submitted or RobotTaskStatus.Executing or RobotTaskStatus.Unknown));
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -964,12 +1401,23 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ConcurrentDictionary<string, PalletStation> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>预置一个可接箱的空托盘工位，供「取料派发前必须能算出目标箱位」的用例使用。</summary>
-        public void SeedEmptyUpperStation(string stationId = "A101")
+        public PalletStation SeedActiveUpperStation(BarcodeLabel flow, string stationId = "A101")
+        {
+            var station = PalletStation.Create(stationId, UpperStationConfig(stationId), Now);
+            station.SetPalletPresence(true, Now, station.StateVersion);
+            station.StartCycle(Guid.NewGuid(), flow.Recipe!,
+                new PalletCycleMaterial(null, flow.FinishedMaterialCode!, flow.FinishedMaterialName), "tester", Now, station.StateVersion);
+            Stations[station.Id] = station;
+            return station;
+        }
+
+        /// <summary>预置一个空托盘在位、可被 S2 自动调度选中并当场开单的空工位。</summary>
+        public PalletStation SeedEmptyUpperStation(string stationId = "A101")
         {
             var station = PalletStation.Create(stationId, UpperStationConfig(stationId), Now);
             station.SetPalletPresence(true, Now, station.StateVersion);
             Stations[station.Id] = station;
+            return station;
         }
 
         private static PalletStationConfiguration UpperStationConfig(string id)

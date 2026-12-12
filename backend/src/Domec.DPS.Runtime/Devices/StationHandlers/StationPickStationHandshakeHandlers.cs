@@ -1,5 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.Text.Json;
+using Domec.DPS.Domain.Production;
+using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Inspection;
+using Microsoft.Extensions.Options;
 using System.Threading;
 using System.Threading.Tasks;
 using Domec.DPS.Application.Commands;
@@ -12,10 +17,113 @@ using Domec.DPS.Runtime.Devices.InteractionLogs;
 namespace Domec.DPS.Runtime.Devices.StationHandlers;
 
 /// <summary>
+/// 抓取位（3028 / 3032）通道准入的共用规则：
+/// 数据点在前、PickDone 提交标志最后；随后撤销本区机械手请求，
+/// 只有回读到新鲜且质量良好的 <c>ReplyRequest=false</c>，才证明同一组交互字段可被命令 15 复用。
+/// 正常取料完成回写与恢复放料准入必须共用本实现，禁止任一道路径自行拼装握手顺序。
+/// </summary>
+internal static class PickStationChannelHandshake
+{
+    public static DevicePoint<short> QualityPoint(bool isAreaB) =>
+        isAreaB ? ConveyorProfile.Station3032.WriteQualityFlag : ConveyorProfile.Station3028.QualityFlag;
+
+    public static DevicePoint<bool> PickDonePoint(bool isAreaB) =>
+        isAreaB ? ConveyorProfile.Station3032.PickDone : ConveyorProfile.Station3028.PickDone;
+
+    public static DevicePoint<bool> PickRequestPoint(bool isAreaB) =>
+        isAreaB ? ConveyorProfile.Station3032.PickRequest : ConveyorProfile.Station3028.PickRequest;
+
+    public static DevicePoint<bool> RobotRequestPoint(bool isAreaB) =>
+        isAreaB ? PalletizerRobotProfile.TaskB.Request : PalletizerRobotProfile.TaskA.Request;
+
+    public static DevicePoint<bool> RobotReplyPoint(bool isAreaB) =>
+        isAreaB ? PalletizerRobotProfile.TaskB.ReplyRequest : PalletizerRobotProfile.TaskA.ReplyRequest;
+
+    public static string StationId(bool isAreaB) => isAreaB ? "3032" : "3028";
+
+    public static async ValueTask<DeviceWriteResult> WriteQualityAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        bool isAreaB,
+        short qualityFlag,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var write = await deviceIo
+            .WriteAsync(conveyor, QualityPoint(isAreaB), qualityFlag, context, cancellationToken)
+            .ConfigureAwait(false);
+        evidence.Observe(write.TransportStatus);
+        return write;
+    }
+
+    public static async ValueTask<DeviceWriteResult> WritePickDoneAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        bool isAreaB,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var write = await deviceIo
+            .WriteAsync(conveyor, PickDonePoint(isAreaB), true, context, cancellationToken)
+            .ConfigureAwait(false);
+        evidence.Observe(write.TransportStatus);
+        return write;
+    }
+
+    /// <summary>撤销本区机械手请求；请求位复位成功才允许继续核对回复电平。</summary>
+    public static async ValueTask<DeviceWriteResult> ReleaseRobotRequestAsync(
+        IDeviceIo deviceIo,
+        DeviceId robot,
+        bool isAreaB,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var write = await deviceIo
+            .WriteAsync(robot, RobotRequestPoint(isAreaB), false, context, cancellationToken)
+            .ConfigureAwait(false);
+        evidence.Observe(write.TransportStatus);
+        return write;
+    }
+
+    /// <summary>
+    /// 等待新鲜、质量良好的 <c>ReplyRequest=false</c>。
+    /// 返回 null 表示超时或始终未取得可信低电平，调用方必须保留持箱事实并阻断放料。
+    /// </summary>
+    public static async ValueTask<bool> WaitRobotReplyLowAsync(
+        IDeviceIo deviceIo,
+        DeviceId robot,
+        bool isAreaB,
+        InspectionHardwareOptions hardware,
+        CancellationToken cancellationToken)
+    {
+        var readOptions = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+        var wait = Stopwatch.StartNew();
+        do
+        {
+            var read = await deviceIo
+                .ReadAsync(robot, RobotReplyPoint(isAreaB), readOptions, cancellationToken)
+                .ConfigureAwait(false);
+            if (read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: false })
+            {
+                return true;
+            }
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        } while (wait.ElapsedMilliseconds < hardware.Handshake.AutoClearTimeoutMs);
+        return false;
+    }
+}
+
+/// <summary>
 /// 抓取位（3028 / 3032）取料完成回写：先写不良品标识，最后写 PickDone 提交标志。
 /// 该回写只在机械手持箱事实提交之后触发，避免输送线在机器人真正夹稳之前放行。
 /// </summary>
-internal sealed class StationPickDoneWritebackHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+internal sealed class StationPickDoneWritebackHandler(
+    IOptions<InspectionRuntimeOptions> runtime,
+    IOptions<InspectionHardwareOptions> hardware,
+    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -33,16 +141,14 @@ internal sealed class StationPickDoneWritebackHandler(IDeviceInteractionLogger? 
             ?? new PickDoneWriteback(null, null, null, null);
         var isAreaB = string.Equals(payload.Area, "Lower", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(payload.Area, "B", StringComparison.OrdinalIgnoreCase);
-        var stationId = isAreaB ? "3032" : "3028";
+        var stationId = PickStationChannelHandshake.StationId(isAreaB);
         var conveyorDevice = new DeviceId(device.Value);
         var qualityFlag = string.Equals(payload.Decision, "Ok", StringComparison.OrdinalIgnoreCase) ? (short)1 : (short)2;
 
-        var qualityPoint = isAreaB ? ConveyorProfile.Station3032.WriteQualityFlag : ConveyorProfile.Station3028.QualityFlag;
-        var pickDonePoint = isAreaB ? ConveyorProfile.Station3032.PickDone : ConveyorProfile.Station3028.PickDone;
-
         // 1. 数据先行：先写品质标识
-        var qualityWrite = await deviceIo.WriteAsync(conveyorDevice, qualityPoint, qualityFlag, context, cancellationToken).ConfigureAwait(false);
-        evidence.Observe(qualityWrite.TransportStatus);
+        var qualityWrite = await PickStationChannelHandshake
+            .WriteQualityAsync(deviceIo, conveyorDevice, isAreaB, qualityFlag, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
         if (qualityWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             logger?.Log(
@@ -59,8 +165,9 @@ internal sealed class StationPickDoneWritebackHandler(IDeviceInteractionLogger? 
         }
 
         // 2. 标志在后：PickDone 作为本轮放行提交标志
-        var doneWrite = await deviceIo.WriteAsync(conveyorDevice, pickDonePoint, true, context, cancellationToken).ConfigureAwait(false);
-        evidence.Observe(doneWrite.TransportStatus);
+        var doneWrite = await PickStationChannelHandshake
+            .WritePickDoneAsync(deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
 
         var succeeded = doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded;
         logger?.Log(
@@ -83,13 +190,191 @@ internal sealed class StationPickDoneWritebackHandler(IDeviceInteractionLogger? 
                 ? $"{stationId} 取料完成回写完成 [{qualityFlag}]{(string.IsNullOrWhiteSpace(payload.RejectReason) ? string.Empty : $": {payload.RejectReason}")}"
                 : $"{stationId} 取料完成回写失败: PickDone={doneWrite.TransportStatus}");
 
-        return succeeded
-            ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, doneWrite.ProtocolStatus, null)
-            : DeviceIoSideEffectDispatcher.FromTransport(dispatch, doneWrite.TransportStatus,
+        if (!succeeded)
+        {
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, doneWrite.TransportStatus,
                 $"{stationId} 取料完成标志写入失败，请检查设备通信。", doneWrite.ProtocolStatus, doneWrite.FaultKind);
+        }
+
+        var robot = new DeviceId(runtime.Value.RobotFor(isAreaB ? PalletRoute.Lower : PalletRoute.Upper));
+        var reset = await PickStationChannelHandshake
+            .ReleaseRobotRequestAsync(deviceIo, robot, isAreaB, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
+        if (reset.TransportStatus == DeviceTransportStatus.ProtocolSucceeded &&
+            await PickStationChannelHandshake
+                .WaitRobotReplyLowAsync(deviceIo, robot, isAreaB, hardware.Value, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return DeviceIoSideEffectDispatcher.Succeeded(dispatch, reset.ProtocolStatus, null);
+        }
+        return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+            $"{stationId} 已回写取料完成，机械手通道复位尚未确认。请核对持箱与握手状态后恢复放料。", reset.ProtocolStatus, reset.FaultKind);
     }
 
     private sealed record PickDoneWriteback(string? Barcode, string? Area, string? Decision, string? RejectReason);
+}
+
+/// <summary>
+/// 恢复放料通道准入：人工确认持箱后，确认持箱本身并不能证明上一轮取料交互已结束。
+/// 本处理器与正常放料共用同一套抓取位通道规则，并在下发命令 15 之前核对：
+/// 关联纸箱、执行区、取料任务与到位周期是否齐备；输送线回写是否需要补齐；
+/// 本区机械手请求是否撤销成功以及回复是否已取得新鲜、质量良好的低电平。
+/// 任一条件不成立都保留持箱事实并给出中文处置指引，绝不下发命令 15。
+/// </summary>
+internal sealed class StationPickChannelAdmissionHandler(
+    IOptions<InspectionRuntimeOptions> runtime,
+    IOptions<InspectionHardwareOptions> hardware,
+    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string OperationKey => "Conveyor.V1:Operation.PickChannelAdmission";
+
+    public async ValueTask<SideEffectDispatchResult> HandleAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        IDeviceIo deviceIo,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<PickChannelAdmissionPayload>(dispatch.PayloadJson, JsonOptions);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Barcode))
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                "恢复放料通道准入载荷缺少纸箱号，已停止放料派发。请核对恢复案例后重新提交。", "InvalidSideEffectPayload");
+        }
+        if (!TryParseArea(payload.Area, out var isAreaB))
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                $"纸箱「{payload.Barcode}」的恢复放料缺少有效执行区，无法核对机械手通道，已停止放料派发。请先核对 S2 分流结果与设备台账。", "ConfigurationError");
+        }
+        if (payload.CycleId is null || payload.PickTaskId is null || payload.PlaceTaskId is null)
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                $"纸箱「{payload.Barcode}」的恢复放料缺少取料任务或抓取位到位周期关联，无法证明上一轮取料交互已结束，已停止放料派发。请核对取料握手记录后重新恢复。", "InvalidSideEffectPayload");
+        }
+
+        var stationId = PickStationChannelHandshake.StationId(isAreaB);
+        var conveyorDevice = new DeviceId(device.Value);
+        if (payload.WritebackPending)
+        {
+            // 取料完成回写尚未提交：先按标准顺序补写品质与 PickDone 提交标志。
+            var writeback = await WriteConveyorPickDoneAsync(
+                dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
+            if (writeback is not null)
+            {
+                return writeback;
+            }
+        }
+        else
+        {
+            // 已完成回写：只有输送线请求仍保持高电平时才需要补写提交标志；
+            // 若请求已撤销，说明输送线已消费上一轮握手，禁止再次置位 PickDone 造成下一箱误放行。
+            var requestRead = await deviceIo
+                .ReadAsync(conveyorDevice, PickStationChannelHandshake.PickRequestPoint(isAreaB),
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken)
+                .ConfigureAwait(false);
+            if (requestRead is not { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh })
+            {
+                return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+                    $"{stationId} 输送线取料请求电平读取失败或已失效，无法证明上一轮取料握手已结束。已保留持箱事实，请核对输送线与机械手状态后重新恢复。",
+                    null, null);
+            }
+            if (requestRead.Value)
+            {
+                var writeback = await WriteConveyorPickDoneAsync(
+                    dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
+                if (writeback is not null)
+                {
+                    return writeback;
+                }
+            }
+        }
+
+        // 撤销本区机械手请求并确认回复已回到新鲜、质量良好的低电平。
+        var robot = new DeviceId(runtime.Value.RobotFor(isAreaB ? PalletRoute.Lower : PalletRoute.Upper));
+        var reset = await PickStationChannelHandshake
+            .ReleaseRobotRequestAsync(deviceIo, robot, isAreaB, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
+        if (reset.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            logger?.Log(
+                robot.Value,
+                DeviceInteractionType.HandshakeClear,
+                InteractionDirection.Outbound,
+                InteractionStatus.Failed,
+                stationId: stationId,
+                correlationId: context.CorrelationId,
+                barcode: payload.Barcode,
+                detail: $"恢复放料机械手请求复位失败: {reset.TransportStatus}");
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, reset.TransportStatus,
+                $"{stationId} 机械手请求复位写入失败，已保留持箱事实。请检查设备通信后重新恢复。",
+                reset.ProtocolStatus, reset.FaultKind);
+        }
+        var replyLow = await PickStationChannelHandshake
+            .WaitRobotReplyLowAsync(deviceIo, robot, isAreaB, hardware.Value, cancellationToken)
+            .ConfigureAwait(false);
+        if (!replyLow)
+        {
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+                $"纸箱「{payload.Barcode}」的机械手通道复位尚未确认：未取得新鲜且质量良好的回复低电平。已保留持箱事实，请核对 PLC 回复信号后重新恢复。",
+                reset.ProtocolStatus, reset.FaultKind);
+        }
+        return DeviceIoSideEffectDispatcher.Succeeded(dispatch, reset.ProtocolStatus, null);
+    }
+
+    /// <summary>
+    /// 补写输送线取料完成。返回非 null 表示写入失败/未知，调用方必须阻断放料；
+    /// 返回 null 表示品质标识与 PickDone 提交标志均写入成功。
+    /// </summary>
+    private static async ValueTask<SideEffectDispatchResult?> WriteConveyorPickDoneAsync(
+        DeviceSideEffectDispatch dispatch,
+        IDeviceIo deviceIo,
+        DeviceId conveyorDevice,
+        bool isAreaB,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var stationId = PickStationChannelHandshake.StationId(isAreaB);
+        var qualityWrite = await PickStationChannelHandshake
+            .WriteQualityAsync(deviceIo, conveyorDevice, isAreaB, (short)1, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
+        if (qualityWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, qualityWrite.TransportStatus,
+                $"{stationId} 取料品质标识补写失败，已保留持箱事实。请检查设备通信后重新恢复。",
+                qualityWrite.ProtocolStatus, qualityWrite.FaultKind);
+        }
+        var doneWrite = await PickStationChannelHandshake
+            .WritePickDoneAsync(deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken)
+            .ConfigureAwait(false);
+        if (doneWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, doneWrite.TransportStatus,
+                $"{stationId} 取料完成标志补写失败，已保留持箱事实。请检查设备通信后重新恢复。",
+                doneWrite.ProtocolStatus, doneWrite.FaultKind);
+        }
+        return null;
+    }
+
+    private static bool TryParseArea(string? area, out bool isAreaB)
+    {
+        isAreaB = string.Equals(area, "Lower", StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(area, "B", StringComparison.OrdinalIgnoreCase);
+        return isAreaB ||
+               string.Equals(area, "Upper", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(area, "A", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record PickChannelAdmissionPayload(
+        string? Barcode,
+        string? Area,
+        Guid? CycleId,
+        Guid? PickTaskId,
+        Guid? PlaceTaskId,
+        bool WritebackPending);
 }
 
 /// <summary>

@@ -457,6 +457,193 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pick_done_commit_updates_task_label_and_arrival_cycle_atomically()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("BOX-PICK-DONE-ATOMIC", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, Cursor(2), CancellationToken.None);
+
+        // 本轮抓取位到位周期：取料完成必须与任务、标签同事务推进为 PickDone。
+        var cycleId = Guid.NewGuid();
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            flow.Id, 12m, 11m, 400m, 300m, 250m, null, Now);
+        await repository.UpsertArrivalDataAsync(cycle, CancellationToken.None);
+        var stored = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var executingVersion = stored.Version;
+        stored.MarkExecuting(Now.AddMinutes(2));
+        await repository.UpdatePickTaskAsync(stored, executingVersion, Cursor(3), CancellationToken.None);
+
+        var executingTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var pickingLabel = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var arrival = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var expectedTaskVersion = executingTask.Version;
+        var expectedLabelVersion = pickingLabel.Version;
+        var expectedArrivalVersion = arrival.Version;
+        executingTask.MarkDone(Now.AddMinutes(3));
+        pickingLabel.MarkHeldByRobot(Now.AddMinutes(3));
+        arrival.MarkPickCompleted(Now.AddMinutes(3));
+
+        // 任一写入失败整体回滚：取料任务、持箱事实与到位周期不得出现部分提交。
+        var failure = await Assert.ThrowsAsync<DomainRuleException>(() => repository.TryCommitPickDoneAsync(
+            executingTask, expectedTaskVersion,
+            pickingLabel, expectedLabelVersion - 1,
+            arrival, expectedArrivalVersion,
+            Cursor(4), CancellationToken.None).AsTask());
+        Assert.Equal("BarcodeLabelVersionConflict", failure.Code);
+
+        Assert.Equal(RobotTaskStatus.Executing,
+            (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!.Status);
+        Assert.Equal(LinePassStage.Picking,
+            (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
+        Assert.Equal(ArrivalCycleStatus.AwaitingPick,
+            (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!.Status);
+
+        // 版本一致时三张表在同一事务提交成功。
+        var retryTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var retryLabel = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var retryCycle = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var retryTaskVersion = retryTask.Version;
+        var retryLabelVersion = retryLabel.Version;
+        var retryCycleVersion = retryCycle.Version;
+        retryTask.MarkDone(Now.AddMinutes(4));
+        retryLabel.MarkHeldByRobot(Now.AddMinutes(4));
+        retryCycle.MarkPickCompleted(Now.AddMinutes(4));
+        Assert.True(await repository.TryCommitPickDoneAsync(
+            retryTask, retryTaskVersion,
+            retryLabel, retryLabelVersion,
+            retryCycle, retryCycleVersion,
+            Cursor(5), CancellationToken.None));
+
+        Assert.Equal(RobotTaskStatus.Done,
+            (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!.Status);
+        Assert.Equal(LinePassStage.HeldByRobot,
+            (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
+        Assert.Equal(ArrivalCycleStatus.PickDone,
+            (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!.Status);
+    }
+
+    [Fact]
+    public async Task Pick_request_commit_rejects_second_pick_while_area_still_holds_a_box()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var heldFlow = NewFlow("BOX-HELD-GUARD-A", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(heldFlow, null, Cursor(1), CancellationToken.None);
+        var heldRouted = await AdvanceToRoutedAsync(repository, heldFlow.Id);
+        var heldRoutedVersion = heldRouted.Version;
+        heldRouted.BeginPicking(Now.AddMinutes(1));
+        var heldTask = PickTask.Create(Guid.NewGuid(), heldFlow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        await repository.TryCommitPickRequestAsync(heldTask, heldRouted, heldRoutedVersion, Cursor(2), CancellationToken.None);
+
+        // 取料任务 Done、放料任务尚未提交：纸箱仍在机械手上，只体现在标签持箱阶段。
+        var storedTask = (await repository.FindPickTaskAsync(heldTask.Id, CancellationToken.None))!;
+        var executingVersion = storedTask.Version;
+        storedTask.MarkExecuting(Now.AddMinutes(2));
+        await repository.UpdatePickTaskAsync(storedTask, executingVersion, Cursor(3), CancellationToken.None);
+        var doneTask = (await repository.FindPickTaskAsync(heldTask.Id, CancellationToken.None))!;
+        var doneVersion = doneTask.Version;
+        doneTask.MarkDone(Now.AddMinutes(3));
+        await repository.UpdatePickTaskAsync(doneTask, doneVersion, Cursor(4), CancellationToken.None);
+        var heldLabel = (await repository.FindBarcodeLabelAsync(heldFlow.Id, CancellationToken.None))!;
+        var heldLabelVersion = heldLabel.Version;
+        heldLabel.MarkHeldByRobot(Now.AddMinutes(3));
+        await repository.UpdateBarcodeLabelSimpleAsync(heldLabel, heldLabelVersion, Cursor(5), CancellationToken.None);
+
+        Assert.True(await repository.HasHeldBoxForAreaAsync(PalletRoute.Upper, CancellationToken.None));
+        Assert.False(await repository.HasHeldBoxForAreaAsync(PalletRoute.Lower, CancellationToken.None));
+        Assert.True(await repository.IsRobotOccupiedAsync("Robot1", PalletRoute.Upper, CancellationToken.None));
+        Assert.False(await repository.IsRobotOccupiedAsync("Robot2", PalletRoute.Lower, CancellationToken.None));
+
+        var next = NewFlow("BOX-NEXT-GUARD-B", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(next, null, Cursor(6), CancellationToken.None);
+        var nextRouted = await AdvanceToRoutedAsync(repository, next.Id, cursorBase: 950);
+        var nextVersion = nextRouted.Version;
+        nextRouted.BeginPicking(Now.AddMinutes(4));
+        var nextTask = PickTask.Create(Guid.NewGuid(), next.Id, PalletRoute.Upper, "Robot1", 6, Now);
+        var nextSeq = await repository.TryCommitPickRequestAsync(
+            nextTask, nextRouted, nextVersion, Cursor(7), CancellationToken.None);
+        Assert.Equal(0, nextSeq);
+        Assert.Empty(await repository.ReadPickTasksByBarcodeAsync(next.Id, CancellationToken.None));
+
+        // 确认放下（Placed）后才释放本区通道。
+        var placingLabel = (await repository.FindBarcodeLabelAsync(heldFlow.Id, CancellationToken.None))!;
+        var placingVersion = placingLabel.Version;
+        placingLabel.BeginPlacing(Now.AddMinutes(5));
+        await repository.UpdateBarcodeLabelSimpleAsync(placingLabel, placingVersion, Cursor(8), CancellationToken.None);
+        Assert.True(await repository.HasHeldBoxForAreaAsync(PalletRoute.Upper, CancellationToken.None));
+        var placedLabel = (await repository.FindBarcodeLabelAsync(heldFlow.Id, CancellationToken.None))!;
+        var placedVersion = placedLabel.Version;
+        placedLabel.MarkPlaced(Now.AddMinutes(6));
+        await repository.UpdateBarcodeLabelSimpleAsync(placedLabel, placedVersion, Cursor(9), CancellationToken.None);
+        Assert.False(await repository.HasHeldBoxForAreaAsync(PalletRoute.Upper, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Route_decision_and_new_pallet_cycle_commit_and_roll_back_together()
+    {
+        var inspection = _provider.GetRequiredService<IInspectionRepository>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var outbox = _provider.GetRequiredService<IRealtimeOutboxStore>();
+        var recipe = await SavePublishedRecipeAsync(_provider.GetRequiredService<IRecipeRepository>());
+        var snapshot = RecipeProductionSnapshot.Capture(recipe);
+        var finished = recipe.Publication!.Dependencies.FinishedMaterial;
+        var material = new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, finished.Code, finished.Name);
+
+        var station = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(907), CancellationToken.None);
+        var expectedStationVersion = station.StateVersion;
+
+        var label = BarcodeLabel.CreateFromScan("BOX-S2-ATOMIC", snapshot, Now);
+        await inspection.CommitBarcodeLabelIdentityAsync(label, null, Cursor(908), CancellationToken.None);
+        var routing = await AdvanceToRoutingAsync(inspection, label.Id);
+        var expectedLabelVersion = routing.Version;
+        var pendingBefore = await outbox.GetPendingAsync("production-epoch", 30, CancellationToken.None);
+        var rejectedCycle = Guid.NewGuid();
+        station.StartCycle(rejectedCycle, snapshot, material, "operator", Now, expectedStationVersion);
+        routing.ApplyRouteDecision(PalletRoute.Lower, "RoutingPolicy-V1", Now, station.Id, rejectedCycle);
+
+        var exception = await Assert.ThrowsAsync<DomainRuleException>(() => inspection.CommitRouteDecisionAsync(
+            routing, expectedLabelVersion - 1, Cursor(947), CancellationToken.None,
+            new PalletCycleStart(station, expectedStationVersion, Cursor(946))).AsTask());
+
+        Assert.Equal("BarcodeLabelVersionConflict", exception.Code);
+        var restoredStation = (await production.FindPalletStationAsync(station.Id, CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Empty, restoredStation.State);
+        Assert.Equal(expectedStationVersion, restoredStation.StateVersion);
+        Assert.Null(await production.FindPalletCycleAsync(rejectedCycle, CancellationToken.None));
+        var restoredLabel = (await inspection.FindBarcodeLabelAsync(label.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Routing, restoredLabel.LineStage);
+        Assert.Null(restoredLabel.ReservedPalletStationId);
+        Assert.Null(restoredLabel.ReservedPalletCycleId);
+        Assert.Equal(pendingBefore.Count, (await outbox.GetPendingAsync("production-epoch", 30, CancellationToken.None)).Count);
+
+        var committedCycle = Guid.NewGuid();
+        restoredStation.StartCycle(committedCycle, snapshot, material, "operator", Now, expectedStationVersion);
+        restoredLabel.ApplyRouteDecision(PalletRoute.Lower, "RoutingPolicy-V1", Now, station.Id, committedCycle);
+        var routeSequence = await inspection.CommitRouteDecisionAsync(
+            restoredLabel, expectedLabelVersion, Cursor(949), CancellationToken.None,
+            new PalletCycleStart(restoredStation, expectedStationVersion, Cursor(948)));
+
+        Assert.Equal(1, routeSequence);
+        var activeStation = (await production.FindPalletStationAsync(station.Id, CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Active, activeStation.State);
+        Assert.Equal(committedCycle, activeStation.CurrentCycle!.Id);
+        Assert.EndsWith("0001", activeStation.CurrentCycle.DocumentNo);
+        Assert.Equal(0, activeStation.CurrentCycle.TotalPlacedCount);
+        var reservedLabel = (await inspection.FindBarcodeLabelAsync(label.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.RouteCommitted, reservedLabel.LineStage);
+        Assert.Equal(station.Id, reservedLabel.ReservedPalletStationId);
+        Assert.Equal(committedCycle, reservedLabel.ReservedPalletCycleId);
+        Assert.Equal(pendingBefore.Count + 2, (await outbox.GetPendingAsync("production-epoch", 30, CancellationToken.None)).Count);
+    }
+
+    [Fact]
     public async Task Place_done_commits_task_station_and_box_flow_atomically()
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
@@ -560,36 +747,47 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         return recipe;
     }
 
-    /// <summary>把已建身份流程推进到 Routed（称重合格 + 路由 Upper 提交 + 完成证据），供任务测试使用。</summary>
-    private static async Task<BarcodeLabel> AdvanceToRoutedAsync(IInspectionRepository repository, string barcode)
+    private static async Task<BarcodeLabel> AdvanceToRoutingAsync(
+        IInspectionRepository repository,
+        string barcode,
+        long cursorBase = 940)
     {
         var current = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var identifiedVersion = current.Version;
         current.BeginWeighing(Now);
-        await repository.TryCommitScaleRequestAsync(current, identifiedVersion, Cursor(940), CancellationToken.None);
+        await repository.TryCommitScaleRequestAsync(current, identifiedVersion, Cursor(cursorBase), CancellationToken.None);
         var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(weighing.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now,
             "WeightPolicy-V1", Now);
-        await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(941), CancellationToken.None);
+        await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(cursorBase + 1), CancellationToken.None);
         var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var judgedVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
-        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, Cursor(942), CancellationToken.None);
+        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, Cursor(cursorBase + 2), CancellationToken.None);
         var weighed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighedVersion = weighed.Version;
         weighed.BeginRouting(Now);
-        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, Cursor(943), CancellationToken.None);
-        var routing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, Cursor(cursorBase + 3), CancellationToken.None);
+        return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+    }
+
+    /// <summary>把已建身份流程推进到 Routed（称重合格 + 路由 Upper 提交 + 完成证据），供任务测试使用。</summary>
+    private static async Task<BarcodeLabel> AdvanceToRoutedAsync(
+        IInspectionRepository repository,
+        string barcode,
+        long cursorBase = 940)
+    {
+        var routing = await AdvanceToRoutingAsync(repository, barcode, cursorBase);
         var routingVersion = routing.Version;
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now);
-        await repository.CommitRouteDecisionAsync(routing, routingVersion, Cursor(945), CancellationToken.None);
+        await repository.CommitRouteDecisionAsync(routing, routingVersion, Cursor(cursorBase + 5), CancellationToken.None);
         var committed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var committedVersion = committed.Version;
         committed.CompleteRouting(PalletRoute.Upper, 2, Now);
-        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, Cursor(944), CancellationToken.None);
+        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, Cursor(cursorBase + 4), CancellationToken.None);
         return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 

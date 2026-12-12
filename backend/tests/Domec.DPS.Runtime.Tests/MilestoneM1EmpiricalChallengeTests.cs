@@ -559,11 +559,19 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             productionRepo,
             versionClock,
             timeProvider,
-            calibrations: CalibrationsFor(station.Id));
+            calibrations: CalibrationsFor(station.Id), runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
 
         var taskId = Guid.NewGuid();
         var barcode = "BOX-PICK-HELD";
-        var pickTask = PickTask.Create(taskId, barcode, PalletRoute.Upper, "Robot1", 701, BaseNow);
+        // 取料任务必须关联抓取位到位周期：恢复放料要据此核对输送线回写与通道复位。
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, Guid.NewGuid(),
+            barcode, 12m, 11m, 400m, 300m, 250m, null, BaseNow);
+        cycle.MarkPickRequestConsumed(BaseNow);
+        inspectionRepo.ArrivalCycles[(cycle.StationPoint, cycle.CycleId)] = cycle;
+        var pickTask = PickTask.Create(taskId, barcode, PalletRoute.Upper, "Robot1", 701,
+            new SpatialPoint4D(1000m, 2000m, 850m, 0m), 2, BaseNow,
+            new BoxDimensions(400m, 300m, 250m), "A101", cycle.StationPoint, cycle.CycleId);
         pickTask.MarkSubmitted(701, BaseNow);
         pickTask.MarkExecuting(BaseNow);
         pickTask.MarkUnknown("Power loss recovery", BaseNow);
@@ -587,10 +595,16 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
         // 【实证断言】
-        // 1. 命令需要分发放料副作用（RequiresDispatch 状态）
+        // 1. 命令先分发抓取位通道准入，不得在恢复路径直接构造命令 15
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan.SideEffect.OperationKey);
+        using (var admission = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            Assert.Equal(barcode, admission.RootElement.GetProperty("barcode").GetString());
+            Assert.Equal(pickTask.Id, admission.RootElement.GetProperty("pickTaskId").GetGuid());
+            Assert.Equal(cycle.CycleId, admission.RootElement.GetProperty("cycleId").GetGuid());
+        }
 
         // 2. 原 PickTask 推进为 Done
         Assert.Equal(RobotTaskStatus.Done, pickTask.Status);
@@ -919,13 +933,27 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             productionRepo,
             versionClock,
             timeProvider,
-            calibrations: CalibrationsFor(station.Id));
+            calibrations: CalibrationsFor(station.Id), runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
 
         var barcode = "BOX-FLOW-PICKING-HELD";
         // 创建处于 Picking 阶段且绑定了配方快照的 BarcodeLabel
         var recipeSnapshot = RecipeProductionSnapshot.Capture(recipe);
         var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow, recipeSnapshot);
         inspectionRepo.Flows[barcode] = barcodeLabel;
+        // 恢复放料必须能关联已完成的取料任务与抓取位到位周期。
+        var arrivalCycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, Guid.NewGuid(),
+            barcode, 12m, 11m, 400m, 300m, 250m, null, BaseNow);
+        arrivalCycle.MarkPickRequestConsumed(BaseNow);
+        inspectionRepo.ArrivalCycles[(arrivalCycle.StationPoint, arrivalCycle.CycleId)] = arrivalCycle;
+        var provenPick = PickTask.Create(Guid.NewGuid(), barcode, PalletRoute.Upper, "Robot1", 1,
+            new SpatialPoint4D(1000m, 2000m, 850m, 0m), 2, BaseNow,
+            new BoxDimensions(400m, 300m, 250m), station.Id, arrivalCycle.StationPoint, arrivalCycle.CycleId);
+        provenPick.MarkSubmitted(1, BaseNow);
+        provenPick.MarkExecuting(BaseNow);
+        provenPick.MarkUnknown("power loss", BaseNow);
+        provenPick.MarkDone(BaseNow);
+        inspectionRepo.PickTasks[provenPick.Id] = provenPick;
 
         var caseId = Guid.NewGuid();
         var recoveryCase = RecoveryCase.Open(
@@ -954,10 +982,15 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
         // Assert: 实证校验
-        // 1. 命令执行完成，且产出了向 PLC 派发放料任务的 SideEffectPlan
+        // 1. 命令先产出抓取位通道准入，命令 15 由准入成功后的标准续派路径下发
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
-        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan.SideEffect.OperationKey);
+        using (var admission = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            Assert.Equal(barcode, admission.RootElement.GetProperty("barcode").GetString());
+            Assert.Equal(provenPick.Id, admission.RootElement.GetProperty("pickTaskId").GetGuid());
+        }
 
         // 2. BarcodeLabel 阶段成功从 Picking 跃迁为 Placing
         Assert.Equal(LinePassStage.Placing, barcodeLabel.LineStage);
@@ -1623,6 +1656,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         public ConcurrentDictionary<string, BarcodeLabel> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<Guid, PickTask> PickTasks { get; } = new();
         public ConcurrentDictionary<Guid, PlaceTask> PlaceTasks { get; } = new();
+        public ConcurrentDictionary<(string Point, Guid CycleId), ConveyorArrivalCycle> ArrivalCycles { get; } = [];
 
         public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Flows.TryGetValue(barcode, out var f) ? f : null);
@@ -1662,7 +1696,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null)
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
@@ -1692,7 +1726,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -1705,8 +1739,12 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(Flows.Values.Where(flow => flow.IsUnfinished).ToArray());
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PickTask>>(PickTasks.Values.Where(task => task.Barcode == barcode).ToArray());
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PlaceTask>>(PlaceTasks.Values.Where(task => task.Barcode == barcode).ToArray());
+        public ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(string stationPoint, Guid cycleId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ArrivalCycles.TryGetValue((stationPoint, cycleId), out var cycle) ? cycle : null);
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();

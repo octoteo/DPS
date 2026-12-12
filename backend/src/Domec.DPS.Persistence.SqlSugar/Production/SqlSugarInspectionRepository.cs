@@ -19,6 +19,8 @@ internal sealed class SqlSugarInspectionRepository(
     // SqlSugar 对括号包裹的 OR 组翻译不可靠：机器人任务状态过滤统一用 In() 表达。
     private static readonly string[] ActiveRobotTaskStatuses = ["Submitted", "Executing"];
     private static readonly string[] UnfinishedRobotTaskStatuses = ["Planned", "Submitted", "Executing", "Unknown"];
+    // 机械手仍实际持有纸箱的流程阶段：持箱、持箱待恢复放料。
+    private static readonly string[] HeldBoxStages = ["HeldByRobot", "Placing"];
 
     private const string QrResultCursor = "qr-result";
     private const string WeightResultCursor = "weight-result";
@@ -480,7 +482,8 @@ internal sealed class SqlSugarInspectionRepository(
         BarcodeLabel flow,
         long expectedVersion,
         RuntimeEventCursor cursor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PalletCycleStart? cycleStart = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long resultSeq = 0;
@@ -488,6 +491,22 @@ internal sealed class SqlSugarInspectionRepository(
             "BarcodeLabel route decision transaction failed.",
             () =>
             {
+                if (cycleStart is not null)
+                {
+                    PersistPalletCycleStart(cycleStart, cancellationToken);
+                }
+                else if (flow.ReservedPalletCycleId is Guid reservedCycle)
+                {
+                    var cycleId = reservedCycle.ToString("D");
+                    var ready = database.Queryable<PalletStationEntity>().Any(station =>
+                        station.PalletStationId == flow.ReservedPalletStationId &&
+                        station.CurrentCycleId == cycleId && station.State == "Active" &&
+                        station.IsEnabled && station.IsPalletPresent);
+                    if (!ready)
+                    {
+                        throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请重新筛选可用托盘。");
+                    }
+                }
                 resultSeq = AllocateResultSeq(RoutingResultCursor);
                 var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
@@ -501,7 +520,9 @@ internal sealed class SqlSugarInspectionRepository(
                 }
                 return true;
             },
-            BarcodeLabelChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor),
+            extraOutbox: cycleStart is null ? null :
+                SqlSugarProductionRepository.PalletChangedOutbox(cycleStart.Station, cycleStart.Cursor));
         return ValueTask.FromResult(resultSeq);
     }
 
@@ -552,6 +573,12 @@ internal sealed class SqlSugarInspectionRepository(
             "Pick task creation transaction failed.",
             () =>
             {
+                // 提交前在同一事务内再次核对机械手占用：持箱事实可能在上游准入之后才落库，
+                // 这里命中说明本区仍有纸箱在机械手上，返回 0 由调用方保持本轮待取。
+                if (HasUnfinishedTaskForRobot(task.RobotId) || HasHeldBoxForArea(task.Area))
+                {
+                    return false;
+                }
                 taskSeq = AllocateResultSeq("pick-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
                 database.Insertable(PickTaskEntity.FromDomain(task)).ExecuteCommand();
@@ -569,6 +596,35 @@ internal sealed class SqlSugarInspectionRepository(
             },
             BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(committed ? taskSeq : 0);
+    }
+
+    private bool HasUnfinishedTaskForRobot(string robotId) =>
+        database.Queryable<PickTaskEntity>()
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, UnfinishedRobotTaskStatuses)
+            .Any() ||
+        database.Queryable<PlaceTaskEntity>()
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, UnfinishedRobotTaskStatuses)
+            .Any();
+
+    private bool HasHeldBoxForArea(PalletRoute area)
+    {
+        var routeText = area.ToString();
+        if (database.Queryable<BarcodeLabelEntity>()
+            .Where(item => item.Route == routeText)
+            .In(item => item.LineStage, HeldBoxStages)
+            .Any())
+        {
+            return true;
+        }
+        var placeFailed = LabelBlockReason.PlaceFailed.ToString();
+        return database.Queryable<BarcodeLabelEntity>()
+            .Where(item =>
+                item.Route == routeText &&
+                item.LineStage == "Blocked" &&
+                item.BlockedReason == placeFailed)
+            .Any();
     }
 
     public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken)
@@ -607,15 +663,13 @@ internal sealed class SqlSugarInspectionRepository(
     public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var pickUnfinished = database.Queryable<PickTaskEntity>()
-            .Where(item => item.RobotId == robotId)
-            .In(item => item.Status, UnfinishedRobotTaskStatuses)
-            .Any();
-        var placeUnfinished = database.Queryable<PlaceTaskEntity>()
-            .Where(item => item.RobotId == robotId)
-            .In(item => item.Status, UnfinishedRobotTaskStatuses)
-            .Any();
-        return ValueTask.FromResult(pickUnfinished || placeUnfinished);
+        return ValueTask.FromResult(HasUnfinishedTaskForRobot(robotId));
+    }
+
+    public ValueTask<bool> HasHeldBoxForAreaAsync(PalletRoute area, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(HasHeldBoxForArea(area));
     }
 
     public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
@@ -674,6 +728,65 @@ internal sealed class SqlSugarInspectionRepository(
             },
             BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(flow);
+    }
+
+    public ValueTask<bool> TryCommitPickDoneAsync(
+        PickTask task,
+        long expectedTaskVersion,
+        BarcodeLabel flow,
+        long expectedFlowVersion,
+        ConveyorArrivalCycle? arrival,
+        long? expectedArrivalVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var committed = ExecuteAtomic(
+            "Pick done atomic commit transaction failed.",
+            () =>
+            {
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PickTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PickTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+
+                var flowEntity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
+                var updatedFlow = database.Updateable(flowEntity)
+                    .Where(current => current.Barcode == flowEntity.Barcode && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+
+                if (arrival is not null && expectedArrivalVersion is { } arrivalVersion)
+                {
+                    var arrivalEntity = ConveyorArrivalCycleEntity.FromDomain(arrival);
+                    var updatedArrival = database.Updateable(arrivalEntity)
+                        .Where(current =>
+                            current.ArrivalCycleId == arrivalEntity.ArrivalCycleId &&
+                            current.Version == arrivalVersion)
+                        .ExecuteCommand();
+                    if (updatedArrival != 1)
+                    {
+                        throw new DomainRuleException(
+                            "ArrivalCycleVersionConflict",
+                            $"抓取位到位周期「{arrival.StationId}」状态已被并发推进，请核对现场实际状态后重试。");
+                    }
+                }
+
+                return true;
+            },
+            BarcodeLabelChangedOutbox(flow, cursor));
+        return ValueTask.FromResult(committed);
     }
 
     private void EnsureNoRobotTasksForPermanentDeletion(IReadOnlyList<string> barcodes)
@@ -779,7 +892,7 @@ internal sealed class SqlSugarInspectionRepository(
         long expectedFlowVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken,
-        PlaceTaskCycleStart? cycleStart = null)
+        PalletCycleStart? cycleStart = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long taskSeq = 0;
@@ -789,22 +902,7 @@ internal sealed class SqlSugarInspectionRepository(
             {
                 if (cycleStart is not null)
                 {
-                    var station = PalletStationEntity.FromDomain(cycleStart.Station);
-                    if (database.Updateable(station).Where(current => current.PalletStationId == station.PalletStationId &&
-                        current.State == "Empty" && current.StateVersion == cycleStart.ExpectedStateVersion).ExecuteCommand() != 1)
-                    {
-                        throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请刷新工位状态后重试。");
-                    }
-                    var cycle = cycleStart.Station.CurrentCycle!;
-                    if (cycle.NeedsFormalDocumentNumber && documentNumberGenerator is not null)
-                    {
-                        var docNo = documentNumberGenerator is SqlSugarDocumentNumberGenerator sqlGen
-                            ? sqlGen.NextSync(DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken)
-                            : documentNumberGenerator.NextAsync(
-                                DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken).AsTask().GetAwaiter().GetResult();
-                        cycle.AssignDocumentNo(docNo);
-                    }
-                    database.Insertable(PalletCycleEntity.FromDomain(cycle, JsonOptions)).ExecuteCommand();
+                    PersistPalletCycleStart(cycleStart, cancellationToken);
                 }
                 taskSeq = AllocateResultSeq("place-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
@@ -824,6 +922,26 @@ internal sealed class SqlSugarInspectionRepository(
             BarcodeLabelChangedOutbox(flow, cursor), extraOutbox: cycleStart is null ? null :
                 SqlSugarProductionRepository.PalletChangedOutbox(cycleStart.Station, cycleStart.Cursor));
         return ValueTask.FromResult(committed ? taskSeq : 0);
+    }
+
+    private void PersistPalletCycleStart(PalletCycleStart cycleStart, CancellationToken cancellationToken)
+    {
+        var station = PalletStationEntity.FromDomain(cycleStart.Station);
+        if (database.Updateable(station).Where(current => current.PalletStationId == station.PalletStationId &&
+            current.State == "Empty" && current.StateVersion == cycleStart.ExpectedStateVersion).ExecuteCommand() != 1)
+        {
+            throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请刷新工位状态后重试。");
+        }
+        var cycle = cycleStart.Station.CurrentCycle!;
+        if (cycle.NeedsFormalDocumentNumber && documentNumberGenerator is not null)
+        {
+            var docNo = documentNumberGenerator is SqlSugarDocumentNumberGenerator sqlGen
+                ? sqlGen.NextSync(DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken)
+                : documentNumberGenerator.NextAsync(
+                    DocumentNumberRule.ProductionOrder, cycle.StartedAt, cancellationToken).AsTask().GetAwaiter().GetResult();
+            cycle.AssignDocumentNo(docNo);
+        }
+        database.Insertable(PalletCycleEntity.FromDomain(cycle, JsonOptions)).ExecuteCommand();
     }
 
     public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken)

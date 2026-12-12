@@ -163,9 +163,10 @@ public interface IInspectionRepository
     ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(
         InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
-    /// <summary>提交路由决策事实（Tx A），持久化标签。</summary>
+    /// <summary>原子提交路由决策与预占；首次使用空托盘时同事务开启托盘周期。</summary>
     ValueTask<long> CommitRouteDecisionAsync(
-        BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken,
+        PalletCycleStart? cycleStart = null);
 
     /// <summary>消费 PLC 分流完成证据（RTE-005）。</summary>
     ValueTask<bool> TryCommitRoutingCompletionAsync(
@@ -183,15 +184,58 @@ public interface IInspectionRepository
 
     ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// 该执行域是否仍有纸箱由机械手持有：持箱、持箱待恢复以及放料失败但未确认释放。
+    /// 取料任务 Done 之后、放料任务提交之前的窗口里，仅凭任务状态会把机械手误判为空闲，
+    /// 从而在同一区域重复派发第二条取料命令。
+    /// </summary>
+    ValueTask<bool> HasHeldBoxForAreaAsync(PalletRoute area, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(false);
+
+    /// <summary>
+    /// 机械手通道占用判断：未完成的取/放料任务或本执行域仍被持有的纸箱，任一成立即视为占用。
+    /// 取料准入与订阅侧重试入口必须共用本判断，且占用状态必须能从持久化事实恢复。
+    /// </summary>
+    async ValueTask<bool> IsRobotOccupiedAsync(
+        string robotId,
+        PalletRoute area,
+        CancellationToken cancellationToken) =>
+        await HasUnfinishedTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false) ||
+        await HasHeldBoxForAreaAsync(area, cancellationToken).ConfigureAwait(false);
+
     ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 
     ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// 取料完成原子提交：取料任务终态、标签持箱事实与关联到位周期同事务落库。
+    /// 任一版本冲突整体回滚，避免「任务已完成、标签仍在取料」的分段窗口；
+    /// 只有本提交成功后才允许回写输送线 PickDone 并续派放料。
+    /// </summary>
+    async ValueTask<bool> TryCommitPickDoneAsync(
+        PickTask task,
+        long expectedTaskVersion,
+        BarcodeLabel flow,
+        long expectedFlowVersion,
+        ConveyorArrivalCycle? arrival,
+        long? expectedArrivalVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        await UpdatePickTaskAsync(task, expectedTaskVersion, cursor, cancellationToken).ConfigureAwait(false);
+        await UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, cursor, cancellationToken).ConfigureAwait(false);
+        if (arrival is not null && expectedArrivalVersion is { } arrivalVersion)
+        {
+            await UpdateArrivalCycleAsync(arrival, arrivalVersion, cancellationToken).ConfigureAwait(false);
+        }
+        return true;
+    }
+
     ValueTask<long> TryCommitPlaceTaskAsync(
         PlaceTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken,
-        PlaceTaskCycleStart? cycleStart = null);
+        PalletCycleStart? cycleStart = null);
 
     ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken);
 
@@ -284,7 +328,7 @@ public interface IRoutingPolicyProvider
     ValueTask<RoutingPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken);
 }
 
-public sealed record PlaceTaskCycleStart(PalletStation Station, long ExpectedStateVersion, RuntimeEventCursor Cursor);
+public sealed record PalletCycleStart(PalletStation Station, long ExpectedStateVersion, RuntimeEventCursor Cursor);
 
 /// <summary>
 /// 取料坐标解析结果：有坐标即可派发；无坐标时必须携带具体缺项说明以支撑派发前阻断。

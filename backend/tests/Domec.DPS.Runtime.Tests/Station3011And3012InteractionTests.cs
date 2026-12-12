@@ -26,6 +26,192 @@ namespace Domec.DPS.Runtime.Tests;
 public sealed class Station3011And3012InteractionTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData(false, "BOX-FLOW")]
+    [InlineData(true, "BOX-CHANGED")]
+    public async Task Conveyor_pick_retries_while_request_remains_high_with_current_barcode(bool lower, string liveBarcode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var pick = lower ? ConveyorProfile.Station3032.PickRequest : ConveyorProfile.Station3028.PickRequest;
+        var ready = lower ? ConveyorProfile.Station3032.DataReady : ConveyorProfile.Station3028.DataReady;
+        var barcode = lower ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var station = lower ? "3032" : "3028";
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var repository = new RejectingInspectionRepository();
+        var widthKey = $"Station{station}.BoxWidth";
+        var widthReads = 0;
+        var io = new RecordingDeviceIo
+        {
+            BeforeReadAsync = (point, _) =>
+            {
+                if (point.Key == widthKey)
+                {
+                    widthReads++;
+                }
+                return Task.CompletedTask;
+            },
+            ReadQuality = point => lower && point.Key == widthKey && widthReads == 1 ? DeviceQuality.Bad : DeviceQuality.Good,
+        };
+        io.StringReads[barcode.Key.Key] = "BOX-FLOW";
+        io.HighReads.Add(pick.Key);
+        io.HighReads.Add(ready.Key);
+        io.ConfiguredReads[$"Station{station}.GrossWeight"] = 12f;
+        io.ConfiguredReads[$"Station{station}.NetWeight"] = 11f;
+        io.ConfiguredReads[$"Station{station}.BoxLength"] = 600f;
+        io.ConfiguredReads[widthKey] = 400f;
+        io.ConfiguredReads[$"Station{station}.BoxHeight"] = 300f;
+        if (lower)
+        {
+            io.ConfiguredReads[ConveyorProfile.Station3032.QualityFlag.Key.Key] = (short)1;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var request = new DeviceChange(conveyor, pick.Key, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        io.QueuedChanges.Add(request);
+        io.QueuedChanges.Add(request with { Point = ready.Key });
+
+        InspectionSignalIntent? originalRequest = null;
+        var retried = new TaskCompletionSource<InspectionSignalIntent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = (submission, _) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submission.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickArrivalData)
+                {
+                    Assert.NotNull(originalRequest);
+                    Assert.Equal(originalRequest.CycleId, intent.CycleId);
+                    Assert.Equal(lower ? 2 : 1, widthReads);
+                    Assert.Equal(lower ? (short?)1 : null, intent.ArrivalQualityFlag);
+                    repository.Arrival = ConveyorArrivalCycle.RecordDataReady(Guid.NewGuid(), conveyor.Value, intent.ConveyorPoint!,
+                        station, lower ? PalletRoute.Lower : PalletRoute.Upper, intent.CycleId!.Value,
+                        intent.Barcode, intent.GrossWeightKg, intent.NetWeightKg,
+                        intent.BoxLengthMm, intent.BoxWidthMm, intent.BoxHeightMm, intent.ArrivalQualityFlag, now);
+                    io.StringReads[barcode.Key.Key] = liveBarcode;
+                }
+                if (intent.Kind == InspectionSignalKinds.PickRequest)
+                {
+                    if (intent.RetryAttempt is null)
+                    {
+                        originalRequest = intent;
+                    }
+                    else
+                    {
+                        retried.TrySetResult(intent);
+                    }
+                }
+                return ValueTask.CompletedTask;
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator, Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            var retry = await retried.Task.WaitAsync(timeout.Token);
+            Assert.NotNull(originalRequest);
+            Assert.Equal(originalRequest.CycleId, retry.CycleId);
+            Assert.Equal(pick.Key.Key, retry.ConveyorPoint);
+            Assert.Equal(liveBarcode, retry.Barcode);
+            Assert.Equal("BOX-FLOW", repository.Arrival!.Barcode);
+            Assert.NotNull(retry.ObservedAt);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// 机械手由忙转闲后，PLC 不会重新产生边沿；订阅侧必须继续按工位重试。
+    /// 重试信号携带递增重试序号、沿用同一到位周期，并使用循环中重新读取的新鲜箱号。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Conveyor_pick_retry_resumes_after_robot_becomes_idle_without_new_edge(bool lower)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pick = lower ? ConveyorProfile.Station3032.PickRequest : ConveyorProfile.Station3028.PickRequest;
+        var ready = lower ? ConveyorProfile.Station3032.DataReady : ConveyorProfile.Station3028.DataReady;
+        var barcode = lower ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var station = lower ? "3032" : "3028";
+        var conveyor = new DeviceId("CONVEYOR-01");
+        // 前两次占用判断返回忙，模拟机械手正在完成上一箱；随后转为空闲。
+        var repository = new RejectingInspectionRepository { BusyChecks = 2 };
+        var io = new RecordingDeviceIo();
+        io.StringReads[barcode.Key.Key] = "BOX-BUSY-IDLE";
+        io.HighReads.Add(pick.Key);
+        io.HighReads.Add(ready.Key);
+        io.ConfiguredReads[$"Station{station}.GrossWeight"] = 12f;
+        io.ConfiguredReads[$"Station{station}.NetWeight"] = 11f;
+        io.ConfiguredReads[$"Station{station}.BoxLength"] = 600f;
+        io.ConfiguredReads[$"Station{station}.BoxWidth"] = 400f;
+        io.ConfiguredReads[$"Station{station}.BoxHeight"] = 300f;
+        if (lower)
+        {
+            io.ConfiguredReads[ConveyorProfile.Station3032.QualityFlag.Key.Key] = (short)1;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var request = new DeviceChange(conveyor, pick.Key, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        io.QueuedChanges.Add(request);
+        io.QueuedChanges.Add(request with { Point = ready.Key });
+
+        InspectionSignalIntent? originalRequest = null;
+        var retried = new TaskCompletionSource<InspectionSignalIntent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = (submission, _) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submission.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickArrivalData)
+                {
+                    repository.Arrival = ConveyorArrivalCycle.RecordDataReady(Guid.NewGuid(), conveyor.Value,
+                        intent.ConveyorPoint!, station, lower ? PalletRoute.Lower : PalletRoute.Upper,
+                        intent.CycleId!.Value, intent.Barcode, intent.GrossWeightKg, intent.NetWeightKg,
+                        intent.BoxLengthMm, intent.BoxWidthMm, intent.BoxHeightMm, intent.ArrivalQualityFlag, now);
+                }
+                if (intent.Kind == InspectionSignalKinds.PickRequest)
+                {
+                    if (intent.RetryAttempt is null)
+                    {
+                        originalRequest = intent;
+                    }
+                    else
+                    {
+                        retried.TrySetResult(intent);
+                    }
+                }
+                return ValueTask.CompletedTask;
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            var retry = await retried.Task.WaitAsync(timeout.Token);
+            Assert.NotNull(originalRequest);
+            Assert.Equal(originalRequest.CycleId, retry.CycleId);
+            Assert.Equal(originalRequest.Barcode, retry.Barcode);
+            Assert.Equal(pick.Key.Key, retry.ConveyorPoint);
+            Assert.True(retry.RetryAttempt is > 0);
+            // 重试发生在机械手由忙转闲之后，且循环中未依赖任何新边沿。
+            Assert.True(repository.BusyChecks < 0, "机械手仍处于忙状态时不应派发重试。");
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task Station3011WriteScanResult_Success_WritesBarcodeGrossNetThenScanDone()
     {
@@ -464,7 +650,12 @@ public sealed class Station3011And3012InteractionTests
         var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var io = new RecordingDeviceIo
         {
-            StringReads = { [ConveyorProfile.Station3012.Barcode.Key.Key] = barcode },
+            StringReads =
+            {
+                [ConveyorProfile.Station3012.Barcode.Key.Key] = barcode,
+                [ConveyorProfile.Station3028.Barcode.Key.Key] = barcode,
+                [ConveyorProfile.Station3032.Barcode.Key.Key] = barcode,
+            },
             OnConveyorSubscriptionsExhausted = () => processed.TrySetResult(),
         };
         io.ConveyorSubscriptions.Enqueue([high]);
@@ -684,10 +875,12 @@ public sealed class Station3011And3012InteractionTests
         public List<string> Reads { get; } = [];
         public List<string> Invokes { get; } = [];
         public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, object> ConfiguredReads { get; } = new(StringComparer.Ordinal);
         public List<DeviceChange> QueuedChanges { get; } = [];
         public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
         public Channel<DeviceChange> IndependentPlcChanges { get; } = Channel.CreateUnbounded<DeviceChange>();
         public Func<DevicePointKey, CancellationToken, Task>? BeforeReadAsync { get; init; }
+        public Func<DevicePointKey, DeviceQuality>? ReadQuality { get; init; }
         public Action? OnIndependentPlcSubscribe { get; init; }
         private bool _independentPlcSubscribed;
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
@@ -705,12 +898,13 @@ public sealed class Station3011And3012InteractionTests
             {
                 throw new DeviceIoException(DeviceIoFaultKind.Timeout, "Scale read timed out");
             }
-            object? val = typeof(T) == typeof(double)
+            object? val = ConfiguredReads.TryGetValue(point.Key.Key, out var configured) ? configured : typeof(T) == typeof(double)
                 ? NextDoubleRead
                 : typeof(T) == typeof(string) && StringReads.TryGetValue(point.Key.Key, out var strVal)
                     ? strVal
                     : typeof(T) == typeof(bool) ? HighReads.Contains(point.Key) : default(T);
-            return new DeviceValue<T>((T)val!, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
+            return new DeviceValue<T>((T)val!, ReadQuality?.Invoke(point.Key) ?? DeviceQuality.Good,
+                DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
         }
 
         public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default) =>
@@ -1581,6 +1775,15 @@ public sealed class Station3011And3012InteractionTests
 
     private sealed class RejectingInspectionRepository : IInspectionRepository
     {
+        public ConveyorArrivalCycle? Arrival { get; set; }
+
+        /// <summary>前 N 次机械手占用判断返回忙：用于验证忙转闲后无需新边沿即可继续重试。</summary>
+        public int BusyChecks { get; set; }
+
+        public ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(string stationPoint, Guid cycleId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Arrival is { } arrival &&
+                arrival.StationPoint == ArrivalPointKeys.For(stationPoint) && arrival.CycleId == cycleId ? arrival : null);
+
         public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) => ValueTask.FromResult<BarcodeLabel?>(null);
         public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => ValueTask.FromResult<BarcodeLabel?>(null);
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -1594,17 +1797,18 @@ public sealed class Station3011And3012InteractionTests
         public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? orphanEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? orphanEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(BusyChecks-- > 0);
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedLabelVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();

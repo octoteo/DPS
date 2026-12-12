@@ -24,6 +24,11 @@ internal static class InspectionSignalIdentity
             // 同一周期的重试需要与首次不同的身份，否则机械手忙碌后的重试会被去重丢弃。
             intent.RetryAttempt,
         });
+        if (intent.RetryAttempt is > 0 && intent.ObservedAt is { } observedAt)
+        {
+            // 重启后重试序号会从头开始，以本次观察时间区分先前已结束的重试命令。
+            identity = [..identity, ..BitConverter.GetBytes(observedAt.UtcTicks)];
+        }
         return new Guid(SHA256.HashData(identity).AsSpan(0, 16));
     }
 }
