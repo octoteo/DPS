@@ -140,6 +140,7 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
             1000m,
             150m,
             1500m,
+            2000m,
             null,
             Now);
         await pallets.SaveAsync(pallet, null, CancellationToken.None);

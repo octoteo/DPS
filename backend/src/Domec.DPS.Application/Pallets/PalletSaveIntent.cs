@@ -15,4 +15,5 @@ public sealed record PalletSaveIntent(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? MaxLoadKg,
+    decimal? MaxStackHeightMm,
     string? Notes);

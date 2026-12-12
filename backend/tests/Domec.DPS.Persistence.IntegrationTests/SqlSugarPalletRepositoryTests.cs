@@ -1,4 +1,4 @@
-﻿using Domec.DPS.Application.Dicts;
+using Domec.DPS.Application.Dicts;
 using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
@@ -71,6 +71,7 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
             1000m,
             150m,
             1500m,
+            2000m,
             "木制托盘",
             DateTimeOffset.UtcNow);
         await repository.SaveAsync(a01, 1, CancellationToken.None);
@@ -86,6 +87,7 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
             "重复托盘",
             "A",
             PalletStatus.Inactive,
+            null,
             null,
             null,
             null,
@@ -122,6 +124,7 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
             "C区01号托盘",
             "C",
             PalletStatus.Inactive,
+            null,
             null,
             null,
             null,

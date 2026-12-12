@@ -52,7 +52,7 @@ public sealed class ProductionFullFlowTests
 
         var activePallet = Domec.DPS.Domain.Pallets.Pallet.Create(
             Guid.NewGuid(), "PLT-FF-1210", "全流程标准托盘", "A",
-            Domec.DPS.Domain.Pallets.PalletStatus.Active, 1200m, 1000m, 150m, 1500m, null, DateTimeOffset.UtcNow);
+            Domec.DPS.Domain.Pallets.PalletStatus.Active, 1200m, 1000m, 150m, 1500m, 2000m, null, DateTimeOffset.UtcNow);
         await pallets.SaveAsync(activePallet, null, CancellationToken.None);
 
         var recipe = await SeedPublishedRecipeAsync(recipes);

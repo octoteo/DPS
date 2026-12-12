@@ -3,6 +3,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Migrations\0048_production_management_replace_batches.sql" />
     <EmbeddedResource Include="Migrations\0049_production_orders_and_pallet_binding.sql" />
+    <EmbeddedResource Include="Migrations\0050_pallet_master_constraints.sql" />
     <ProjectReference Include="..\Domec.DPS.Application\Domec.DPS.Application.csproj" />
     <ProjectReference Include="..\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
     <ProjectReference Include="..\Domec.DPS.Communication.Abstractions\Domec.DPS.Communication.Abstractions.csproj" />

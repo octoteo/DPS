@@ -101,6 +101,7 @@ internal sealed class PalletSaveGateEvidenceProvider(
                     payload.WidthMm,
                     payload.HeightMm,
                     payload.MaxLoadKg,
+                    payload.MaxStackHeightMm,
                     payload.Notes,
                     DateTimeOffset.UnixEpoch);
             }
@@ -157,6 +158,7 @@ internal sealed class PalletSaveGateEvidenceProvider(
                 payload.WidthMm,
                 payload.HeightMm,
                 payload.MaxLoadKg,
+                payload.MaxStackHeightMm,
                 payload.Notes,
                 DateTimeOffset.UnixEpoch);
         }

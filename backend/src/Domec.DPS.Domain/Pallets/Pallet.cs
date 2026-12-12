@@ -29,6 +29,12 @@ public sealed class Pallet
     public decimal? WidthMm { get; private set; }
     public decimal? HeightMm { get; private set; }
     public decimal? MaxLoadKg { get; private set; }
+
+    /// <summary>
+    /// 码垎总高上限（托盘 + 全部箱体）。与 <see cref="HeightMm"/>（托盘本体厚度）语义不同，
+    /// 供配方编译的 PalletSpecificationSnapshot.MaximumHeightMm 使用。
+    /// </summary>
+    public decimal? MaxStackHeightMm { get; private set; }
     public string? Notes { get; private set; }
     public long Version { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -47,6 +53,7 @@ public sealed class Pallet
         decimal? widthMm,
         decimal? heightMm,
         decimal? maxLoadKg,
+        decimal? maxStackHeightMm,
         string? notes,
         DateTimeOffset now)
     {
@@ -60,6 +67,7 @@ public sealed class Pallet
             widthMm,
             heightMm,
             maxLoadKg,
+            maxStackHeightMm,
             notes,
             now,
             incrementVersion: false,
@@ -79,6 +87,7 @@ public sealed class Pallet
         decimal? widthMm,
         decimal? heightMm,
         decimal? maxLoadKg,
+        decimal? maxStackHeightMm,
         string? notes,
         DateTimeOffset now)
     {
@@ -91,6 +100,7 @@ public sealed class Pallet
             widthMm,
             heightMm,
             maxLoadKg,
+            maxStackHeightMm,
             notes,
             now,
             incrementVersion: true,
@@ -111,6 +121,7 @@ public sealed class Pallet
         decimal? widthMm,
         decimal? heightMm,
         decimal? maxLoadKg,
+        decimal? maxStackHeightMm,
         string? notes,
         long version,
         DateTimeOffset createdAt,
@@ -126,6 +137,7 @@ public sealed class Pallet
         WidthMm = widthMm,
         HeightMm = heightMm,
         MaxLoadKg = maxLoadKg,
+        MaxStackHeightMm = maxStackHeightMm,
         Notes = notes,
         Version = version,
         CreatedAt = createdAt,
@@ -141,6 +153,7 @@ public sealed class Pallet
         decimal? widthMm,
         decimal? heightMm,
         decimal? maxLoadKg,
+        decimal? maxStackHeightMm,
         string? notes,
         DateTimeOffset now,
         bool incrementVersion,
@@ -168,13 +181,17 @@ public sealed class Pallet
         ValidateRangeIfPresent(heightMm, 10m, 1000m, "PalletHeightMm", "mm");
         ValidateRangeIfPresent(maxLoadKg, 1m, 10000m, "PalletMaxLoadKg", "kg");
 
-        // 启用托盘前必须具备完整的长宽高与最大载重，防止未确认生产值直接进入启用状态。
+        // 码垎限高：容纳托盘本体 + 全部箱体，上限取工控常规区间 500~5000mm。
+        ValidateRangeIfPresent(maxStackHeightMm, 500m, 5000m, "PalletMaxStackHeightMm", "mm");
+
+        // 启用托盘前必须具备完整尺寸、码垎限高与最大载重，防止未确认生产值进入启用状态。
         if (status == PalletStatus.Active &&
-            (lengthMm is null || widthMm is null || heightMm is null || maxLoadKg is null))
+            (lengthMm is null || widthMm is null || heightMm is null ||
+             maxLoadKg is null || maxStackHeightMm is null))
         {
             throw new DomainRuleException(
                 "PalletSpecificationIncomplete",
-                "Active pallet requires complete lengthMm, widthMm, heightMm, and maxLoadKg.");
+                "启用托盘前必须补齐完整的正数长、宽、高、码垎限高与最大载重。");
         }
 
         Code = normalizedCode;
@@ -186,6 +203,7 @@ public sealed class Pallet
         WidthMm = widthMm;
         HeightMm = heightMm;
         MaxLoadKg = maxLoadKg;
+        MaxStackHeightMm = maxStackHeightMm;
         Notes = normalizedNotes;
         UpdatedAt = now;
         if (incrementVersion)

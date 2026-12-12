@@ -23,6 +23,7 @@ public sealed record PalletResponse(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? MaxLoadKg,
+    decimal? MaxStackHeightMm,
     string? Notes,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -43,6 +44,7 @@ public sealed record PalletSavePayload(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? MaxLoadKg,
+    decimal? MaxStackHeightMm,
     string? Notes);
 
 public sealed record PalletDeletePayload(Guid PalletId);

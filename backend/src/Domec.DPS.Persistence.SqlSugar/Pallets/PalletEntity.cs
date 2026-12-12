@@ -16,6 +16,8 @@ internal sealed class PalletEntity
     [SugarColumn(ColumnName = "width_mm", IsNullable = true)] public decimal? WidthMm { get; set; }
     [SugarColumn(ColumnName = "height_mm", IsNullable = true)] public decimal? HeightMm { get; set; }
     [SugarColumn(ColumnName = "max_load_kg", IsNullable = true)] public decimal? MaxLoadKg { get; set; }
+    /// <summary>码垎总高上限（托盘 + 全部箱体），供配方编译使用。</summary>
+    [SugarColumn(ColumnName = "max_stack_height_mm", IsNullable = true)] public decimal? MaxStackHeightMm { get; set; }
     [SugarColumn(ColumnName = "status")] public string Status { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "notes", IsNullable = true)] public string? Notes { get; set; }
     [SugarColumn(ColumnName = "version")] public long Version { get; set; }
@@ -33,6 +35,7 @@ internal sealed class PalletEntity
         WidthMm = pallet.WidthMm,
         HeightMm = pallet.HeightMm,
         MaxLoadKg = pallet.MaxLoadKg,
+        MaxStackHeightMm = pallet.MaxStackHeightMm,
         Status = pallet.Status.ToString(),
         Notes = pallet.Notes,
         Version = pallet.Version,
@@ -51,6 +54,7 @@ internal sealed class PalletEntity
         WidthMm,
         HeightMm,
         MaxLoadKg,
+        MaxStackHeightMm,
         Notes,
         Version,
         DateTimeOffset.Parse(CreatedAt, CultureInfo.InvariantCulture),

@@ -117,6 +117,7 @@ internal static class PalletEndpoints
         pallet.WidthMm,
         pallet.HeightMm,
         pallet.MaxLoadKg,
+        pallet.MaxStackHeightMm,
         pallet.Notes,
         pallet.CreatedAt,
         pallet.UpdatedAt);

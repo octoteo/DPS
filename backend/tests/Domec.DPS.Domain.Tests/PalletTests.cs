@@ -21,6 +21,7 @@ public sealed class PalletTests
             null,
             null,
             null,
+            null,
             now);
 
         Assert.Equal("A01", inactiveEmpty.Code);
@@ -29,6 +30,7 @@ public sealed class PalletTests
         Assert.Null(inactiveEmpty.WidthMm);
         Assert.Null(inactiveEmpty.HeightMm);
         Assert.Null(inactiveEmpty.MaxLoadKg);
+        Assert.Null(inactiveEmpty.MaxStackHeightMm);
         Assert.Equal(PalletStatus.Inactive, inactiveEmpty.Status);
 
         var invalidWidth = Assert.Throws<DomainRuleException>(() =>
@@ -41,6 +43,7 @@ public sealed class PalletTests
                 1200m,
                 -10m,
                 150m,
+                null,
                 null,
                 null,
                 now));
@@ -58,8 +61,25 @@ public sealed class PalletTests
                 null,
                 0m,
                 null,
+                null,
                 now));
         Assert.Equal("InvalidPalletMaxLoadKg", zeroLoad.Code);
+
+        var invalidStackHeight = Assert.Throws<DomainRuleException>(() =>
+            Pallet.Create(
+                Guid.NewGuid(),
+                "A05",
+                "A区05号托盘",
+                "A",
+                PalletStatus.Inactive,
+                1400m,
+                1200m,
+                150m,
+                3000m,
+                100m,
+                null,
+                now));
+        Assert.Equal("InvalidPalletMaxStackHeightMm", invalidStackHeight.Code);
     }
 
     [Fact]
@@ -78,6 +98,7 @@ public sealed class PalletTests
                 null,
                 null,
                 1000m,
+                2000m,
                 null,
                 now));
         Assert.Equal("PalletSpecificationIncomplete", missingDims.Code);
@@ -93,9 +114,27 @@ public sealed class PalletTests
                 1000m,
                 150m,
                 null,
+                2000m,
                 null,
                 now));
         Assert.Equal("PalletSpecificationIncomplete", missingLoad.Code);
+
+        // 启用态缺少码垎限高同样必须被拒绝
+        var missingStackHeight = Assert.Throws<DomainRuleException>(() =>
+            Pallet.Create(
+                Guid.NewGuid(),
+                "B04",
+                "B区04号托盘",
+                "B",
+                PalletStatus.Active,
+                1400m,
+                1200m,
+                150m,
+                3000m,
+                null,
+                null,
+                now));
+        Assert.Equal("PalletSpecificationIncomplete", missingStackHeight.Code);
 
         var activePallet = Pallet.Create(
             Guid.NewGuid(),
@@ -107,6 +146,7 @@ public sealed class PalletTests
             1000m,
             150m,
             1500m,
+            2000m,
             "标准木托盘",
             now);
 
@@ -114,6 +154,7 @@ public sealed class PalletTests
         Assert.Equal(1000m, activePallet.WidthMm);
         Assert.Equal(150m, activePallet.HeightMm);
         Assert.Equal(1500m, activePallet.MaxLoadKg);
+        Assert.Equal(2000m, activePallet.MaxStackHeightMm);
         Assert.Equal(PalletStatus.Active, activePallet.Status);
     }
 
@@ -132,6 +173,7 @@ public sealed class PalletTests
             null,
             null,
             null,
+            null,
             now);
 
         var codeMismatch = Assert.Throws<DomainRuleException>(() =>
@@ -144,6 +186,7 @@ public sealed class PalletTests
                 1000m,
                 150m,
                 1000m,
+                2000m,
                 null,
                 now.AddMinutes(1)));
         Assert.Equal("PalletCodeImmutable", codeMismatch.Code);
@@ -157,6 +200,7 @@ public sealed class PalletTests
             1000m,
             150m,
             1000m,
+            2000m,
             "已补齐尺寸",
             now.AddMinutes(2));
 

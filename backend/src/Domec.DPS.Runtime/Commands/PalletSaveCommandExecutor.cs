@@ -69,6 +69,7 @@ internal sealed class PalletSaveCommandExecutor(
                     payload.WidthMm,
                     payload.HeightMm,
                     payload.MaxLoadKg,
+                    payload.MaxStackHeightMm,
                     payload.Notes,
                     now);
             }
@@ -101,6 +102,7 @@ internal sealed class PalletSaveCommandExecutor(
                     payload.WidthMm,
                     payload.HeightMm,
                     payload.MaxLoadKg,
+                    payload.MaxStackHeightMm,
                     payload.Notes,
                     now);
             }
