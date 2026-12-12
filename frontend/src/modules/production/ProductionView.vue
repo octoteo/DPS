@@ -11,11 +11,8 @@ import type { Pallet } from '@/contracts/domain'
 import type {
   PalletCycle,
   PalletCycleStatus,
-  PalletRouteDomain,
   PalletStation,
-  PalletStationState,
   ProductionOrderSummary,
-  StationConfigPayload,
 } from '@/contracts/production'
 import OverviewKpiGrid from '@/modules/overview/components/OverviewKpiGrid.vue'
 import { useCommandGate } from '@/security/use-command-gate'
@@ -26,11 +23,9 @@ import { createUuid } from '@/utils/uuid'
 const services = useServices()
 const runtime = useRuntimeStore()
 
-// 主视图切换：默认展示每日托盘码垛单据台账，可切换工位实时监控
-const activeTab = ref<'orders' | 'stations'>('orders')
-const stationView = ref<'matrix' | 'table'>('matrix')
+// 本页只承载托盘码垛单据台账，不提供工位实时监控视图
 
-// 托盘管理启用托盘主数据（用于单据开工、工位配置与筛选必选）
+// 托盘管理启用托盘主数据（用于单据开工与筛选）
 const activePallets = ref<Pallet[]>([])
 const palletLoadWarning = ref('')
 
@@ -75,26 +70,10 @@ const createOrderForm = reactive({
 
 // 工位监控状态
 const stations = ref<PalletStation[]>([])
-const selectedId = ref<string | null>(null)
-const detail = ref<PalletStation | null>(null)
-const zone = ref('')
-const state = ref<PalletStationState | ''>('')
-const keyword = ref('')
-const loading = ref(false)
-const loadingDetail = ref(false)
 const busy = ref(false)
-const error = ref('')
 const detailError = ref('')
 const notice = ref('')
-const layer = ref(1)
-const material = ref('')
-const selectedStationPalletId = ref('')
-const editor = ref<'register' | 'configure' | null>(null)
-const confirmation = ref<'request' | 'confirm' | 'presence' | null>(null)
-const confirmationTargetStation = ref<PalletStation | null>(null)
 
-let listGeneration = 0
-let detailGeneration = 0
 let orderListGeneration = 0
 let orderDetailGeneration = 0
 
@@ -116,25 +95,6 @@ watch(keyboard.visible, async (visible) => {
 })
 onBeforeUnmount(() => keyboardObserver?.disconnect())
 
-const defaultConfig: StationConfigPayload = {
-  palletStationId: '',
-  routeDomain: 'ManualOrAgv',
-  zoneName: '',
-  displayOrder: 0,
-  isEnabled: true,
-  dispatchMode: 'Auto',
-  lockedMaterialCode: null,
-  palletId: null,
-}
-const form = reactive<StationConfigPayload>({ ...defaultConfig })
-const states: Record<PalletStationState, string> = {
-  Empty: '空闲',
-  Active: '码放中',
-  Full: '满垛',
-  Clearing: '清线中',
-  Reconciling: '待核对',
-  Blocked: '已阻断',
-}
 const cycleStatuses: Record<PalletCycleStatus, string> = {
   Active: '码放中',
   Clearing: '清线中',
@@ -142,36 +102,12 @@ const cycleStatuses: Record<PalletCycleStatus, string> = {
   ForceEnded: '提前结垛',
   Terminated: '已终止',
 }
-const routes: Record<PalletRouteDomain, string> = {
-  Upper: '上层',
-  Lower: '下层',
-  ManualOrAgv: '人工或自动导引车',
-}
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
+// 空盘就绪工位 + 已放托盘：开单时可选的合法放置工位
 const readyStations = computed(() =>
   stations.value.filter((s) => s.state === 'Empty' && s.isEnabled && s.isPalletPresent),
 )
-const zones = computed(() => [...new Set(stations.value.map((station) => station.zoneName))])
-const filtered = computed(() => {
-  const term = keyword.value.trim().toLocaleLowerCase()
-  return stations.value.filter((station) => {
-    const cycle = station.currentCycle
-    return (
-      (!zone.value || station.zoneName === zone.value) &&
-      (!state.value || station.state === state.value) &&
-      [
-        station.palletStationId,
-        station.pallet?.code,
-        station.pallet?.name,
-        cycle?.documentNo,
-        cycle?.finishedMaterialCode,
-        cycle?.finishedMaterialName,
-        cycle?.recipe.recipeCode,
-      ].some((value) => value?.toLocaleLowerCase().includes(term))
-    )
-  })
-})
 
 const cards = computed(() =>
   [
@@ -215,40 +151,6 @@ const orderColumns: { key: keyof (typeof orderRows.value)[number]; label: string
   { key: 'endedAt', label: '完工时间' },
 ]
 
-const rows = computed(() =>
-  filtered.value.map((station) => ({
-    id: station.palletStationId,
-    zone: station.zoneName,
-    route: routes[station.routeDomain],
-    status: statusLabel(station),
-    statusTone: stationTone(station),
-    presence: presenceLabel(station),
-    pallet: stationPalletLabel(station),
-    material: materialLabel(station),
-    recipe: station.currentCycle?.recipe.recipeCode ?? '—',
-    progress: progressLabel(station),
-    mode: dispatchLabel(station),
-  })),
-)
-const columns: { key: keyof (typeof rows.value)[number]; label: string }[] = [
-  { key: 'id', label: '工位' },
-  { key: 'zone', label: '工区' },
-  { key: 'route', label: '执行域' },
-  { key: 'status', label: '状态' },
-  { key: 'presence', label: '托盘在位' },
-  { key: 'pallet', label: '绑定托盘' },
-  { key: 'material', label: '成品' },
-  { key: 'recipe', label: '配方' },
-  { key: 'progress', label: '码放进度' },
-  { key: 'mode', label: '调度' },
-]
-
-const layerPositions = computed(
-  () => detail.value?.currentCycle?.recipe.positions.filter((pos) => pos.layerNumber === layer.value) ?? [],
-)
-const placed = computed(
-  () => new Set(detail.value?.currentCycle?.placements.map((pos) => pos.globalSequence)),
-)
 const orderDetailPositions = computed(
   () => orderDetail.value?.recipe.positions.filter((pos) => pos.layerNumber === orderDetailLayer.value) ?? [],
 )
@@ -260,12 +162,8 @@ const orderDetailStation = computed(() => {
   return cycle ? (stations.value.find((s) => s.palletStationId === cycle.palletStationId) ?? null) : null
 })
 
-const expectedVersion = () =>
-  confirmationTargetStation.value?.stateVersion ?? detail.value?.stateVersion ?? null
+const expectedVersion = () => confirmationTargetStation.value?.stateVersion ?? null
 const target = { targetStateEvidence: true, expectedVersion }
-const registerGate = useCommandGate('Station.Register', { targetStateEvidence: true })
-const configGate = useCommandGate('Station.UpdateConfig', target)
-const presenceGate = useCommandGate('Station.SetPalletPresence', { ...target, reason: '确认托盘在位状态' })
 const startGate = useCommandGate('Pallet.StartCycle', { targetStateEvidence: true })
 const clearGate = useCommandGate('Pallet.RequestClear', { ...target, reason: '申请出垛清线' })
 const clearedGate = useCommandGate('Pallet.ConfirmCleared', {
@@ -273,23 +171,12 @@ const clearedGate = useCommandGate('Pallet.ConfirmCleared', {
   reason: '确认托盘离位',
   goodFreshDeviceEvidence: true,
 })
-const configDisabled = computed(
-  () =>
-    !form.palletStationId.trim() ||
-    !form.zoneName.trim() ||
-    form.displayOrder < 0 ||
-    (form.dispatchMode === 'Locked' && !form.lockedMaterialCode?.trim()),
-)
 
 function palletOptionLabel(pallet: Pallet) {
   const dims = pallet.dimensionsMm
     ? ` (${String(pallet.dimensionsMm.length)}×${String(pallet.dimensionsMm.width)}×${String(pallet.dimensionsMm.height)}mm)`
     : ''
   return `${pallet.code} · ${pallet.name}${dims}`
-}
-function stationPalletLabel(station: PalletStation) {
-  if (!station.pallet) return '未指定'
-  return `${station.pallet.code} · ${station.pallet.name}`
 }
 function cyclePalletLabel(cycle: PalletCycle) {
   if (!cycle.palletCode && !cycle.palletName) return '未指定'
@@ -299,28 +186,9 @@ function cyclePalletLabel(cycle: PalletCycle) {
       : ''
   return [cycle.palletCode, cycle.palletName].filter(Boolean).join(' · ') + dims
 }
-function statusLabel(station: PalletStation) {
-  return station.isEnabled ? states[station.state] : '已停用'
-}
 
-/** 工位状态语义色。 */
+/** 单据状态语义色。 */
 type StatusTone = 'success' | 'warning' | 'danger' | 'neutral'
-
-/**
- * 工位状态 → 语义色调。
- *
- * 依据 DESIGN.md §1.2「报警永远拥有最高视觉优先级」：现场阻断属于硬故障，
- * 必须使用危险色而非中性灰，否则与普通空闲状态视觉权重相同，操作员难以即时发现。
- * 满垛 / 清线中 / 待核对属于需要关注的中间态，使用警示色。
- */
-function stationTone(station: PalletStation): StatusTone {
-  if (!station.isEnabled) return 'neutral'
-  if (station.state === 'Blocked') return 'danger'
-  if (station.state === 'Active') return 'success'
-  if (station.state === 'Full' || station.state === 'Clearing' || station.state === 'Reconciling')
-    return 'warning'
-  return 'neutral'
-}
 
 /**
  * 单据状态 → 语义色调。
@@ -333,33 +201,7 @@ function cycleTone(status: PalletCycleStatus): StatusTone {
   if (status === 'Active' || status === 'Completed') return 'success'
   return 'warning'
 }
-function presenceLabel(station: PalletStation) {
-  return station.isPalletPresent ? (station.state === 'Empty' ? '空盘就绪' : '托盘在位') : '未放盘'
-}
-function materialLabel(station: PalletStation) {
-  const cycle = station.currentCycle
-  return cycle ? [cycle.finishedMaterialName, cycle.finishedMaterialCode].filter(Boolean).join(' · ') : '—'
-}
-function cartonLabel(station: PalletStation) {
-  const recipe = station.currentCycle?.recipe
-  if (!recipe) return '—'
-  if (
-    !recipe.packagingMaterialLengthMm ||
-    !recipe.packagingMaterialWidthMm ||
-    !recipe.packagingMaterialHeightMm
-  )
-    return recipe.packagingMaterialCode
-  return `${String(recipe.packagingMaterialLengthMm)} × ${String(recipe.packagingMaterialWidthMm)} × ${String(recipe.packagingMaterialHeightMm)}`
-}
-function progressLabel(station: PalletStation) {
-  const cycle = station.currentCycle
-  return cycle
-    ? `${String(cycle.totalPlacedCount)}/${String(cycle.recipe.totalBoxes)} 箱 · ${String(cycle.currentLayer)}/${String(cycle.recipe.layerCount)} 层`
-    : '—'
-}
-function dispatchLabel(station: PalletStation) {
-  return station.dispatchMode === 'Locked' ? `锁定 · ${station.lockedMaterialCode ?? '待配置'}` : '自动认领'
-}
+
 function canOpenConfirmation(gate: typeof clearGate.value) {
   return gate.allowed || gate.code === 'RecentReauthenticationRequired'
 }
@@ -463,81 +305,17 @@ async function submitCreateOrder() {
   if (!detailError.value) createOrderOpen.value = false
 }
 
-async function refreshList() {
-  const generation = ++listGeneration
-  loading.value = true
+// 仅拉取工位投影供开单选位使用（空盘就绪判定与 stateVersion 乐观锁凭证）
+async function refreshStationOptions() {
   try {
     const result = await services.query.palletStations()
-    if (generation === listGeneration) {
-      stations.value = result
-      error.value = ''
-      const summary = result.find((station) => station.palletStationId === selectedId.value)
-      if (summary && detail.value && summary.stateVersion !== detail.value.stateVersion)
-        void refreshDetail(summary.palletStationId)
-    }
+    stations.value = result
   } catch (cause) {
-    if (generation === listGeneration) error.value = formatCommandError(cause, '工位列表加载失败，请重试。')
-  } finally {
-    if (generation === listGeneration) loading.value = false
+    stations.value = []
+    detailError.value = formatCommandError(cause, '工位列表加载失败，请重试。')
   }
 }
-async function refreshDetail(id: string) {
-  const generation = ++detailGeneration
-  loadingDetail.value = true
-  try {
-    const result = await services.query.palletStation(id)
-    if (generation === detailGeneration && selectedId.value === id) {
-      detail.value = result
-      selectedStationPalletId.value = result.pallet?.palletId ?? ''
-    }
-  } catch (cause) {
-    if (generation === detailGeneration)
-      detailError.value = formatCommandError(cause, '工位详情加载失败，请重试。')
-  } finally {
-    if (generation === detailGeneration) loadingDetail.value = false
-  }
-}
-function openDetail(id: string) {
-  selectedId.value = id
-  detail.value = null
-  detailError.value = ''
-  layer.value = 1
-  material.value = ''
-  selectedStationPalletId.value = ''
-  void refreshDetail(id)
-}
-function closeDetail() {
-  selectedId.value = null
-  detail.value = null
-  detailGeneration += 1
-}
-function openEditor(mode: 'register' | 'configure') {
-  const station = mode === 'configure' ? detail.value : null
-  Object.assign(
-    form,
-    station
-      ? {
-          palletStationId: station.palletStationId,
-          routeDomain: station.routeDomain,
-          zoneName: station.zoneName,
-          displayOrder: station.displayOrder,
-          isEnabled: station.isEnabled,
-          dispatchMode: station.dispatchMode,
-          lockedMaterialCode: station.lockedMaterialCode,
-          palletId: station.pallet?.palletId ?? null,
-        }
-      : { ...defaultConfig },
-  )
-  detailError.value = ''
-  editor.value = mode
-}
-type StationCommand =
-  | 'Station.Register'
-  | 'Station.UpdateConfig'
-  | 'Station.SetPalletPresence'
-  | 'Pallet.StartCycle'
-  | 'Pallet.RequestClear'
-  | 'Pallet.ConfirmCleared'
+type StationCommand = 'Pallet.StartCycle' | 'Pallet.RequestClear' | 'Pallet.ConfirmCleared'
 async function runCommand(type: StationCommand, payload: object, expected?: number, reason?: string) {
   if (busy.value) return
   busy.value = true
@@ -562,12 +340,8 @@ async function runCommand(type: StationCommand, payload: object, expected?: numb
         },
       },
     )
-    editor.value = null
-    confirmation.value = null
-    confirmationTargetStation.value = null
     notice.value = '生产操作已完成。'
-    await Promise.all([refreshList(), refreshOrders()])
-    if (selectedId.value) await refreshDetail(selectedId.value)
+    await Promise.all([refreshStationOptions(), refreshOrders()])
     if (selectedOrderId.value) await refreshOrderDetail(selectedOrderId.value)
   } catch (cause) {
     detailError.value = formatCommandError(cause, '生产操作失败，请核对工位与托盘状态。')
@@ -575,64 +349,27 @@ async function runCommand(type: StationCommand, payload: object, expected?: numb
     busy.value = false
   }
 }
-function saveConfig() {
-  if (configDisabled.value) return
-  void runCommand(
-    editor.value === 'register' ? 'Station.Register' : 'Station.UpdateConfig',
-    { ...form, palletId: form.palletId || null },
-    editor.value === 'register' ? undefined : detail.value?.stateVersion,
-  )
-}
-function setPresence(reason: string) {
-  const station = confirmationTargetStation.value ?? detail.value
-  if (station)
-    void runCommand(
-      'Station.SetPalletPresence',
-      {
-        palletStationId: station.palletStationId,
-        isPalletPresent: !station.isPalletPresent,
-        palletId: selectedStationPalletId.value || station.pallet?.palletId || null,
-      },
-      station.stateVersion,
-      reason,
-    )
-}
-function startCycle() {
-  const station = detail.value
-  const palletId = selectedStationPalletId.value || station?.pallet?.palletId
-  if (station && material.value.trim() && palletId)
-    void runCommand(
-      'Pallet.StartCycle',
-      {
-        palletStationId: station.palletStationId,
-        finishedMaterialCode: material.value.trim(),
-        palletId,
-      },
-      station.stateVersion,
-    )
-}
-function openConfirmation(kind: 'request' | 'confirm' | 'presence', targetStation: PalletStation | null) {
+// 清线确认：目标为单据所属工位（用于展示与乐观锁 stateVersion）
+const confirmation = ref<'request' | 'confirm' | null>(null)
+const confirmationTargetStation = ref<PalletStation | null>(null)
+function openConfirmation(kind: 'request' | 'confirm', targetStation: PalletStation | null) {
   confirmationTargetStation.value = targetStation
   confirmation.value = kind
 }
 const confirmationCurrentState = computed(() => {
-  const station = confirmationTargetStation.value ?? detail.value
-  if (!station) return ''
-  return confirmation.value === 'presence' ? presenceLabel(station) : states[station.state]
+  const cycle = orderDetail.value
+  return cycle ? cycleStatuses[cycle.status] : ''
 })
 const confirmationImpact = computed(() =>
-  confirmation.value === 'presence'
-    ? '更新工位空盘物理在位状态后，将影响自动调度与手动开单可用性。'
-    : confirmation.value === 'request'
-      ? '申请出垛清线后，该工位将停止接收新的来料分配。'
-      : '确认托盘离位后，该工位将复位为空闲且未放盘状态，当前单据转为已完工。',
+  confirmation.value === 'request'
+    ? '申请出垛清线后，该工位将停止接收新的来料分配。'
+    : '确认托盘离位后，该工位将复位为空闲且未放盘状态，当前单据转为已完工。',
 )
 function clearPallet(reason: string) {
-  const station = confirmationTargetStation.value ?? detail.value
+  const station = confirmationTargetStation.value
   if (!station) return
   const payload = { palletStationId: station.palletStationId }
-  if (confirmation.value === 'presence') setPresence(reason)
-  else if (confirmation.value === 'request')
+  if (confirmation.value === 'request')
     void runCommand('Pallet.RequestClear', payload, station.stateVersion, reason)
   else
     void runCommand(
@@ -658,7 +395,7 @@ watch([orderPage, orderPageSize], () => void refreshOrders())
 watch(
   () => runtime.palletProjectionRevision,
   () => {
-    void refreshList()
+    void refreshStationOptions()
     void refreshOrders()
   },
 )
@@ -667,9 +404,8 @@ watch(
   (live, previous) => {
     if (live || previous === undefined) {
       void loadActivePallets()
-      void refreshList()
+      void refreshStationOptions()
       void refreshOrders()
-      if (selectedId.value) void refreshDetail(selectedId.value)
       if (selectedOrderId.value) void refreshOrderDetail(selectedOrderId.value)
     }
   },
@@ -682,42 +418,15 @@ watch(
     <header class="page-head">
       <div>
         <h1>生产管理</h1>
-        <p>每日托盘码垛单据台账与工位实时监控</p>
+        <p>每日托盘码垛单据台账</p>
       </div>
       <div class="page-actions">
-        <div class="seg-pill" role="group" aria-label="生产管理视图">
-          <button
-            type="button"
-            :class="{ active: activeTab === 'orders' }"
-            :aria-pressed="activeTab === 'orders'"
-            @click="activeTab = 'orders'"
-          >
-            码垛单据台账
-          </button>
-          <button
-            type="button"
-            :class="{ active: activeTab === 'stations' }"
-            :aria-pressed="activeTab === 'stations'"
-            @click="activeTab = 'stations'"
-          >
-            工位实时监控
-          </button>
-        </div>
         <IndustrialButton
-          v-if="activeTab === 'orders'"
           variant="primary"
           :disabled="!startGate.allowed"
           :disabled-reason="startGate.disabledReason"
           @click="openCreateOrder"
           >新建码垛单据</IndustrialButton
-        >
-        <IndustrialButton
-          v-else
-          variant="primary"
-          :disabled="!registerGate.allowed"
-          :disabled-reason="registerGate.disabledReason"
-          @click="openEditor('register')"
-          >新增扩展工位</IndustrialButton
         >
       </div>
     </header>
@@ -728,7 +437,7 @@ watch(
     <p v-if="notice" class="production-message" role="status">{{ notice }}</p>
 
     <!-- 筛选工具栏卡片：对齐 DESIGN.md §2.3 紧凑级 36px 标尺与设备日志页 filter-card 结构 -->
-    <section v-if="activeTab === 'orders'" class="card filter-card" aria-label="单据筛选">
+    <section class="card filter-card" aria-label="单据筛选">
       <div class="filter-row">
         <div class="filter-field">
           <label class="filter-label" for="order-business-date">业务日期</label>
@@ -775,7 +484,7 @@ watch(
     </section>
 
     <!-- 主数据表格卡片：单据台账（对齐设备日志页 card__head + 内置分页结构） -->
-    <article v-if="activeTab === 'orders'" class="card data-card" aria-label="托盘码垛单据台账">
+    <article class="card data-card" aria-label="托盘码垛单据台账">
       <header class="card__head data-card__head">
         <div class="head-title">
           <span>托盘码垛单据台账</span>
@@ -785,9 +494,9 @@ watch(
       <p v-if="orderError" class="production-message" role="alert">
         {{ orderError }} <IndustrialButton size="compact" @click="refreshOrders">重试</IndustrialButton>
       </p>
-      <p v-if="!orderRows.length" class="production-message">
-        {{ loadingOrders ? '正在加载生产单据…' : '当前筛选条件下暂无托盘码垛单据' }}
-      </p>
+      <div v-if="!orderRows.length" class="empty-state" role="status">
+        {{ loadingOrders ? '正在加载生产单据…' : '暂无数据' }}
+      </div>
       <DataTable
         v-else
         class="station-table"
@@ -840,133 +549,6 @@ watch(
       </footer>
     </article>
 
-    <!-- 工位监控筛选卡片：与单据台账保持同一 filter-card 结构 -->
-    <section v-if="activeTab === 'stations'" class="card filter-card" aria-label="工位筛选">
-      <div class="filter-row">
-        <div class="filter-field">
-          <label class="filter-label" for="station-zone">工区</label>
-          <select id="station-zone" v-model="zone" class="filter-select">
-            <option value="">全部工区</option>
-            <option v-for="item in zones" :key="item">{{ item }}</option>
-          </select>
-        </div>
-
-        <div class="filter-field">
-          <label class="filter-label" for="station-state">状态</label>
-          <select id="station-state" v-model="state" class="filter-select">
-            <option value="">全部状态</option>
-            <option v-for="(label, id) in states" :key="id" :value="id">{{ label }}</option>
-          </select>
-        </div>
-
-        <div class="filter-field search-field">
-          <label class="filter-label" for="station-keyword">搜索</label>
-          <input
-            id="station-keyword"
-            v-model="keyword"
-            class="filter-input"
-            placeholder="工位、托盘、成品或配方"
-          />
-        </div>
-
-        <div class="filter-actions">
-          <div class="seg-pill" role="group" aria-label="工位视图">
-            <button
-              type="button"
-              :class="{ active: stationView === 'matrix' }"
-              :aria-pressed="stationView === 'matrix'"
-              @click="stationView = 'matrix'"
-            >
-              可视化矩阵
-            </button>
-            <button
-              type="button"
-              :class="{ active: stationView === 'table' }"
-              :aria-pressed="stationView === 'table'"
-              @click="stationView = 'table'"
-            >
-              高密度列表
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 工位数据卡片：矩阵与高密度列表共用同一外壳，保持卡片标题栏一致 -->
-    <article v-if="activeTab === 'stations'" class="card data-card" aria-label="托盘工位">
-      <header class="card__head data-card__head">
-        <div class="head-title">
-          <span>{{ stationView === 'matrix' ? '工位实时矩阵' : '托盘工位列表' }}</span>
-          <span class="count-badge mono">{{ filtered.length }} 个</span>
-        </div>
-      </header>
-      <p v-if="error" class="production-message" role="alert">
-        {{ error }} <IndustrialButton size="compact" @click="refreshList">重试</IndustrialButton>
-      </p>
-      <p v-if="!filtered.length" class="production-message">
-        {{ loading ? '正在加载工位…' : '没有符合条件的工位' }}
-      </p>
-      <div v-else-if="stationView === 'matrix'" class="station-matrix">
-        <button
-          v-for="station in filtered"
-          :key="station.palletStationId"
-          class="station-card"
-          type="button"
-          @click="openDetail(station.palletStationId)"
-        >
-          <div class="station-heading">
-            <strong class="mono">{{ station.palletStationId }}</strong>
-            <StatusTag :tone="stationTone(station)" :label="statusLabel(station)" />
-          </div>
-          <div class="station-subtitle">
-            {{ station.zoneName }} · {{ routes[station.routeDomain] }} · {{ presenceLabel(station) }}
-          </div>
-          <dl>
-            <dt>托盘</dt>
-            <dd class="mono">{{ stationPalletLabel(station) }}</dd>
-            <dt>成品</dt>
-            <dd>{{ materialLabel(station) }}</dd>
-            <dt>箱规</dt>
-            <dd class="mono">{{ cartonLabel(station) }}</dd>
-            <dt>配方</dt>
-            <dd class="mono">{{ station.currentCycle?.recipe.recipeCode ?? '—' }}</dd>
-            <dt>进度</dt>
-            <dd class="mono">{{ progressLabel(station) }}</dd>
-            <dt>调度</dt>
-            <dd>{{ dispatchLabel(station) }}</dd>
-          </dl>
-        </button>
-      </div>
-      <DataTable
-        v-else
-        class="station-table"
-        label="托盘工位列表"
-        wrap-cells
-        :columns="columns"
-        :rows="rows"
-        row-key="id"
-      >
-        <template #cell-id="{ row }"
-          ><IndustrialButton size="dense" class="mono" @click="openDetail(row.id)">{{
-            row.id
-          }}</IndustrialButton></template
-        >
-
-        <template #cell-status="{ row }">
-          <StatusTag :tone="row.statusTone" :label="row.status" />
-        </template>
-        <template #cell-pallet="{ row }"
-          ><span class="mono">{{ row.pallet }}</span></template
-        >
-        <template #cell-recipe="{ row }"
-          ><span class="mono">{{ row.recipe }}</span></template
-        >
-        <template #cell-progress="{ row }"
-          ><span class="mono">{{ row.progress }}</span></template
-        >
-      </DataTable>
-    </article>
-
     <Teleport to="body">
       <!-- 新建码垛单据弹窗 -->
       <div
@@ -1014,7 +596,7 @@ watch(
             </label>
           </div>
           <p v-if="!readyStations.length" class="hint-text">
-            当前暂无空盘就绪的空闲工位，请先到「工位实时监控」确认空盘就绪后再开单。
+            当前暂无空盘就绪的空闲工位，请先在手动控制台确认空盘就绪后再开单。
           </p>
           <p v-if="detailError" role="alert">{{ detailError }}</p>
           <div class="editor-actions">
@@ -1152,240 +734,16 @@ watch(
           </template>
         </aside>
       </div>
-
-      <!-- 工位详情抽屉 -->
-      <div
-        v-if="selectedId && !editor"
-        class="panel-backdrop"
-        :style="panelStyle"
-        data-keyboard-dismiss-on-click
-        @click.self="closeDetail"
-      >
-        <aside
-          class="station-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-label="工位详情"
-          @keydown.esc="closeDetail"
-        >
-          <header class="drawer-head">
-            <h2>
-              工位 <span class="mono">{{ selectedId }}</span>
-            </h2>
-            <IndustrialButton size="compact" @click="closeDetail">关闭</IndustrialButton>
-          </header>
-          <p v-if="detailError && !confirmation" role="alert">{{ detailError }}</p>
-          <p v-if="loadingDetail && !detail" role="status">正在读取工位详情…</p>
-          <template v-if="detail">
-            <p>
-              {{ detail.zoneName }} · {{ routes[detail.routeDomain] }} · {{ statusLabel(detail) }} ·
-              {{ presenceLabel(detail) }}
-            </p>
-            <div v-if="detail.state === 'Empty'" class="station-actions">
-              <label class="pallet-picker">
-                选用托盘（托盘管理）
-                <select v-model="selectedStationPalletId">
-                  <option value="">请选择启用托盘</option>
-                  <option v-for="pallet in activePallets" :key="pallet.id" :value="pallet.id">
-                    {{ palletOptionLabel(pallet) }}
-                  </option>
-                </select>
-              </label>
-              <IndustrialButton
-                size="compact"
-                :disabled="!configGate.allowed"
-                :disabled-reason="configGate.disabledReason"
-                @click="openEditor('configure')"
-                >工位配置</IndustrialButton
-              >
-              <IndustrialButton
-                size="compact"
-                :disabled="!canOpenConfirmation(presenceGate)"
-                :disabled-reason="presenceGate.disabledReason"
-                :busy="busy"
-                @click="openConfirmation('presence', detail)"
-                >{{ detail.isPalletPresent ? '取消空盘就绪' : '确认空盘就绪' }}</IndustrialButton
-              >
-              <form
-                v-if="detail.isPalletPresent && detail.isEnabled"
-                class="start-form"
-                @submit.prevent="startCycle"
-              >
-                <label
-                  >成品编码 <input v-model="material" maxlength="128" placeholder="输入成品物料编码"
-                /></label>
-                <IndustrialButton
-                  type="submit"
-                  size="compact"
-                  variant="primary"
-                  :disabled="
-                    !startGate.allowed ||
-                    !material.trim() ||
-                    !(selectedStationPalletId || detail.pallet?.palletId)
-                  "
-                  :disabled-reason="startGate.disabledReason"
-                  :busy="busy"
-                  >指定成品开工</IndustrialButton
-                >
-              </form>
-            </div>
-            <template v-if="detail.currentCycle">
-              <dl>
-                <dt>单据编号</dt>
-                <dd class="mono">{{ detail.currentCycle.documentNo || '—' }}</dd>
-                <dt>托盘</dt>
-                <dd class="mono">{{ cyclePalletLabel(detail.currentCycle) }}</dd>
-                <dt>成品</dt>
-                <dd>{{ materialLabel(detail) }}</dd>
-                <dt>配方</dt>
-                <dd class="mono">{{ detail.currentCycle.recipe.recipeCode }}</dd>
-                <dt>纸箱规格</dt>
-                <dd class="mono">{{ cartonLabel(detail) }}</dd>
-                <dt>进度</dt>
-                <dd class="mono">{{ progressLabel(detail) }}</dd>
-              </dl>
-              <IndustrialButton
-                v-if="detail.state === 'Active' || detail.state === 'Full'"
-                size="compact"
-                :disabled="!canOpenConfirmation(clearGate)"
-                :disabled-reason="clearGate.disabledReason"
-                @click="openConfirmation('request', detail)"
-                >申请出垛清线</IndustrialButton
-              >
-              <IndustrialButton
-                v-if="detail.state === 'Clearing'"
-                size="compact"
-                :disabled="!canOpenConfirmation(clearedGate)"
-                :disabled-reason="clearedGate.disabledReason"
-                @click="openConfirmation('confirm', detail)"
-                >确认托盘离位</IndustrialButton
-              >
-              <h3>层排布</h3>
-              <label
-                >层号
-                <select v-model.number="layer">
-                  <option v-for="index in detail.currentCycle.recipe.layerCount" :key="index" :value="index">
-                    第 {{ index }} 层
-                  </option>
-                </select></label
-              >
-              <table class="layout-table">
-                <thead>
-                  <tr>
-                    <th>箱位</th>
-                    <th>横向（毫米）</th>
-                    <th>纵向（毫米）</th>
-                    <th>高度（毫米）</th>
-                    <th>状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="position in layerPositions" :key="position.placementId">
-                    <td>{{ position.globalSequence }}</td>
-                    <td>{{ position.xMm }}</td>
-                    <td>{{ position.yMm }}</td>
-                    <td>{{ position.zMm }}</td>
-                    <td>{{ placed.has(position.globalSequence) ? '已码放' : '待码放' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </template>
-          </template>
-        </aside>
-      </div>
-
-      <!-- 工位配置/登记弹窗 -->
-      <div
-        v-if="editor"
-        class="panel-backdrop"
-        :style="panelStyle"
-        data-keyboard-dismiss-on-click
-        @click.self="!busy && (editor = null)"
-      >
-        <form
-          class="station-editor"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="editor === 'register' ? '新增扩展工位' : '工位配置'"
-          @submit.prevent="saveConfig"
-        >
-          <h2>{{ editor === 'register' ? '新增扩展工位' : '工位配置' }}</h2>
-          <div class="station-form">
-            <label
-              >工位号<input
-                v-model="form.palletStationId"
-                required
-                maxlength="32"
-                :readonly="editor === 'configure'"
-            /></label>
-            <label>工区<input v-model="form.zoneName" required maxlength="64" /></label>
-            <label
-              >执行域<select
-                v-model="form.routeDomain"
-                :disabled="editor === 'configure' && detail?.plcIndex != null"
-              >
-                <option v-for="(name, key) in routes" :key="key" :value="key">{{ name }}</option>
-              </select></label
-            >
-            <label
-              >显示顺序<input v-model.number="form.displayOrder" type="number" min="0" step="1" required
-            /></label>
-            <label
-              >可用状态<select v-model="form.isEnabled">
-                <option :value="true">启用</option>
-                <option :value="false">停用</option>
-              </select></label
-            >
-            <label
-              >调度模式<select v-model="form.dispatchMode">
-                <option value="Auto">自动认领</option>
-                <option value="Locked">锁定成品</option>
-              </select></label
-            >
-            <label class="full-row">
-              默认关联托盘（托盘管理）
-              <select v-model="form.palletId">
-                <option :value="null">暂不指定</option>
-                <option v-for="pallet in activePallets" :key="pallet.id" :value="pallet.id">
-                  {{ palletOptionLabel(pallet) }}
-                </option>
-              </select>
-            </label>
-            <label v-if="form.dispatchMode === 'Locked'" class="full-row"
-              >锁定成品编码<input v-model="form.lockedMaterialCode" required maxlength="128"
-            /></label>
-          </div>
-          <p v-if="detailError" role="alert">{{ detailError }}</p>
-          <div class="editor-actions">
-            <IndustrialButton size="compact" :disabled="busy" @click="editor = null">取消</IndustrialButton>
-            <IndustrialButton
-              type="submit"
-              size="compact"
-              variant="primary"
-              :disabled="configDisabled"
-              :busy="busy"
-              >保存</IndustrialButton
-            >
-          </div>
-        </form>
-      </div>
     </Teleport>
     <HighRiskConfirmDialog
       :open="confirmation !== null"
-      :title="
-        confirmation === 'presence'
-          ? '确认空盘状态'
-          : confirmation === 'request'
-            ? '申请出垛清线'
-            : '确认托盘离位'
-      "
-      :target="confirmationTargetStation?.palletStationId ?? selectedId ?? ''"
+      :title="confirmation === 'request' ? '申请出垛清线' : '确认托盘离位'"
+      :target="confirmationTargetStation?.palletStationId ?? ''"
       :current-state="confirmationCurrentState"
       :impact="confirmationImpact"
       :requires-reason="true"
       :requires-reauthentication="
-        (confirmation === 'presence' ? presenceGate : confirmation === 'request' ? clearGate : clearedGate)
-          .code === 'RecentReauthenticationRequired'
+        (confirmation === 'request' ? clearGate : clearedGate).code === 'RecentReauthenticationRequired'
       "
       :busy="busy"
       :error="detailError || null"
@@ -1407,13 +765,6 @@ watch(
    因此在本页内显式归零，由父级 gap 统一分发间距（遵循布局主权归父级的原则）。 */
 .production-page > .page-head {
   margin-bottom: 0;
-}
-
-/* DESIGN.md §2.3 致密级标尺为 28px ~ 30px。全局 .seg-pill 在 ≤1366px 视口下
-   为适配标题栏被压缩至 26px，但本页胶囊位于页面头部操作轨而非标题栏，
-   由父级显式绑定致密级下限，保证两级视口下交互尺寸一致。 */
-.production-page .seg-pill {
-  height: var(--dps-control-height-dense, 28px);
 }
 
 /* ── 筛选工具栏卡片 ──
@@ -1558,38 +909,13 @@ watch(
   color: var(--dps-muted);
 }
 
-.station-matrix {
+/* 空状态：无数据时居中展示，高度与表格区域匹配 */
+.empty-state {
+  min-height: 220px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 10px;
-  padding: 0 12px 12px;
-}
-
-.station-card {
-  min-width: 0;
-  text-align: start;
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  color: inherit;
-  border-radius: 4px;
-  padding: 12px;
-  cursor: pointer;
-}
-
-.station-card:hover {
-  border-color: var(--dps-primary);
-}
-
-.station-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.station-subtitle {
+  place-items: center;
   color: var(--dps-muted);
-  margin: 6px 0;
+  text-align: center;
 }
 
 dl {

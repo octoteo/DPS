@@ -120,7 +120,7 @@ describe('Production and Pallet views', () => {
     }
   })
 
-  it('switches station projections and requests detail only when selected', async () => {
+  it('renders only the production order ledger and shows centered empty state when no orders', async () => {
     const station = {
       palletStationId: 'A101',
       state: 'Empty',
@@ -161,25 +161,15 @@ describe('Production and Pallet views', () => {
     })
     await flushPromises()
     expect(productionOrders).toHaveBeenCalled()
-    expect(palletStation).not.toHaveBeenCalled()
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === '工位实时监控')!
-      .trigger('click')
-    expect(wrapper.text()).toContain('未放盘')
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === '高密度列表')!
-      .trigger('click')
-    expect(wrapper.find('table').exists()).toBe(true)
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === 'A101')!
-      .trigger('click')
-    await flushPromises()
-    expect(palletStation).toHaveBeenCalledWith('A101')
-    expect(wrapper.text()).toContain('确认空盘就绪')
-    expect(wrapper.text()).not.toContain('指定成品开工')
+    // 本页只承载业务单据：不应再出现工位监控入口与工位视图切换
+    expect(wrapper.text()).not.toContain('工位实时监控')
+    expect(wrapper.text()).not.toContain('高密度列表')
+    expect(wrapper.text()).not.toContain('可视化矩阵')
+    // 无单据时应展示居中的「暂无数据」空状态，而非旧长的筛选中提示
+    const empty = wrapper.find('.empty-state')
+    expect(empty.exists()).toBe(true)
+    expect(empty.text()).toBe('暂无数据')
+    expect(wrapper.text()).not.toContain('当前筛选条件下暂无托盘码垛单据')
   })
 
   it('renders 20 pallet master data records without exposing version and enforces Chinese error feedback', async () => {
