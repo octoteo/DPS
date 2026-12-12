@@ -646,6 +646,53 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Single(inspection.PickTasks, task => task.Value.Barcode == next.Id);
     }
 
+    /// <summary>
+    /// F03：取料完成提交后进程退出，重启再次收到机械手状态 10 必须幂等。
+    /// 不得重复提交持箱事实、重复回写输送线或凭空创建放料任务。
+    /// </summary>
+    [Fact]
+    public async Task PickDone_DuplicateStatus10_AfterRestartIsIdempotent()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-PICK-DONE-RESTART");
+        production.SeedActiveUpperStation(flow);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, flow.Id, cycleId);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            Barcode: flow.Id,
+            Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest",
+            CycleId: cycleId)), CancellationToken.None);
+        var pick = Assert.Single(inspection.PickTasks.Values);
+        pick.MarkSubmitted(1, Now);
+        pick.MarkExecuting(Now);
+
+        var done = new InspectionSignalIntent(
+            InspectionSignalKinds.PickDone,
+            Barcode: flow.Id,
+            Decision: "Ok",
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: cycleId);
+        var first = await executor.ExecuteAsync(CreateCommand(done), CancellationToken.None);
+        Assert.Equal("Conveyor.V1:Operation.StationPickDoneWriteback", first.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal(RobotTaskStatus.Done, pick.Status);
+        Assert.Equal(LinePassStage.HeldByRobot, flow.LineStage);
+        Assert.Equal(ArrivalCycleStatus.PickDone, inspection.ArrivalCycles[("Station3028.Arrival", cycleId)].Status);
+        var heldVersion = flow.Version;
+
+        // 模拟「提交后、回写前退出」：新执行器实例面对同一持久化事实，重复状态 10 必须幂等。
+        var restarted = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        var second = await restarted.ExecuteAsync(CreateCommand(done), CancellationToken.None);
+        Assert.Null(second.SideEffectPlan);
+        Assert.Equal(RobotTaskStatus.Done, pick.Status);
+        Assert.Equal(heldVersion, flow.Version);
+        Assert.Empty(inspection.PlaceTasks);
+    }
+
     /// <summary>F02：恢复放料缺少取料任务与抓取位到位周期关联时必须阻断，绝不下发命令 15。</summary>
     [Fact]
     public async Task RecoveryConfirmedHeld_WithoutArrivalCycle_BlocksBeforePlaceDispatch()
