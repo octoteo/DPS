@@ -41,16 +41,8 @@ internal sealed class ConfiguredRecipeConstraintSource(
 {
     public static bool IsConfigured(RecipeSiteConstraintsOptions value)
     {
-        var pallet = value.PalletSpecification;
-        return value.GripperAndLabelRulesVersion is not null &&
-            value.MinimumBoxGapMm is >= 0 and <= 500 &&
-            value.MinimumSupportRatio is not null &&
-            value.MaximumCenterOfMassOffsetMm is not null &&
-            pallet?.Version is not null &&
-            pallet.UsableLengthMm is not null &&
-            pallet.UsableWidthMm is not null &&
-            pallet.MaximumHeightMm is not null &&
-            pallet.MaximumLoadKg is not null;
+        // 托盘规格不再由配置提供（改读托盘主数据），此处仅校验核心工艺约束。
+        return PalletBackedRecipeConstraintSource.IsCoreConstraintsConfigured(value);
     }
 
     public ValueTask<RecipeSiteConstraints> ReadAsync(CancellationToken cancellationToken)

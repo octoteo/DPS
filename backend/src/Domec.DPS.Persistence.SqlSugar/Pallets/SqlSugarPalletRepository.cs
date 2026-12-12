@@ -21,6 +21,21 @@ internal sealed class SqlSugarPalletRepository(ISqlSugarClient database) : IPall
         return ValueTask.FromResult(entity?.ToDomain());
     }
 
+    /// <summary>
+    /// 读取全部启用托盘，按编码升序。
+    /// 供配方编译校验托盘规格一致性（基准托盘规则）使用。
+    /// </summary>
+    public ValueTask<IReadOnlyList<Pallet>> ReadActiveAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entities = database.Queryable<PalletEntity>()
+            .Where(x => x.Status == nameof(PalletStatus.Active))
+            .OrderBy(x => x.CodeNormalized)
+            .ToList();
+        IReadOnlyList<Pallet> pallets = entities.Select(x => x.ToDomain()).ToArray();
+        return ValueTask.FromResult(pallets);
+    }
+
     public ValueTask<PalletPage> ReadPageAsync(PalletQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

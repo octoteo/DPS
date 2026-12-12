@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Recipes;
@@ -20,6 +21,7 @@ using Domec.DPS.Runtime.Watchdog;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime;
@@ -224,10 +226,14 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(RecipeSiteConstraintsOptions.SectionName));
         services.AddSingleton<IRecipeConstraintSource>(provider =>
         {
-            // 现场约束齐备时用配置源，否则保持 Unconfigured fail-closed。
+            // 核心工艺约束（夹爪/标签/力矩/箱间距）仍来自配置节。
+            // 托盘规格改由托盘主数据提供（方案 C：启用托盘规格必须全一致）。
             var options = provider.GetRequiredService<IOptions<RecipeSiteConstraintsOptions>>().Value;
-            return ConfiguredRecipeConstraintSource.IsConfigured(options)
-                ? new ConfiguredRecipeConstraintSource(Options.Create(options))
+            return PalletBackedRecipeConstraintSource.IsCoreConstraintsConfigured(options)
+                ? new PalletBackedRecipeConstraintSource(
+                    provider.GetRequiredService<IPalletRepository>(),
+                    Options.Create(options),
+                    provider.GetRequiredService<ILogger<PalletBackedRecipeConstraintSource>>())
                 : new UnconfiguredRecipeConstraintSource();
         });
         services.AddSingleton<IRecipeCompilationService, RecipeCompilationService>();

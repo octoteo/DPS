@@ -73,8 +73,9 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "pallet_id", "code", "code_normalized", "name", "area",
                 "length_mm", "width_mm", "height_mm", "max_load_kg",
-                "max_stack_height_mm",
                 "status", "notes", "version", "created_at", "updated_at",
+                // 迁移 0050 以 ALTER TABLE ADD COLUMN 追加，因此必须位于末尾以保持列序一致。
+                "max_stack_height_mm",
             ],
             ["packaging_capability_profiles"] =
             [
