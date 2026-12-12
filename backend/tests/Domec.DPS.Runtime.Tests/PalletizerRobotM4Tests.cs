@@ -86,7 +86,7 @@ public sealed class PalletizerRobotM4Tests
 
         // 推进 1 个周期，触发整型溢出回绕
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 200 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 1000 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }
@@ -119,7 +119,7 @@ public sealed class PalletizerRobotM4Tests
 
         // 推进 1 个周期，触发 32767 回绕为 1
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 200 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 1000 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }
@@ -172,14 +172,14 @@ public sealed class PalletizerRobotM4Tests
 
         // 推进 2 次 Tick，均遭遇通信失败
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && watchdog.ConsecutiveFailures < 1; i++)
+        for (var i = 0; i < 250 && watchdog.ConsecutiveFailures < 1; i++)
         {
             await Task.Delay(10);
         }
         Assert.Equal(1, watchdog.ConsecutiveFailures);
 
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && watchdog.ConsecutiveFailures < 2; i++)
+        for (var i = 0; i < 250 && watchdog.ConsecutiveFailures < 2; i++)
         {
             await Task.Delay(10);
         }
@@ -188,7 +188,7 @@ public sealed class PalletizerRobotM4Tests
         // 恢复通信
         channel.SimulateWriteFailure = false;
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && watchdog.ConsecutiveFailures > 0; i++)
+        for (var i = 0; i < 250 && watchdog.ConsecutiveFailures > 0; i++)
         {
             await Task.Delay(10);
         }
@@ -658,13 +658,16 @@ public sealed class PalletizerRobotM4Tests
 
         public override DateTimeOffset GetUtcNow() => _utcNow;
 
-        public async Task WaitForTimerAsync(int timeoutMs = 1000)
+        public async Task WaitForTimerAsync(int timeoutMs = 10_000)
         {
             var sw = global::System.Diagnostics.Stopwatch.StartNew();
             while (_timers.Count == 0 && sw.ElapsedMilliseconds < timeoutMs)
             {
                 await Task.Delay(5);
             }
+            // 定时器注册后宿主循环还需要一步才能进入等待状态；并行测试负载下留出调度余量，
+            // 避免手工推进时间发生在宿主开始等待之前而丢失本次 tick。
+            await Task.Delay(20);
         }
 
         public void Advance(TimeSpan delta)
