@@ -1653,6 +1653,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     [SuppressMessage("Performance", "CA1822:MarkMembersAsStatic")]
     private sealed class ChallengeMemoryInspectionRepository : IInspectionRepository
     {
+        // 此执行器夹具只创建任务，未启动设备派发器。
+        public ValueTask<bool> HasPlaceDispatchAsync(Guid taskId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(false);
         public ConcurrentDictionary<string, BarcodeLabel> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<Guid, PickTask> PickTasks { get; } = new();
         public ConcurrentDictionary<Guid, PlaceTask> PlaceTasks { get; } = new();

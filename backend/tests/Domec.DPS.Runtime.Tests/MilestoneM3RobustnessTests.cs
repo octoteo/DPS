@@ -917,6 +917,14 @@ public sealed class MilestoneM3RobustnessTests
             flow.Id, RecoveryReason.RobotTaskUnknown, "中断", Now);
         recovery.CreatedCases.Add(recoveryCase);
         var executor = CreateRecoveryExecutor(recovery, inspection, production, calibrations: LocatingFrameCalibrations());
+        production.Stations.Clear();
+        var blocked = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Failed, blocked.FinalState);
+        Assert.Equal(RecoveryCaseStatus.Open, recoveryCase.Status);
+        Assert.Equal(LinePassStage.HeldByRobot, flow.LineStage);
+        Assert.Single(inspection.PlaceTasks);
+        production.Stations[station.Id] = station;
         var result = await executor.ExecuteAsync(
             CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
         Assert.Equal(RobotTaskStatus.Failed, original.Status);
