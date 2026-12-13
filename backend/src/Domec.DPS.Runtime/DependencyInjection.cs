@@ -120,6 +120,8 @@ public static class DependencyInjection
         services.AddSingleton<PalletStationMatrixSynchronizer>();
         services.AddSingleton<IPalletStationMatrixSynchronizer>(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
         services.AddHostedService(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
+        services.AddSingleton<PalletPresenceObserver>();
+        services.AddHostedService(provider => provider.GetRequiredService<PalletPresenceObserver>());
         // 通用设备心跳脉冲看门狗服务 (Universal Watchdog Pulse Service)
         // 1. 码垛设备 (ROBOT-01)：固定脉冲置位模式（每秒写入常数 1，由 PLC 消费并清零）
         services.AddSingleton<IPulseTarget>(provider =>
