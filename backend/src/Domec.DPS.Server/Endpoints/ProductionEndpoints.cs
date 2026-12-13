@@ -1,6 +1,8 @@
+using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Contracts;
+using Domec.DPS.Contracts.Materials;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Runtime.Commands;
 using Microsoft.Extensions.Options;
@@ -36,6 +38,11 @@ internal static class ProductionEndpoints
         var orders = endpoints.MapGroup("/api/v1/production-orders")
             .WithTags("Pallets")
             .RequireAuthorization(Permissions.ProductionRead);
+        orders.MapGet("/orderable-materials", ReadOrderableMaterialsAsync)
+            .Produces<OrderableFinishedMaterialPageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
         orders.MapGet("", ReadProductionOrdersAsync)
             .Produces<ProductionOrderPageResponse>()
             .ProducesValidationProblem()
@@ -103,6 +110,32 @@ internal static class ProductionEndpoints
             records.Page, records.PageSize, records.Total,
             records.MaterialTotals.Select(item => new CompletedMaterialTotalResponse(item.FinishedMaterialCode, item.FinishedMaterialName,
                 item.Pallets, item.Boxes)).ToArray()));
+    }
+
+    private static async Task<IResult> ReadOrderableMaterialsAsync(
+        string? keyword,
+        IMaterialBomRepository repository,
+        CancellationToken cancellationToken)
+    {
+        if (keyword is { Length: > 128 })
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["keyword"] = ["关键字长度不能超过 128 个字符。"],
+            });
+        }
+
+        var result = await repository.ReadOrderableFinishedMaterialsAsync(keyword, cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Ok(new OrderableFinishedMaterialPageResponse(
+            result.Items.Select(item => new OrderableFinishedMaterialResponse(
+                item.MaterialId,
+                item.Code,
+                item.Name,
+                item.Spec,
+                item.PackagingMaterialCode,
+                item.RecipeCode)).ToArray(),
+            result.Total));
     }
 
     private static async Task<IResult> ReadProductionOrdersAsync(

@@ -27,6 +27,8 @@ import type { PagedResult } from '@/contracts/common'
 import type {
   BomDetailResponse,
   BomHeaderPageResponse,
+  OrderableFinishedMaterialPageResponse,
+  OrderableFinishedMaterialResponse,
   ResolvedMaterialBomResponse,
   UnboundFinishedMaterialPageResponse,
 } from '@/contracts/bom'
@@ -2618,6 +2620,37 @@ class SimulatorQuery implements QueryPort {
 
   resolveBom(): Promise<ResolvedMaterialBomResponse> {
     return Promise.reject(new Error('ActiveMaterialBomNotFound'))
+  }
+
+  /**
+   * 模拟器可开单成品数据源。
+   *
+   * 模拟器不维护真实 BOM/配方关联，故返回静态示例，仅用于 UI 交互（搜索过滤）验证；
+   * 不得以模拟器结果宣称现场可开单范围。
+   *
+   * 取值必须与模拟器开工命令（SIM-FG-001 / SIM-RCP-001 / PLT-1210）自洽，
+   * 否则会出现在下拉里选得到、但开工被拒的矛盾体验。
+   */
+  orderableFinishedMaterials(keyword?: string): Promise<OrderableFinishedMaterialPageResponse> {
+    const all: OrderableFinishedMaterialResponse[] = [
+      {
+        materialId: '00000000-0000-0000-0000-000000001001',
+        code: 'SIM-FG-001',
+        name: '模拟成品（标准包装）',
+        spec: 'SIM-SPEC-001',
+        packagingMaterialCode: 'SIM-PKG-001',
+        recipeCode: 'SIM-RCP-001',
+      },
+    ]
+    const normalized = keyword?.trim().toLowerCase()
+    const items = normalized
+      ? all.filter(
+          (item) =>
+            item.code.toLowerCase().includes(normalized) ||
+            item.name.toLowerCase().includes(normalized),
+        )
+      : all
+    return Promise.resolve({ items, total: items.length })
   }
 
   label(): Promise<BarcodeLabel> {

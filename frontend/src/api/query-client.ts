@@ -2,6 +2,7 @@ import type { PagedResult } from '@/contracts/common'
 import type {
   BomDetailResponse,
   BomHeaderPageResponse,
+  OrderableFinishedMaterialPageResponse,
   ResolvedMaterialBomResponse,
   UnboundFinishedMaterialPageResponse,
 } from '@/contracts/bom'
@@ -111,6 +112,7 @@ import {
   BomHeaderPageResponseSchema,
   BomDetailResponseSchema,
   UnboundFinishedMaterialPageResponseSchema,
+  OrderableFinishedMaterialPageResponseSchema,
   ResolvedMaterialBomResponseSchema,
   PagedResultSchema,
   PalletSchema,
@@ -211,6 +213,12 @@ export interface QueryPort {
   bomUnboundFinishedMaterials(
     request?: PageRequest & { keyword?: string | undefined },
   ): Promise<UnboundFinishedMaterialPageResponse>
+  /**
+   * 读取生产开单可选的成品（口径与 `Pallet.StartCycle` 同源）。
+   *
+   * @param keyword 可选模糊关键字，匹配成品编码或名称
+   */
+  orderableFinishedMaterials(keyword?: string): Promise<OrderableFinishedMaterialPageResponse>
   resolveBom(finishedMaterialCode: string): Promise<ResolvedMaterialBomResponse>
   pallets(request?: PalletPageRequest): Promise<PagedResult<Pallet>>
   pallet(id: string): Promise<Pallet>
@@ -395,6 +403,19 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/boms/resolve/${encodeURIComponent(finishedMaterialCode)}`,
       ResolvedMaterialBomResponseSchema,
+    )
+  }
+
+  async orderableFinishedMaterials(
+    keyword?: string,
+  ): Promise<OrderableFinishedMaterialPageResponse> {
+    assertQueryActive('OrderableFinishedMaterialList')
+    const params = new URLSearchParams()
+    if (keyword?.trim()) params.set('keyword', keyword.trim())
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
+    return await this.http.request(
+      `/api/v1/production-orders/orderable-materials${suffix}`,
+      OrderableFinishedMaterialPageResponseSchema,
     )
   }
 

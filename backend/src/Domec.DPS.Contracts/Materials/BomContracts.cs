@@ -175,3 +175,22 @@ public sealed record BomChanged(
     string ChangeKind,
     long Version,
     DateTimeOffset ChangedAt);
+
+/// <summary>
+/// 可开单成品响应：生产管理页「新建码垛单据」成品下拉的单项。
+///
+/// 语义（Why）：开单链路的真实判定为「成品 → 生效 BOM → 包装物料 → 已发布配方」，
+/// 配方的业务粒度是包装规格而非成品，因此本响应暴露包装编码与配方编码作为可追溯依据，
+/// 但不暴露配方内部几何与版本号（不得向操作员泄露技术 Version）。
+/// </summary>
+public sealed record OrderableFinishedMaterialResponse(
+    Guid MaterialId,
+    string Code,
+    string Name,
+    string? Spec,
+    string PackagingMaterialCode,
+    string RecipeCode);
+
+public sealed record OrderableFinishedMaterialPageResponse(
+    IReadOnlyList<OrderableFinishedMaterialResponse> Items,
+    int Total);

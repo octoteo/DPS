@@ -81,6 +81,7 @@
     { "queryType": "ProductionOrderDetail", "method": "GET", "path": "/api/v1/production-orders/{palletCycleId}", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "PalletStationList", "method": "GET", "path": "/api/v1/pallet-stations", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "PalletStationDetail", "method": "GET", "path": "/api/v1/pallet-stations/{palletStationId}", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "OrderableFinishedMaterialList", "method": "GET", "path": "/api/v1/production-orders/orderable-materials", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "LabelList", "method": "GET", "path": "/api/v1/labels", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "LabelDetail", "method": "GET", "path": "/api/v1/labels/{barcode}", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "LabelMesPreview", "method": "GET", "path": "/api/v1/labels/mes-preview", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },

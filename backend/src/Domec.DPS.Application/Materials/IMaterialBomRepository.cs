@@ -91,6 +91,25 @@ public sealed record BomActiveConflict(
     string ConflictingPackagingMaterialCode,
     long ConflictingItemVersion);
 
+/// <summary>
+/// 可开单成品视图：成品可被生产开单（<c>Pallet.StartCycle</c>）的判定结果。
+///
+/// 语义（Why）：开单链路的真实判定是「成品 → 生效 BOM → BOM 包装物料 → 已发布配方」，
+/// 配方的业务粒度是包装规格而非成品，因此同一纸箱规格可承载多个成品。
+/// 此处只暴露开单必需的字段，避免把配方内部结构泄露到开单下拉。
+/// </summary>
+public sealed record OrderableFinishedMaterialView(
+    Guid MaterialId,
+    string Code,
+    string Name,
+    string? Spec,
+    string PackagingMaterialCode,
+    string RecipeCode);
+
+public sealed record OrderableFinishedMaterialPage(
+    IReadOnlyList<OrderableFinishedMaterialView> Items,
+    int Total);
+
 public sealed record BomImportItemEntry(
     string PackagingMaterialCode,
     string FinishedMaterialCode,
@@ -135,6 +154,21 @@ public interface IMaterialBomRepository
 
     ValueTask<ResolvedMaterialBom?> FindActiveByFinishedMaterialCodeAsync(
         string finishedMaterialCode,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 读取全部可开单成品（开单下拉数据源）。
+    ///
+    /// 判定口径必须与 <c>PalletStartCycleCommandExecutor</c> 完全同源，否则会出现
+    /// 「下拉选得到但开单失败」或「能开单但下拉不显示」。条件为：
+    /// 1. 成品物料为 FinishedGoods 且未停用；
+    /// 2. 存在生效 BOM（BOM 头与明细均启用）；
+    /// 3. BOM 的包装物料未停用，且存在以其为包装物料的「已发布」配方。
+    /// 返回结果按成品编码升序，便于下拉稳定展示。
+    /// </summary>
+    /// <param name="keyword">可选模糊关键字，匹配成品编码或名称。</param>
+    ValueTask<OrderableFinishedMaterialPage> ReadOrderableFinishedMaterialsAsync(
+        string? keyword,
         CancellationToken cancellationToken);
 
     ValueTask<BomActiveConflict?> FindActiveConflictAsync(

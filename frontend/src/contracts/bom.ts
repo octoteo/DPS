@@ -177,3 +177,23 @@ export interface ResolvedMaterialBomResponse {
   nominalGrossWeightKg: number | null
   nominalNetWeightKg: number | null
 }
+
+/**
+ * 可开单成品（生产开单下拉项）。
+ *
+ * 判定口径与后端 `Pallet.StartCycle` 完全同源：成品 → 生效 BOM → 包装物料 → 已发布配方。
+ * `packagingMaterialCode` 与 `recipeCode` 仅作为可追溯依据展示，不包含技术 Version。
+ */
+export interface OrderableFinishedMaterialResponse {
+  materialId: string
+  code: string
+  name: string
+  spec: string | null
+  packagingMaterialCode: string
+  recipeCode: string
+}
+
+export interface OrderableFinishedMaterialPageResponse {
+  items: OrderableFinishedMaterialResponse[]
+  total: number
+}

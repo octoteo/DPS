@@ -132,6 +132,85 @@ public sealed class SqlSugarMaterialBomRepositoryTests : IAsyncLifetime
         Assert.Empty(detail.Items);
     }
 
+    [Fact]
+    public async Task OrderableFinishedMaterials_RequiresEnabledBomAndPublishedRecipe_AndDeduplicates()
+    {
+        await using var provider = CreateProvider();
+        await provider.GetRequiredService<IBusinessDatabaseMigrator>().MigrateAsync(CancellationToken.None);
+
+        var matRepo = provider.GetRequiredService<IMaterialRepository>();
+        var bomRepo = provider.GetRequiredService<IMaterialBomRepository>();
+        var now = DateTimeOffset.UtcNow;
+
+        var pkg = CreatePkg("PKG-ORD");
+        var fg1 = CreateFg("FG-ORD-1");
+        var fg2 = CreateFg("FG-ORD-2");
+        await matRepo.SaveAsync(pkg, null, CancellationToken.None);
+        await matRepo.SaveAsync(fg1, null, CancellationToken.None);
+        await matRepo.SaveAsync(fg2, null, CancellationToken.None);
+
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, true, null, "tester", now);
+        await bomRepo.SaveHeaderAsync(header, null, "HeaderCreated", Cursor(20), CancellationToken.None);
+        var item1 = header.AddItem(Guid.NewGuid(), fg1, pkg.Status, 100, 10m, 9m, true, null, now);
+        var item2 = header.AddItem(Guid.NewGuid(), fg2, pkg.Status, 200, 12m, 11m, true, null, now);
+        await bomRepo.SaveItemAsync(item1, null, header, null, null, "ItemAdded", Cursor(21), CancellationToken.None);
+        await bomRepo.SaveItemAsync(item2, null, header, null, null, "ItemAdded", Cursor(22), CancellationToken.None);
+
+        // 该包装物料尚无已发布配方：全部不可开单（口径与 Pallet.StartCycle 同源）。
+        var beforePublish = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
+        Assert.DoesNotContain(beforePublish.Items, item => item.Code.StartsWith("FG-ORD", StringComparison.Ordinal));
+
+        // 写入一条已发布配方（仅需最小定义与包装物料依赖，供 SQL 交叉校验使用）。
+        InsertPublishedRecipe(provider, pkg, fg1);
+
+        var afterPublish = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
+        var matched = afterPublish.Items.Where(item => item.Code.StartsWith("FG-ORD", StringComparison.Ordinal)).ToArray();
+
+        // 同一包装物料下的两个成品均可开单。
+        Assert.Equal(2, matched.Length);
+        Assert.Contains(matched, item => item.Code == "FG-ORD-1");
+        Assert.Contains(matched, item => item.Code == "FG-ORD-2");
+        Assert.All(matched, item => Assert.Equal(pkg.Code, item.PackagingMaterialCode));
+
+        // 关键字过滤按成品编码匹配。
+        var filtered = await bomRepo.ReadOrderableFinishedMaterialsAsync("FG-ORD-2", CancellationToken.None);
+        Assert.Single(filtered.Items, item => item.Code == "FG-ORD-2");
+
+        // 停用明细后，该成品不再可开单。
+        // 停用/移除走 RemoveItemAsync（physicalDelete=false 即置为停用），
+        // 不能用 SaveItemAsync——那个方法语义是插入/更新明细，会触发同纸箱重复成品约束。
+        item2.Disable(now.AddSeconds(1));
+        await bomRepo.RemoveItemAsync(
+            item2, item2.Version - 1, header, physicalDelete: false, Cursor(23), CancellationToken.None);
+        var afterDisable = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
+        Assert.Contains(afterDisable.Items, item => item.Code == "FG-ORD-1");
+        Assert.DoesNotContain(afterDisable.Items, item => item.Code == "FG-ORD-2");
+    }
+
+    /// <summary>
+    /// 直接写入一条最小可用的已发布配方记录，仅供 <c>ReadOrderableFinishedMaterialsAsync</c>
+    /// 的 SQL 交叉校验使用；不经过完整编译流程，因此不可用于生产语义断言。
+    /// </summary>
+    private static void InsertPublishedRecipe(ServiceProvider provider, Material packaging, Material finished)
+    {
+        var db = provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        db.Ado.ExecuteCommand(
+            """
+            INSERT INTO recipe_versions (
+                recipe_version_id, recipe_id, revision, code, code_normalized, name, lifecycle,
+                finished_material_id, packaging_material_id, definition_json, publication_json,
+                content_hash, published_at, eligibility_status,
+                created_by, version, created_at, updated_at, is_default)
+            VALUES ($id, $recipeId, 1, 'RCP-ORD', 'RCP-ORD', '可开单测试配方', 'Published',
+                $fg, $pkg, '{}', '{}', 'test-hash', $now, 'NotEvaluated', 'tester', 1, $now, $now, 0);
+            """,
+            new global::SqlSugar.SugarParameter("id", Guid.NewGuid().ToString("D")),
+            new global::SqlSugar.SugarParameter("recipeId", Guid.NewGuid().ToString("D")),
+            new global::SqlSugar.SugarParameter("fg", finished.Id.ToString("D")),
+            new global::SqlSugar.SugarParameter("pkg", packaging.Id.ToString("D")),
+            new global::SqlSugar.SugarParameter("now", DateTimeOffset.UtcNow.ToString("O")));
+    }
+
     private ServiceProvider CreateProvider()
     {
         var dbPath = Path.Combine(_directory, "dps.db");

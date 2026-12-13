@@ -353,6 +353,30 @@ public sealed class BomCommandExecutorAndResolutionTests
                 fg.Id, fg.Code, fg.Name, item.PackQuantity, item.NominalGrossWeightKg, item.NominalNetWeightKg));
         }
 
+        public ValueTask<OrderableFinishedMaterialPage> ReadOrderableFinishedMaterialsAsync(string? keyword, CancellationToken cancellationToken)
+        {
+            // 内存测试替身：仅按「生效 BOM 头 + 生效明细」组合可开单成品；
+            // 已发布配方的交叉校验由 SqlSugar 实现与集成测试覆盖。
+            var normalized = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
+            var items = Items.Values
+                .Where(item => item.IsEnabled)
+                .Where(item => Headers.TryGetValue(item.BomId, out var header) && header.IsEnabled)
+                .Where(item => normalized is null ||
+                    item.FinishedMaterialCode.Contains(normalized, StringComparison.OrdinalIgnoreCase) ||
+                    (_materials.ById.TryGetValue(item.FinishedMaterialId, out var material) &&
+                        material.Name.Contains(normalized, StringComparison.OrdinalIgnoreCase)))
+                .Select(item => new OrderableFinishedMaterialView(
+                    item.FinishedMaterialId,
+                    item.FinishedMaterialCode,
+                    _materials.ById.TryGetValue(item.FinishedMaterialId, out var fg) ? fg.Name : string.Empty,
+                    _materials.ById.TryGetValue(item.FinishedMaterialId, out var fgSpec) ? fgSpec.Spec : null,
+                    Headers[item.BomId].PackagingMaterialCode,
+                    string.Empty))
+                .OrderBy(view => view.Code, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return ValueTask.FromResult(new OrderableFinishedMaterialPage(items, items.Length));
+        }
+
         public ValueTask<BomActiveConflict?> FindActiveConflictAsync(Guid finishedMaterialId, Guid? excludeBomId, CancellationToken cancellationToken)
         {
             var item = Items.Values.FirstOrDefault(i => i.IsEnabled && i.FinishedMaterialId == finishedMaterialId && (excludeBomId == null || i.BomId != excludeBomId));

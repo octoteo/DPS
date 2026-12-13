@@ -1880,6 +1880,24 @@ export const ResolvedMaterialBomResponseSchema = z
   })
   .strict()
 
+export const OrderableFinishedMaterialResponseSchema = z
+  .object({
+    materialId: nonEmptyText,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    spec: z.string().nullable(),
+    packagingMaterialCode: nonEmptyText,
+    recipeCode: nonEmptyText,
+  })
+  .strict()
+
+export const OrderableFinishedMaterialPageResponseSchema = z
+  .object({
+    items: z.array(OrderableFinishedMaterialResponseSchema),
+    total: z.number().int().nonnegative(),
+  })
+  .strict()
+
 export const DeviceLogStatisticsResponseSchema = z.object({
   todayTotal: z.number(),
   avgScanLatencyMs: z.number(),

@@ -86,6 +86,13 @@ export const QUERY_POLICIES = {
     'None',
   ),
   PalletStationList: query('/api/v1/pallet-stations', PERMISSIONS.productionRead, 'Active', true, 'None'),
+  OrderableFinishedMaterialList: query(
+    '/api/v1/production-orders/orderable-materials',
+    PERMISSIONS.productionRead,
+    'Active',
+    true,
+    'None',
+  ),
   LabelList: query('/api/v1/labels', PERMISSIONS.inspectionRead, 'Active', true, 'Server'),
   RecoveryCaseList: query('/api/v1/recovery-cases', PERMISSIONS.recoveryResolve, 'Active', true, 'Server'),
   LabelDetail: query('/api/v1/labels/{barcode}', PERMISSIONS.inspectionRead, 'Active', true, 'None'),

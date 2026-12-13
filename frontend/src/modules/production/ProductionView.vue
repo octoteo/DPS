@@ -6,8 +6,11 @@ import DataTable from '@/components/DataTable.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
+import SearchableSelect from '@/components/SearchableSelect.vue'
+import type { SearchableOption } from '@/components/SearchableSelect.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { Pallet } from '@/contracts/domain'
+import type { OrderableFinishedMaterialResponse } from '@/contracts/bom'
 import type {
   PalletCycle,
   PalletCycleStatus,
@@ -66,6 +69,28 @@ const createOrderForm = reactive({
   palletId: '',
   palletStationId: '',
   finishedMaterialCode: '',
+})
+
+// 可开单成品数据源（口径与后端 Pallet.StartCycle 同源：成品 → 生效 BOM → 包装物料 → 已发布配方）
+const orderableMaterials = ref<OrderableFinishedMaterialResponse[]>([])
+const orderableLoadError = ref('')
+const orderableLoading = ref(false)
+
+/** 成品下拉选项：展示「编码 · 名称」，副标题列出包装编码与配方，便于现场核对。 */
+const orderableOptions = computed<SearchableOption[]>(() =>
+  orderableMaterials.value.map((item) => ({
+    value: item.code,
+    label: `${item.code} · ${item.name}`,
+    hint: `包装 ${item.packagingMaterialCode} · 配方 ${item.recipeCode}`,
+  })),
+)
+
+/** 当前已选成品在人读文本中的展示（仅用于按钮与校验提示，不参与业务提交）。 */
+const selectedFinishedMaterialLabel = computed(() => {
+  const code = createOrderForm.finishedMaterialCode
+  if (!code) return ''
+  const hit = orderableMaterials.value.find((item) => item.code === code)
+  return hit ? `${hit.code} · ${hit.name}` : code
 })
 
 // 工位监控状态
@@ -172,12 +197,6 @@ const clearedGate = useCommandGate('Pallet.ConfirmCleared', {
   goodFreshDeviceEvidence: true,
 })
 
-function palletOptionLabel(pallet: Pallet) {
-  const dims = pallet.dimensionsMm
-    ? ` (${String(pallet.dimensionsMm.length)}×${String(pallet.dimensionsMm.width)}×${String(pallet.dimensionsMm.height)}mm)`
-    : ''
-  return `${pallet.code} · ${pallet.name}${dims}`
-}
 function cyclePalletLabel(cycle: PalletCycle) {
   if (!cycle.palletCode && !cycle.palletName) return '未指定'
   const dims =
@@ -214,6 +233,26 @@ async function loadActivePallets() {
   } catch {
     activePallets.value = []
     palletLoadWarning.value = '未能读取托盘管理列表（请确认拥有托盘查看权限），当前仅显示已绑定托盘。'
+  }
+}
+
+/**
+ * 加载可开单成品。
+ *
+ * 这 428 项由后端按“成品 → 生效 BOM → 包装物料 → 已发布配方”严格筛选，
+ * 与开工命令的判定完全同源，保证下拉里每一项都真能开单成功。
+ */
+async function loadOrderableMaterials() {
+  orderableLoading.value = true
+  try {
+    const result = await services.query.orderableFinishedMaterials()
+    orderableMaterials.value = result.items
+    orderableLoadError.value = ''
+  } catch (cause) {
+    orderableMaterials.value = []
+    orderableLoadError.value = formatCommandError(cause, '可开单成品加载失败，请重试。')
+  } finally {
+    orderableLoading.value = false
   }
 }
 
@@ -277,9 +316,11 @@ function openCreateOrder() {
   detailError.value = ''
   const firstReady = readyStations.value[0]
   createOrderForm.palletStationId = firstReady?.palletStationId ?? ''
+  // 托盘由工位绑定关系自动带出（路线 A），无需逐单选择；仅当工位未绑定托盘时才回退到启用托盘列表。
   createOrderForm.palletId = firstReady?.pallet?.palletId ?? activePallets.value[0]?.id ?? ''
   createOrderForm.finishedMaterialCode = ''
   createOrderOpen.value = true
+  if (!orderableMaterials.value.length) void loadOrderableMaterials()
 }
 
 watch(
@@ -567,15 +608,6 @@ watch(
         >
           <h2>新建码垛单据</h2>
           <div class="station-form">
-            <label class="full-row">
-              选择托盘（托盘管理）
-              <select v-model="createOrderForm.palletId" required>
-                <option value="" disabled>请选择启用状态的托盘</option>
-                <option v-for="pallet in activePallets" :key="pallet.id" :value="pallet.id">
-                  {{ palletOptionLabel(pallet) }}
-                </option>
-              </select>
-            </label>
             <label>
               放置工位（空盘就绪）
               <select v-model="createOrderForm.palletStationId" required>
@@ -586,15 +618,22 @@ watch(
               </select>
             </label>
             <label>
-              成品物料编码
-              <input
+              成品物料
+              <SearchableSelect
                 v-model="createOrderForm.finishedMaterialCode"
-                required
-                maxlength="128"
-                placeholder="输入成品编码"
+                :options="orderableOptions"
+                :disabled="orderableLoading || !orderableOptions.length"
+                placeholder="输入编码或名称搜索成品"
+                :empty-text="orderableLoading ? '正在加载可开单成品…' : '没有匹配的成品'"
+                :selected-label="selectedFinishedMaterialLabel"
+                aria-label="成品物料"
               />
             </label>
           </div>
+          <p v-if="orderableLoadError" class="hint-text" role="alert">{{ orderableLoadError }}</p>
+          <p v-else-if="!orderableLoading && !orderableOptions.length" class="hint-text">
+            当前没有可开单的成品，请先在配方管理中发布配方并配置生效的物料清单。
+          </p>
           <p v-if="!readyStations.length" class="hint-text">
             当前暂无空盘就绪的空闲工位，请先在手动控制台确认空盘就绪后再开单。
           </p>

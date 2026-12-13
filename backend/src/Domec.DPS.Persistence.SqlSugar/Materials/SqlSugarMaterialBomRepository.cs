@@ -358,6 +358,61 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             GetNullableDecimal(row, "nominal_net_weight_kg")));
     }
 
+    /// <inheritdoc />
+    public ValueTask<OrderableFinishedMaterialPage> ReadOrderableFinishedMaterialsAsync(
+        string? keyword,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 判定口径必须与 PalletStartCycleCommandExecutor 完全同源：
+        // 成品 → 生效 BOM（头/明细均启用、双方物料未停用）→ BOM 包装物料 → 已发布配方。
+        // 多配方共享同一包装物料时只保留一条（MIN 确定性取码），避免同一成品在下列中出现多次。
+        const string sql =
+            """
+            SELECT
+                fg.material_id            AS material_id,
+                fg.code                   AS code,
+                fg.name                   AS name,
+                fg.spec                   AS spec,
+                pkg.code                  AS packaging_material_code,
+                MIN(r.code)               AS recipe_code
+            FROM material_bom_items i
+            INNER JOIN material_bom_headers h ON h.bom_id = i.bom_id
+            INNER JOIN materials pkg ON pkg.material_id = h.packaging_material_id
+            INNER JOIN materials fg  ON fg.material_id  = i.finished_material_id
+            INNER JOIN recipe_versions r ON r.packaging_material_id = h.packaging_material_id
+                                        AND r.lifecycle = 'Published'
+            WHERE i.is_enabled = 1
+              AND h.is_enabled = 1
+              AND pkg.status <> 'Inactive'
+              AND fg.status  <> 'Inactive'
+              AND fg.kind = 'FinishedGoods'
+              AND (@keyword IS NULL OR UPPER(fg.code) LIKE @keyword OR UPPER(fg.name) LIKE @keyword)
+            GROUP BY fg.material_id, fg.code, fg.name, fg.spec, pkg.code
+            ORDER BY fg.code COLLATE NOCASE;
+            """;
+
+        var normalizedKeyword = string.IsNullOrWhiteSpace(keyword)
+            ? null
+            : "%" + keyword.Trim().ToUpperInvariant() + "%";
+
+        var table = database.Ado.GetDataTable(sql, new SugarParameter("@keyword", normalizedKeyword));
+        var items = new List<OrderableFinishedMaterialView>(table.Rows.Count);
+        foreach (DataRow row in table.Rows)
+        {
+            items.Add(new OrderableFinishedMaterialView(
+                Guid.Parse(Convert.ToString(row["material_id"], CultureInfo.InvariantCulture)!),
+                Convert.ToString(row["code"], CultureInfo.InvariantCulture)!,
+                Convert.ToString(row["name"], CultureInfo.InvariantCulture)!,
+                row["spec"] is DBNull ? null : Convert.ToString(row["spec"], CultureInfo.InvariantCulture),
+                Convert.ToString(row["packaging_material_code"], CultureInfo.InvariantCulture)!,
+                Convert.ToString(row["recipe_code"], CultureInfo.InvariantCulture)!));
+        }
+
+        return ValueTask.FromResult(new OrderableFinishedMaterialPage(items, items.Count));
+    }
+
     public ValueTask<BomActiveConflict?> FindActiveConflictAsync(
         Guid finishedMaterialId,
         Guid? excludeBomId,
