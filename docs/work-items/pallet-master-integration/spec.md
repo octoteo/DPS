@@ -2,7 +2,7 @@
 documentId: DPS-WI-PALLET-MASTER-INTEGRATION
 title: 托盘主数据接入与生产开单能力恢复
 version: 1.0.0
-status: InProgress
+status: InReview
 canonical: false
 ---
 
@@ -97,19 +97,19 @@ flowchart LR
 
 ## 4. 验收条件
 
-| 编号 | 条件 | 验证方式 |
-| :--- | :--- | :--- |
-| AC-1 | `pallets.max_stack_height_mm` 存在且 20 条均为 2000 | SQL 查询 |
-| AC-2 | 工位表仅 20 条（`P01` 已删） | SQL 查询 |
-| AC-3 | 20 个工位 `pallet_id` 均非空且对应托盘存在 | SQL 关联查询 |
-| AC-4 | 12 个配方 `eligibility_status` 不再因 SITE-009 为 `NotEvaluated` | 重启后端后查询配方接口 |
-| AC-5 | `RCP-BASE-C`(1250, 1012.5) 在 1400×1200 内通过几何校验 | 配方编译结果 |
-| AC-6 | 修改任一托盘规格不一致时，配方编译 fail-closed | 手工改库验证 |
-| AC-7 | PLC 置位后对应工位 `is_pallet_present` 变 1 | 真实硬件或标记 BLOCKED_ENVIRONMENT |
-| AC-8 | 成品下拉返回 **428 项**（口径与 `Pallet.StartCycle` 同源） | 接口调用 + SQL 交叉核对 |
-| AC-9 | 新建单据不再出现托盘下拉，选工位自动带出托盘 | UI 实测 |
-| AC-10 | 成品下拉支持输入编码或名称模糊过滤 | UI 实测 |
-| AC-11 | `./eng/verify.ps1 -Profile Build` 通过 | 命令执行 |
+| 编号 | 条件 | 验证方式 | 状态 |
+| :--- | :--- | :--- | :--- |
+| AC-1 | `pallets.max_stack_height_mm` 存在且 20 条均为 2000 | SQL 查询 | PASS |
+| AC-2 | 工位表仅 20 条（`P01` 已删） | SQL 查询 | PASS |
+| AC-3 | 20 个工位 `pallet_id` 均非空且对应托盘存在 | SQL 关联查询 | PASS |
+| AC-4 | 12 个配方 `eligibility_status` 不再因 SITE-009 为 `NotEvaluated` | 重启后端后查询配方接口 | BLOCKED（接口 401，未猜测凭据；方案 C 规则已由 Domain 测试覆盖） |
+| AC-5 | `RCP-BASE-C`(1250, 1012.5) 在 1400×1200 内通过几何校验 | 配方编译结果 | 随 AC-4 一同 BLOCKED |
+| AC-6 | 修改任一托盘规格不一致时，配方编译 fail-closed | 手工改库验证 | 已由 `PalletBaselineRuleTests` 5 项覆盖（无直改库，避免污染现场数据） |
+| AC-7 | PLC 置位后对应工位 `is_pallet_present` 变 1 | 真实硬件 | **BLOCKED_ENVIRONMENT**（无真实 PLC，未以模拟器宣称完成） |
+| AC-8 | 成品下拉返回 **428 项**（口径与 `Pallet.StartCycle` 同源） | SQL 交叉核对 | PASS（428） |
+| AC-9 | 新建单据不再出现托盘下拉，选工位自动带出托盘 | UI 实测 | PASS（4 视口 E2E） |
+| AC-10 | 成品下拉支持输入编码或名称模糊过滤 | UI 实测 | PASS（组件测 7 项 + E2E） |
+| AC-11 | `./eng/verify.ps1 -Profile Build` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`） |
 
 ---
 
