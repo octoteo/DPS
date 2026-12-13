@@ -26,8 +26,12 @@ public static class SideEffectOutcomeExtensions
     /// </summary>
     public static bool IsDeterministicPreDispatchRejection(SideEffectDispatchResult result) =>
         result.Outcome == SideEffectOutcome.NotDispatched &&
-        result.ProtocolCode is "InvalidSideEffectPayload" or "UnsupportedOperationKey" or "ConfigurationError"
-            or "RestartRequiresReadmission" or "PickRequestOwnershipLost";
+        (result.ProtocolCode is "InvalidSideEffectPayload" or "UnsupportedOperationKey" or "ConfigurationError" ||
+         RequiresPalletizerReadmission(result));
+
+    public static bool RequiresPalletizerReadmission(SideEffectDispatchResult result) =>
+        result.Outcome == SideEffectOutcome.NotDispatched &&
+        result.ProtocolCode is "RestartRequiresReadmission" or "PickRequestOwnershipLost";
 
     public static ProductionCommandStatus ToCommandStatus(this SideEffectOutcome outcome) => outcome switch
     {

@@ -281,7 +281,9 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
                 throw new InvalidOperationException($"Dispatch journal '{result.DispatchId}' changed while completing.");
             }
 
-            if (!isRetryableNotDispatched)
+            // 旧握手失效时应结束原命令，由新的现场核对触发后续处置。
+            // 其他未派发结果沿用现有命令投影规则。
+            if (!isNotDispatched || SideEffectOutcomeExtensions.RequiresPalletizerReadmission(result))
             {
                 var commandEntity = CommandRecordEntity.FromDomain(command);
                 var updatedCommand = database.Updateable(commandEntity)

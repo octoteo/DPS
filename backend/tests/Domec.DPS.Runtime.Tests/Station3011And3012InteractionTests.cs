@@ -662,6 +662,30 @@ public sealed class Station3011And3012InteractionTests
     }
 
     [Theory]
+    [InlineData("Conveyor.V1:Operation.StationPickDoneWriteback", SideEffectOutcome.NotDispatched)]
+    [InlineData("Conveyor.V1:Operation.PickChannelAdmission", SideEffectOutcome.DispatchedButUnknown)]
+    public async Task FailedHandshakeSubmitsRecoverySignalInsteadOfPlace(string operation, SideEffectOutcome outcome)
+    {
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(new RecordingDeviceIo()).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(
+            provider, coordinator, Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+        var taskId = Guid.NewGuid();
+        var cycleId = Guid.NewGuid();
+        var dispatch = CreateDispatch(operation, JsonSerializer.Serialize(new { taskId, cycleId, area = "Lower", barcode = "A" }));
+        var result = new SideEffectDispatchResult(Guid.NewGuid(), dispatch.DispatchId, dispatch.EffectId,
+            dispatch.CommandId, outcome, DateTimeOffset.UtcNow, "PickRequestOwnershipLost");
+
+        await worker.OnSideEffectCompletedAsync(dispatch, result, CancellationToken.None);
+
+        var signal = JsonSerializer.Deserialize<InspectionSignalIntent>(Assert.Single(coordinator.Submitted).PayloadJson, JsonOptions)!;
+        Assert.Equal(InspectionSignalKinds.PickHandshakeFailed, signal.Kind);
+        Assert.Equal(taskId, signal.RobotTaskId);
+        Assert.Equal(cycleId, signal.CycleId);
+    }
+
+    [Theory]
     [InlineData("Success", "RF2667162762909", "Good")]
     [InlineData("OpticalNoRead", "NoRead", "Bad")]
     public async Task Station3022_ManagedReadSubmitsRoutingResultWithoutPolling(
