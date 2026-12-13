@@ -239,6 +239,10 @@ public interface IInspectionRepository
 
     ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken);
 
+    // 无法核实派发记录的仓储禁止再次派发。
+    ValueTask<bool> HasPlaceDispatchAsync(Guid taskId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(true);
+
     ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 
     ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);

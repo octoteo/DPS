@@ -158,16 +158,41 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        if (verdict != RecoveryVerdict.ConfirmedPlaced)
+        if (verdict is not (RecoveryVerdict.ConfirmedPlaced or RecoveryVerdict.ConfirmedHeldByRobot))
         {
-            throw new DomainRuleException(
-                "RecoveryVerdictMismatch",
-                "A place task can only be resolved with ConfirmedPlaced.");
+            throw new DomainRuleException("RecoveryVerdictMismatch", "请核实放料结果，确认已码放或已停止动作且仍持箱。");
         }
         var task = await inspectionRepository.FindPlaceTaskAsync(Guid.Parse(recoveryCase.TargetId), cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("RecoveryTargetNotFound", $"PlaceTask '{recoveryCase.TargetId}' was not found.");
         var flow = await inspectionRepository.FindBarcodeLabelAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BarcodeLabel '{task.Barcode}' was not found.");
+        if (verdict == RecoveryVerdict.ConfirmedHeldByRobot)
+        {
+            // 对账已落库但上一次重规划因无可用托盘失败，允许原案例继续处理。
+            if (task.Status == RobotTaskStatus.Failed && flow.LineStage == LinePassStage.HeldByRobot &&
+                flow.Route == task.Area && flow.ReservedPalletCycleId == task.PalletCycleId &&
+                flow.ReservedPalletStationId == task.PalletStationId)
+            {
+                return await ReplanPlaceTaskAsync(flow, task.Area, command, cancellationToken).ConfigureAwait(false);
+            }
+            if (task.Status != RobotTaskStatus.Unknown || flow.Route != task.Area ||
+                flow.ReservedPalletStationId != task.PalletStationId || flow.ReservedPalletCycleId != task.PalletCycleId)
+            {
+                throw new DomainRuleException("RecoveryPlacementMismatch", "请核对原放料任务、执行区和托盘周期后再确认仍持箱。");
+            }
+            var originalVersion = task.Version;
+            var labelVersion = flow.Version;
+            var now = UtcNow();
+            const string detail = "人工确认原放料动作已停止，纸箱仍由机械手持有。";
+            flow.ConfirmStillHeld(now);
+            task.MarkFailed(detail, now);
+            if (!await inspectionRepository.TryCommitPlaceFailureAsync(
+                task, originalVersion, flow, labelVersion, detail, NextCursor(), cancellationToken).ConfigureAwait(false))
+            {
+                throw new DomainRuleException("RecoveryPlacementConflict", "放料记录已变化，请刷新后重新核对。");
+            }
+            return await ReplanPlaceTaskAsync(flow, task.Area, command, cancellationToken).ConfigureAwait(false);
+        }
         if (intent.PalletStationId is null || intent.GlobalSequence is null)
         {
             throw new DomainRuleException(
@@ -482,13 +507,11 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             ?? throw new DomainRuleException(
                 "PickArrivalCycleMissing",
                 $"纸箱「{flow.Id}」的抓取位到位周期已不可读，无法核对输送线回写与机械手通道复位，已停止恢复放料。请核对取料握手记录后重新恢复。");
-        if (cycle.Status == ArrivalCycleStatus.PickChannelReleased &&
-            placeTask.Status == RobotTaskStatus.Submitted)
+        if (await inspectionRepository.HasPlaceDispatchAsync(placeTask.Id, cancellationToken).ConfigureAwait(false))
         {
-            // 通道已释放且放料任务已提交：命令 15 已派发过，重复恢复只会造成重复放料。
             throw new DomainRuleException(
                 "PlaceTaskAlreadyDispatched",
-                $"纸箱「{flow.Id}」的取料通道已释放且放料任务已派发，请等待机械手受理回执或按放料任务对账，禁止重复恢复放料。");
+                $"纸箱「{flow.Id}」已有放料派发记录，请先核对机械手受理及放料结果，禁止重复派发。");
         }
         // 当前工位上尚未结案的到位周期：用于设备侧核对「当前高电平请求」是否属于原纸箱。
         var openCycle = await inspectionRepository

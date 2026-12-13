@@ -886,6 +886,25 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(new BarcodeLabelBatchRemoveResult(toSoftVoid.Count, deletedCount));
     }
 
+    public ValueTask<bool> HasPlaceDispatchAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var id = taskId.ToString("D");
+        // 待执行和在途记录仍由原派发器负责。只允许已终结且明确未派发的记录重新准入。
+        var exists = database.Ado.GetInt("""
+            SELECT EXISTS (
+                SELECT 1 FROM device_outbox AS e
+                WHERE e.operation_key IN ('PalletizerRobot.V1:Operation.WritePlaceTask', 'PlcHandshake.V1:Operation.WritePlaceTask')
+                  AND json_extract(e.payload_json, '$.taskId') = @taskId COLLATE NOCASE
+                  AND (e.state <> 'Completed' OR e.outcome IS NOT NULL OR NOT EXISTS (
+                      SELECT 1 FROM device_dispatch_journal AS j
+                      WHERE j.effect_id = e.effect_id AND j.attempt = e.attempt_count AND j.outcome = 'NotDispatched'
+                  ))
+            )
+            """, new SugarParameter("@taskId", id));
+        return ValueTask.FromResult(exists != 0);
+    }
+
     public ValueTask<long> TryCommitPlaceTaskAsync(
         PlaceTask task,
         BarcodeLabel flow,
@@ -1180,6 +1199,17 @@ internal sealed class SqlSugarInspectionRepository(
             () =>
             {
                 var taskIdText = task.Id.ToString("D");
+                if (flow.LineStage == LinePassStage.HeldByRobot && database.Ado.GetInt("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM device_outbox
+                        WHERE operation_key IN ('PalletizerRobot.V1:Operation.WritePlaceTask', 'PlcHandshake.V1:Operation.WritePlaceTask')
+                          AND json_extract(payload_json, '$.taskId') = @taskId COLLATE NOCASE
+                          AND state <> 'Completed'
+                    )
+                    """, new SugarParameter("@taskId", taskIdText)) != 0)
+                {
+                    throw new DomainRuleException("PlaceDispatchPending", "原放料指令仍在等待派发或执行中，请先核对指令结果。");
+                }
                 var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
                     .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
                     .ExecuteCommand();

@@ -778,6 +778,17 @@ public sealed class BarcodeLabel
         Version++;
     }
 
+    public void ConfirmStillHeld(DateTimeOffset now)
+    {
+        if (LineStage != LinePassStage.Placing)
+        {
+            throw new DomainRuleException("PlacingStageRequired", "当前纸箱未处于放料阶段，请刷新后核对实际持箱状态。");
+        }
+        LineStage = LinePassStage.HeldByRobot;
+        UpdatedAt = now;
+        Version++;
+    }
+
     public void BeginPlacing(DateTimeOffset now, string? stationId = null, Guid? palletCycleId = null)
     {
         if (LineStage != LinePassStage.HeldByRobot)

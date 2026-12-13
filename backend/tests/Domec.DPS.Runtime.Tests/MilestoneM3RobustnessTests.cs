@@ -900,11 +900,41 @@ public sealed class MilestoneM3RobustnessTests
 
     /// <summary>P0-02：通道已释放且放料任务已派发后，重复恢复必须阻断，禁止重复放料。</summary>
     [Fact]
-    public async Task RecoveryConfirmedHeld_AfterChannelReleased_BlocksDuplicateDispatch()
+    public async Task UnknownPlaceConfirmedHeld_ReconcilesOriginalAndRequiresAdmission()
+    {
+        var recovery = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-STILL-HELD", CreatePublishedRecipe("RCP-STILL-HELD"));
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var original = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        original.MarkUnknown("中断", Now);
+        var recoveryCase = RecoveryCase.Open(Guid.NewGuid(), RecoveryTargetKind.PlaceTask, original.Id.ToString("D"),
+            flow.Id, RecoveryReason.RobotTaskUnknown, "中断", Now);
+        recovery.CreatedCases.Add(recoveryCase);
+        var executor = CreateRecoveryExecutor(recovery, inspection, production, calibrations: LocatingFrameCalibrations());
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+        Assert.Equal(RobotTaskStatus.Failed, original.Status);
+        Assert.Equal(0, station.CurrentCycle.TotalPlacedCount);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal(2, inspection.PlaceTasks.Count);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task RecoveryConfirmedHeld_AfterChannelReleased_BlocksDuplicateDispatch(bool recorded, bool closed)
     {
         var recoveryRepo = new M3MemoryRecoveryRepository();
         var inspection = new M3MemoryInspectionRepository();
         var production = new M3MemoryProductionRepository();
+        inspection.PlaceDispatchRecorded = recorded;
         var recipe = CreatePublishedRecipe("RCP-RELEASED-GUARD");
         var flow = SeedRoutedUpperFlow(inspection, "BOX-RELEASED-GUARD", recipe);
         flow.BeginPicking(Now);
@@ -914,6 +944,10 @@ public sealed class MilestoneM3RobustnessTests
         var arrival = inspection.ArrivalCycles[(pick.ArrivalStationPoint!, pick.ArrivalCycleId!.Value)];
         arrival.MarkPickCompleted(Now);
         arrival.MarkPickChannelReleased(Now);
+        if (closed)
+        {
+            arrival.Close(Now);
+        }
         _ = SeedSubmittedPlaceTask(inspection, flow, station, pick);
         flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
         var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
@@ -922,6 +956,11 @@ public sealed class MilestoneM3RobustnessTests
         var result = await executor.ExecuteAsync(
             CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
 
+        if (!recorded)
+        {
+            Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+            return;
+        }
         Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
         Assert.Equal("PlaceTaskAlreadyDispatched", result.FailureCode);
         Assert.Null(result.SideEffectPlan);
@@ -1659,6 +1698,10 @@ public sealed class MilestoneM3RobustnessTests
 
     private class M3MemoryInspectionRepository : IInspectionRepository
     {
+        public bool PlaceDispatchRecorded { get; set; }
+
+        public ValueTask<bool> HasPlaceDispatchAsync(Guid taskId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(PlaceDispatchRecorded);
         public ConcurrentDictionary<string, BarcodeLabel> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<Guid, PickTask> PickTasks { get; } = new();
         public ConcurrentDictionary<Guid, PlaceTask> PlaceTasks { get; } = new();
@@ -1768,7 +1811,8 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(PlaceTasks.ContainsKey(task.Id));
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(flow);
 

@@ -1686,6 +1686,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
+        if (await inspectionRepository.HasPlaceDispatchAsync(placeTask.Id, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
         // 升级前已提交但尚未续派的放料任务，仅在其原始快照仍完全有效时才能发出。
         var box = BoxDimensions.TryCreate(pickTask.BoxLengthMm, pickTask.BoxWidthMm, pickTask.BoxHeightMm) ?? flow.BoxDimensions;
         var station = await productionRepository.FindPalletStationAsync(placeTask.PalletStationId, cancellationToken).ConfigureAwait(false);

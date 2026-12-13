@@ -245,6 +245,11 @@ public sealed class Station3011And3012InteractionTests
         Assert.NotNull(second);
         Assert.Equal(low.Point, second!.Point);
         Assert.False((bool)second.Value!);
+        source.Push(high);
+        Assert.True(await enumerator.MoveNextAsync());
+        Assert.Null(enumerator.Current);
+        Assert.True(await enumerator.MoveNextAsync());
+        Assert.Equal(high.Point, enumerator.Current!.Point);
     }
 
     /// <summary>可手动推入事件的设备变更源：用于验证订阅边沿与周期 tick 的调度优先级。</summary>

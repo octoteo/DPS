@@ -1253,6 +1253,7 @@ internal sealed class InspectionOrchestrationWorker(
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var timer = new PeriodicTimer(retryInterval ?? TimeSpan.FromSeconds(1));
+        var servedEvent = false;
         await using var changes = source.GetAsyncEnumerator(stop.Token);
         Task<bool>? nextChange = null;
         var tick = timer.WaitForNextTickAsync(stop.Token).AsTask();
@@ -1262,13 +1263,14 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 nextChange ??= changes.MoveNextAsync().AsTask();
                 // 1. 已就绪的订阅事件优先处理：周期重试不得饿死输送线边沿。
-                if (nextChange.IsCompleted)
+                if (nextChange.IsCompleted && (!servedEvent || !tick.IsCompleted))
                 {
                     if (!await nextChange.ConfigureAwait(false))
                     {
                         yield break;
                     }
                     nextChange = null;
+                    servedEvent = tick.IsCompleted;
                     yield return changes.Current;
                     continue;
                 }
@@ -1289,6 +1291,7 @@ internal sealed class InspectionOrchestrationWorker(
                     }
                     tick = timer.WaitForNextTickAsync(stop.Token).AsTask();
                 } while (tick.IsCompleted);
+                servedEvent = false;
                 yield return null;
             }
         }

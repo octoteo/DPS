@@ -118,6 +118,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(area: "Lower", writebackPending: false);
@@ -138,6 +139,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(
@@ -161,6 +163,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(
@@ -186,6 +189,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(
@@ -208,6 +212,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(
@@ -231,6 +236,7 @@ public sealed class PalletizerRobotM3Tests
     {
         var io = new MockDeviceIo();
         io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
         var dispatch = CreateAdmissionDispatch(
@@ -262,9 +268,27 @@ public sealed class PalletizerRobotM3Tests
         Assert.Empty(io.WrittenPoints);
     }
 
+    [Theory]
+    [InlineData("BOX-NEXT")]
+    [InlineData("")]
+    public async Task AdmissionRejectsChangedPhysicalBox(string barcode)
+    {
+        var io = new MockDeviceIo();
+        var dispatch = CreateAdmissionDispatch();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, barcode);
+        var result = await CreateAdmissionHandler().HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+        Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
+        Assert.Empty(io.WrittenPoints);
+    }
+
+    private static readonly Guid AdmissionCycle = Guid.NewGuid();
+
     private static StationHandlers.StationPickChannelAdmissionHandler CreateAdmissionHandler() =>
         new(Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
-            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
+            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }),
+            inspection: new MockInspectionRepo());
 
     private static DeviceSideEffectDispatch CreateAdmissionDispatch(
         string area = "Lower",
@@ -274,7 +298,7 @@ public sealed class PalletizerRobotM3Tests
         Guid? currentOpenCycleId = null,
         string? currentOpenBarcode = null)
     {
-        var resolvedCycleId = cycleId ?? Guid.NewGuid();
+        var resolvedCycleId = cycleId ?? AdmissionCycle;
         var payload = JsonSerializer.Serialize(new
         {
             barcode = "BOX-ADMISSION",
@@ -894,6 +918,10 @@ public sealed class PalletizerRobotM3Tests
 
     private sealed class MockInspectionRepo : IInspectionRepository
     {
+        public ValueTask<ConveyorArrivalCycle?> FindOpenArrivalCycleAsync(string stationPoint, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ConveyorArrivalCycle?>(ConveyorArrivalCycle.RecordDataReady(
+                Guid.NewGuid(), "CONVEYOR-01", stationPoint, "3032", PalletRoute.Lower, AdmissionCycle,
+                "BOX-ADMISSION", 10, 9, 400, 300, 200, 0, Now));
         private int _dummy;
 
         public Dictionary<string, PickTask> ActivePickTasks { get; } = new();

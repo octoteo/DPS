@@ -72,6 +72,28 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PendingPlaceDispatchGuardsOnlyItsOwnTask()
+    {
+        await using var provider = await CreateProviderAsync();
+        var repository = provider.GetRequiredService<Domec.DPS.Application.Production.IInspectionRepository>();
+        var effects = provider.GetRequiredService<IProductionSideEffectStore>();
+        var now = DateTimeOffset.UtcNow;
+        var command = await CreateExecutingAsync(provider.GetRequiredService<ICommandStore>(), now);
+        var taskId = Guid.NewGuid();
+        var plan = CreatePlan(command.Id, now.AddSeconds(1));
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { taskId });
+        plan = plan with
+        {
+            BusinessIntent = plan.BusinessIntent with { PayloadJson = payload },
+            SideEffect = plan.SideEffect with { OperationKey = "PalletizerRobot.V1:Operation.WritePlaceTask", PayloadJson = payload }
+        };
+        Assert.False(await repository.HasPlaceDispatchAsync(taskId, CancellationToken.None));
+        await effects.StageAsync(command, plan, Cursor(3), CancellationToken.None);
+        Assert.True(await repository.HasPlaceDispatchAsync(taskId, CancellationToken.None));
+        Assert.False(await repository.HasPlaceDispatchAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
     public async Task StageAndSucceededResultCommitEachAtomicBoundaryAndDeduplicateInboxReplay()
     {
         await using var provider = await CreateProviderAsync();

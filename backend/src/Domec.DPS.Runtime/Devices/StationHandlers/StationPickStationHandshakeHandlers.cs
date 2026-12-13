@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using System.Threading;
 using System.Threading.Tasks;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Production;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Domain.Devices;
@@ -224,7 +225,8 @@ internal sealed class StationPickDoneWritebackHandler(
 internal sealed class StationPickChannelAdmissionHandler(
     IOptions<InspectionRuntimeOptions> runtime,
     IOptions<InspectionHardwareOptions> hardware,
-    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+    IDeviceInteractionLogger? logger = null,
+    IInspectionRepository? inspection = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -285,10 +287,14 @@ internal sealed class StationPickChannelAdmissionHandler(
             if (requestRead.Value)
             {
                 // 请求归属核对：当前高电平请求必须对应原纸箱的到位周期与实物箱号。
+                if (string.IsNullOrWhiteSpace(payload.CurrentOpenBarcode))
+                {
+                    return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+                        $"{stationId} 缺少当前箱号，已停止补写。请核对当前到位周期和实物箱号。", null, null);
+                }
                 var ownsRequest = payload.CurrentOpenCycleId is Guid openCycleId &&
                     openCycleId == payload.CycleId &&
-                    (string.IsNullOrWhiteSpace(payload.CurrentOpenBarcode) ||
-                     string.Equals(payload.CurrentOpenBarcode, payload.Barcode, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(payload.CurrentOpenBarcode, payload.Barcode, StringComparison.OrdinalIgnoreCase);
                 if (!ownsRequest)
                 {
                     var alreadyWritten = cycleStatus is
@@ -304,6 +310,20 @@ internal sealed class StationPickChannelAdmissionHandler(
                 }
                 else
                 {
+                    var point = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+                    var current = inspection is null ? null : await inspection.FindOpenArrivalCycleAsync(
+                        PickStationChannelHandshake.PickRequestPoint(isAreaB).Key.Key, cancellationToken).ConfigureAwait(false);
+                    var live = await deviceIo.ReadAsync(conveyorDevice, point,
+                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
+                    if (current is null || current.CycleId != payload.CycleId ||
+                        !string.Equals(current.Barcode, payload.Barcode, StringComparison.OrdinalIgnoreCase) ||
+                        live is not { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string barcode } ||
+                        !string.Equals(barcode.Trim(), payload.Barcode, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+                            $"{stationId} 当前到位周期或实物箱号与恢复记录不符，已停止补写。请核对当前纸箱和机械手持箱状态。",
+                            null, null);
+                    }
                     var writeback = await WriteConveyorPickDoneAsync(
                         dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
                     if (writeback is not null)
