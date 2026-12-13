@@ -262,6 +262,14 @@ public interface IInspectionRepository
         ValueTask.FromResult<ConveyorArrivalCycle?>(null);
 
     /// <summary>
+    /// 标记抓取位通道已释放（输送线回写与机械手请求复位均已确认）。
+    /// 用于区分「持箱已提交」与「通道可复用」两个阶段，供重启后从最后可证明阶段恢复。
+    /// </summary>
+    ValueTask<bool> TryMarkPickChannelReleasedAsync(
+        ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(true);
+
+    /// <summary>
     /// 读取某箱当前未结案的抓取位到位周期。
     /// 生产管理需要据此展示抓取位侧阻断（如缺定位面标定），否则现场只看到空白。
     /// </summary>

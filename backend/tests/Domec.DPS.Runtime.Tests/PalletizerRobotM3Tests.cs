@@ -137,9 +137,11 @@ public sealed class PalletizerRobotM3Tests
     public async Task PickChannelAdmission_WithPendingWriteback_WritesQualityAndPickDoneThenReleasesRobot()
     {
         var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
         io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
         var handler = CreateAdmissionHandler();
-        var dispatch = CreateAdmissionDispatch(area: "Lower", writebackPending: true);
+        var dispatch = CreateAdmissionDispatch(
+            area: "Lower", writebackPending: true, cycleStatus: "PickDispatched");
 
         var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
             new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
@@ -148,6 +150,98 @@ public sealed class PalletizerRobotM3Tests
         Assert.Equal(ConveyorProfile.Station3032.WriteQualityFlag.Key, io.WrittenPoints[^3].Key);
         Assert.Equal(ConveyorProfile.Station3032.PickDone.Key, io.WrittenPoints[^2].Key);
         Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+    }
+
+    /// <summary>
+    /// P0-01 回归：原纸箱 A 的到位周期已关闭，输送线当前高电平请求属于下一箱 B。
+    /// 人工恢复 A 时绝不能再为 B 补写 PickDone，否则 B 尚未取料就会被误放行。
+    /// </summary>
+    [Fact]
+    public async Task PickChannelAdmission_ClosedCycle_NeverWritesPickDoneForNextBoxRequest()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(
+            area: "Lower",
+            writebackPending: false,
+            cycleStatus: "Closed",
+            currentOpenCycleId: Guid.NewGuid(),
+            currentOpenBarcode: "BOX-NEXT");
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        // 下一箱的 PickDone 写入次数必须为零：不写品质标识、不写完成标志。
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == ConveyorProfile.Station3032.PickDone.Key);
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == ConveyorProfile.Station3032.WriteQualityFlag.Key);
+        // 只撤销原机械手请求，原纸箱 A 的通道释放仍可继续。
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_PickDoneCycle_NextBoxRequestHigh_SkipsPickDoneRewrite()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(
+            area: "Lower",
+            writebackPending: false,
+            cycleStatus: "PickDone",
+            currentOpenCycleId: Guid.NewGuid(),
+            currentOpenBarcode: "BOX-NEXT");
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == ConveyorProfile.Station3032.PickDone.Key);
+        Assert.Equal((PalletizerRobotProfile.TaskB.Request.Key, (object?)false), io.WrittenPoints[^1]);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_PendingWriteback_RequestOwnershipUnproven_StopsWriteback()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(
+            area: "Lower",
+            writebackPending: true,
+            cycleStatus: "PickDispatched",
+            currentOpenCycleId: Guid.NewGuid(),
+            currentOpenBarcode: "BOX-NEXT");
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
+        Assert.Contains("无法证明属于", result.Detail);
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == ConveyorProfile.Station3032.PickDone.Key);
+        Assert.DoesNotContain(io.WrittenPoints, point => point.Key == PalletizerRobotProfile.TaskB.Request.Key);
+    }
+
+    [Fact]
+    public async Task PickChannelAdmission_PendingWriteback_OwnershipProven_WritesPickDone()
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, false);
+        var handler = CreateAdmissionHandler();
+        var dispatch = CreateAdmissionDispatch(
+            area: "Lower", writebackPending: true, cycleStatus: "PickDispatched");
+
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal(ConveyorProfile.Station3032.WriteQualityFlag.Key, io.WrittenPoints[^3].Key);
+        Assert.Equal(ConveyorProfile.Station3032.PickDone.Key, io.WrittenPoints[^2].Key);
     }
 
     [Fact]
@@ -172,15 +266,29 @@ public sealed class PalletizerRobotM3Tests
         new(Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
             Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
 
-    private static DeviceSideEffectDispatch CreateAdmissionDispatch(string area, bool writebackPending)
+    private static DeviceSideEffectDispatch CreateAdmissionDispatch(
+        string area = "Lower",
+        bool writebackPending = false,
+        string cycleStatus = "PickDone",
+        Guid? cycleId = null,
+        Guid? currentOpenCycleId = null,
+        string? currentOpenBarcode = null)
     {
+        var resolvedCycleId = cycleId ?? Guid.NewGuid();
         var payload = JsonSerializer.Serialize(new
         {
             barcode = "BOX-ADMISSION",
             area,
-            cycleId = Guid.NewGuid(),
+            cycleId = resolvedCycleId,
+            cycleStatus,
+            stationPoint = area == "Lower" ? "Station3032.Arrival" : "Station3028.Arrival",
+            taskId = Guid.NewGuid(),
             pickTaskId = Guid.NewGuid(),
             placeTaskId = Guid.NewGuid(),
+            recoveryCommandId = Guid.NewGuid(),
+            currentOpenCycleId = currentOpenCycleId ?? resolvedCycleId,
+            currentOpenBarcode = currentOpenBarcode ?? "BOX-ADMISSION",
+            currentOpenCycleStatus = cycleStatus,
             writebackPending,
         });
         return new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),

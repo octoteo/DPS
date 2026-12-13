@@ -255,22 +255,23 @@ internal sealed class StationPickChannelAdmissionHandler(
                 $"纸箱「{payload.Barcode}」的恢复放料缺少取料任务或抓取位到位周期关联，无法证明上一轮取料交互已结束，已停止放料派发。请核对取料握手记录后重新恢复。", "InvalidSideEffectPayload");
         }
 
+        if (!Enum.TryParse<ArrivalCycleStatus>(payload.CycleStatus, ignoreCase: true, out var cycleStatus))
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                $"纸箱「{payload.Barcode}」的恢复放料缺少有效到位周期阶段，无法证明上一轮取料交互是否结束，已停止放料派发。请核对取料握手记录后重新恢复。", "InvalidSideEffectPayload");
+        }
+
         var stationId = PickStationChannelHandshake.StationId(isAreaB);
         var conveyorDevice = new DeviceId(device.Value);
-        if (payload.WritebackPending)
+        if (cycleStatus == ArrivalCycleStatus.Closed)
         {
-            // 取料完成回写尚未提交：先按标准顺序补写品质与 PickDone 提交标志。
-            var writeback = await WriteConveyorPickDoneAsync(
-                dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
-            if (writeback is not null)
-            {
-                return writeback;
-            }
+            // 已关闭的历史周期绝不再补写 PickDone：此时的高电平请求只可能属于下一箱，
+            // 若再次置位会让下一箱被误判为「已完成取料」而放行。
         }
         else
         {
-            // 已完成回写：只有输送线请求仍保持高电平时才需要补写提交标志；
-            // 若请求已撤销，说明输送线已消费上一轮握手，禁止再次置位 PickDone 造成下一箱误放行。
+            // 只有输送线请求仍保持高电平时才可能需要补写 PickDone；
+            // 请求已撤销说明输送线已消费上一轮握手，禁止再次置位造成下一箱误放行。
             var requestRead = await deviceIo
                 .ReadAsync(conveyorDevice, PickStationChannelHandshake.PickRequestPoint(isAreaB),
                     new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken)
@@ -283,11 +284,32 @@ internal sealed class StationPickChannelAdmissionHandler(
             }
             if (requestRead.Value)
             {
-                var writeback = await WriteConveyorPickDoneAsync(
-                    dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
-                if (writeback is not null)
+                // 请求归属核对：当前高电平请求必须对应原纸箱的到位周期与实物箱号。
+                var ownsRequest = payload.CurrentOpenCycleId is Guid openCycleId &&
+                    openCycleId == payload.CycleId &&
+                    (string.IsNullOrWhiteSpace(payload.CurrentOpenBarcode) ||
+                     string.Equals(payload.CurrentOpenBarcode, payload.Barcode, StringComparison.OrdinalIgnoreCase));
+                if (!ownsRequest)
                 {
-                    return writeback;
+                    var alreadyWritten = cycleStatus is
+                        ArrivalCycleStatus.PickDone or ArrivalCycleStatus.PickChannelReleased;
+                    if (!alreadyWritten)
+                    {
+                        // 尚未证明回写成功的周期无法证明当前请求归属：停止补写并人工核对。
+                        return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
+                            $"{stationId} 当前取料请求无法证明属于纸箱「{payload.Barcode}」（可能已是下一箱），已停止补写 PickDone。已保留持箱事实，请核对输送线当前箱号与到位周期后重新恢复。",
+                            null, null);
+                    }
+                    // 已回写过的周期：请求属于下一箱时只处理原机械手的通道释放，绝不重复置位 PickDone。
+                }
+                else
+                {
+                    var writeback = await WriteConveyorPickDoneAsync(
+                        dispatch, deviceIo, conveyorDevice, isAreaB, context, evidence, cancellationToken).ConfigureAwait(false);
+                    if (writeback is not null)
+                    {
+                        return writeback;
+                    }
                 }
             }
         }
@@ -372,8 +394,13 @@ internal sealed class StationPickChannelAdmissionHandler(
         string? Barcode,
         string? Area,
         Guid? CycleId,
+        string? CycleStatus,
+        string? StationPoint,
         Guid? PickTaskId,
         Guid? PlaceTaskId,
+        Guid? CurrentOpenCycleId,
+        string? CurrentOpenBarcode,
+        string? CurrentOpenCycleStatus,
         bool WritebackPending);
 }
 

@@ -145,12 +145,24 @@ internal sealed class InspectionOrchestrationWorker(
             var pickTaskId = root.TryGetProperty("taskId", out var taskElement) && taskElement.TryGetGuid(out var parsedTask)
                 ? parsedTask
                 : (Guid?)null;
+            // 恢复通道准入成功：续派信号必须携带本次恢复命令身份与放料任务，
+            // 否则会命中历史正常续派命令的幂等记录而无法下发命令 15。
+            var recoveryCommandId = root.TryGetProperty("recoveryCommandId", out var recoveryElement) &&
+                recoveryElement.TryGetGuid(out var parsedRecovery)
+                ? parsedRecovery
+                : (Guid?)null;
+            var placeTaskId = root.TryGetProperty("placeTaskId", out var placeElement) &&
+                placeElement.TryGetGuid(out var parsedPlace)
+                ? parsedPlace
+                : (Guid?)null;
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.PickWritebackCompleted,
                 Barcode: pickBarcode,
                 Area: pickArea,
                 RobotTaskId: pickTaskId,
-                CycleId: pickCycle), cancellationToken).ConfigureAwait(false);
+                CycleId: pickCycle,
+                RecoveryCommandId: recoveryCommandId,
+                PlaceTaskId: placeTaskId), cancellationToken).ConfigureAwait(false);
         }
 
         if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
@@ -1121,7 +1133,8 @@ internal sealed class InspectionOrchestrationWorker(
             if (cycle is null ||
                 cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
-                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone)
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased)
             {
                 continue;
             }
@@ -1163,7 +1176,8 @@ internal sealed class InspectionOrchestrationWorker(
                 if (cycle?.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDispatched
-                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone)
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased)
                 {
                     continue;
                 }
@@ -1227,12 +1241,18 @@ internal sealed class InspectionOrchestrationWorker(
             && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
     }
 
-    // 让握手边沿和重试 tick 串行进入同一个循环，共享工位周期而无需并发修改。
-    private static async IAsyncEnumerable<DeviceChange?> ObserveWithPickRetryTicksAsync(
-        IAsyncEnumerable<DeviceChange> source, [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <summary>
+    /// 让握手边沿和重试 tick 串行进入同一个循环，共享工位周期而无需并发修改。
+    /// 调度公平性：已就绪的订阅事件优先于周期重试；积压的 tick 合并为一次重试，
+    /// 避免慢设备读取导致定时器持续抢占边沿处理，影响 3011/3012/3022 等其他工位。
+    /// </summary>
+    internal static async IAsyncEnumerable<DeviceChange?> ObserveWithPickRetryTicksAsync(
+        IAsyncEnumerable<DeviceChange> source,
+        TimeSpan? retryInterval = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        using var timer = new PeriodicTimer(retryInterval ?? TimeSpan.FromSeconds(1));
         await using var changes = source.GetAsyncEnumerator(stop.Token);
         Task<bool>? nextChange = null;
         var tick = timer.WaitForNextTickAsync(stop.Token).AsTask();
@@ -1241,22 +1261,35 @@ internal sealed class InspectionOrchestrationWorker(
             while (!stop.IsCancellationRequested)
             {
                 nextChange ??= changes.MoveNextAsync().AsTask();
-                if (tick.IsCompleted || await Task.WhenAny(nextChange, tick).ConfigureAwait(false) == tick)
+                // 1. 已就绪的订阅事件优先处理：周期重试不得饿死输送线边沿。
+                if (nextChange.IsCompleted)
+                {
+                    if (!await nextChange.ConfigureAwait(false))
+                    {
+                        yield break;
+                    }
+                    nextChange = null;
+                    yield return changes.Current;
+                    continue;
+                }
+
+                // 2. 事件未就绪、tick 未到期：等待任一完成，再按优先级重新判定。
+                if (!tick.IsCompleted)
+                {
+                    await Task.WhenAny(nextChange, tick).ConfigureAwait(false);
+                    continue;
+                }
+
+                // 3. tick 已到期：合并所有积压 tick，每次只执行一次重试，避免连续补跑。
+                do
                 {
                     if (!await tick.ConfigureAwait(false))
                     {
                         yield break;
                     }
                     tick = timer.WaitForNextTickAsync(stop.Token).AsTask();
-                    yield return null;
-                    continue;
-                }
-                if (!await nextChange.ConfigureAwait(false))
-                {
-                    yield break;
-                }
-                nextChange = null;
-                yield return changes.Current;
+                } while (tick.IsCompleted);
+                yield return null;
             }
         }
         finally
@@ -1363,7 +1396,7 @@ internal sealed class InspectionOrchestrationWorker(
                 {
                     changes = ConveyorHandshake.ConfirmResetsAsync(changes, activeRequests, checkpoints, stoppingToken);
                 }
-                await foreach (var observation in ObserveWithPickRetryTicksAsync(changes, stoppingToken).ConfigureAwait(false))
+                await foreach (var observation in ObserveWithPickRetryTicksAsync(changes, cancellationToken: stoppingToken).ConfigureAwait(false))
                 {
                     if (observation is not { } change)
                     {

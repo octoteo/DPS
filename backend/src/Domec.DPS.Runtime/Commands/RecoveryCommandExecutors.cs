@@ -482,16 +482,37 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             ?? throw new DomainRuleException(
                 "PickArrivalCycleMissing",
                 $"纸箱「{flow.Id}」的抓取位到位周期已不可读，无法核对输送线回写与机械手通道复位，已停止恢复放料。请核对取料握手记录后重新恢复。");
+        if (cycle.Status == ArrivalCycleStatus.PickChannelReleased &&
+            placeTask.Status == RobotTaskStatus.Submitted)
+        {
+            // 通道已释放且放料任务已提交：命令 15 已派发过，重复恢复只会造成重复放料。
+            throw new DomainRuleException(
+                "PlaceTaskAlreadyDispatched",
+                $"纸箱「{flow.Id}」的取料通道已释放且放料任务已派发，请等待机械手受理回执或按放料任务对账，禁止重复恢复放料。");
+        }
+        // 当前工位上尚未结案的到位周期：用于设备侧核对「当前高电平请求」是否属于原纸箱。
+        var openCycle = await inspectionRepository
+            .FindOpenArrivalCycleAsync(provenPick.ArrivalStationPoint!, cancellationToken)
+            .ConfigureAwait(false);
         var options = runtimeOptions?.Value ?? new InspectionRuntimeOptions();
         var payload = JsonSerializer.Serialize(new
         {
             barcode = flow.Id,
             area = area.ToString(),
             cycleId = cycle.CycleId,
+            cycleStatus = cycle.Status.ToString(),
+            stationPoint = cycle.StationPoint,
             taskId = provenPick.Id,
             pickTaskId = provenPick.Id,
             placeTaskId = placeTask.Id,
-            writebackPending = cycle.Status is not (ArrivalCycleStatus.PickDone or ArrivalCycleStatus.Closed),
+            // 恢复续派身份：设备侧完成后由编排以该身份生成续派信号，
+            // 避免命中历史正常续派的幂等记录导致机械手一直持箱。
+            recoveryCommandId = command.Id,
+            currentOpenCycleId = openCycle?.CycleId,
+            currentOpenBarcode = openCycle?.Barcode,
+            currentOpenCycleStatus = openCycle?.Status.ToString(),
+            writebackPending = cycle.Status is not
+                (ArrivalCycleStatus.PickDone or ArrivalCycleStatus.PickChannelReleased or ArrivalCycleStatus.Closed),
         }, JsonOptions);
         var plan = new ProductionSideEffectPlan(
             new ProductionIntent(Guid.NewGuid(), command.Id, "Conveyor.PickChannelAdmission", payload, UtcNow()),

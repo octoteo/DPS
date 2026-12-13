@@ -212,6 +212,52 @@ public sealed class Station3011And3012InteractionTests
         }
     }
 
+    /// <summary>
+    /// P1-02：周期重试不得饿死已就绪的输送线订阅事件。
+    /// 定时器到期后到达的边沿必须优先于 tick 处理，否则慢设备读取会让 3011/3012/3022 事件持续排队。
+    /// </summary>
+    [Fact]
+    public async Task Pick_retry_ticks_do_not_starve_ready_subscription_events()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var source = new ControllableDeviceChangeSource();
+        var now = DateTimeOffset.UtcNow;
+        var high = new DeviceChange(
+            conveyor, ConveyorProfile.Station3011.ScanRequest.Key, true,
+            DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var low = high with { Value = false, ReceivedAt = now.AddMilliseconds(1) };
+
+        await using var enumerator = InspectionOrchestrationWorker
+            .ObserveWithPickRetryTicksAsync(source, TimeSpan.FromMilliseconds(80), timeout.Token)
+            .GetAsyncEnumerator(timeout.Token);
+
+        source.Push(high);
+        Assert.True(await enumerator.MoveNextAsync());
+        var first = enumerator.Current;
+        Assert.NotNull(first);
+
+        // 定时器已到期后再到达的边沿必须优先处理。
+        await Task.Delay(150, timeout.Token);
+        source.Push(low);
+        Assert.True(await enumerator.MoveNextAsync());
+        var second = enumerator.Current;
+        Assert.NotNull(second);
+        Assert.Equal(low.Point, second!.Point);
+        Assert.False((bool)second.Value!);
+    }
+
+    /// <summary>可手动推入事件的设备变更源：用于验证订阅边沿与周期 tick 的调度优先级。</summary>
+    private sealed class ControllableDeviceChangeSource : IAsyncEnumerable<DeviceChange>
+    {
+        private readonly Channel<DeviceChange> _channel = Channel.CreateUnbounded<DeviceChange>();
+
+        public void Push(DeviceChange change) => _channel.Writer.TryWrite(change);
+
+        public IAsyncEnumerator<DeviceChange> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            _channel.Reader.ReadAllAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+    }
+
     [Fact]
     public async Task Station3011WriteScanResult_Success_WritesBarcodeGrossNetThenScanDone()
     {

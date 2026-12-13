@@ -27,6 +27,13 @@ public enum ArrivalCycleStatus
 
     /// <summary>先收到取料请求，等待 DataReady 数据补齐。</summary>
     AwaitingData = 7,
+
+    /// <summary>
+    /// 取料完成回写已确认且机械手通道已复位：允许续派命令 15。
+    /// 与 <see cref="PickDone"/> 的区别是：PickDone 只证明持箱事实已提交，
+    /// 本状态才证明输送线回写与机械手请求撤销/回复低电平均已确认。
+    /// </summary>
+    PickChannelReleased = 8,
 }
 
 /// <summary>
@@ -259,6 +266,7 @@ public sealed class ConveyorArrivalCycle
     {
         if (Status is ArrivalCycleStatus.PickDispatched
             or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.PickChannelReleased
             or ArrivalCycleStatus.Closed)
         {
             return false;
@@ -292,6 +300,7 @@ public sealed class ConveyorArrivalCycle
     {
         if (Status is ArrivalCycleStatus.PickDispatched
             or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.PickChannelReleased
             or ArrivalCycleStatus.Closed)
         {
             return;
@@ -317,12 +326,33 @@ public sealed class ConveyorArrivalCycle
     /// <summary>机械手取料完成且持箱事实已提交，允许回写输送线 PickDone。</summary>
     public void MarkPickCompleted(DateTimeOffset now)
     {
-        if (Status is ArrivalCycleStatus.PickDone or ArrivalCycleStatus.Closed)
+        if (Status is ArrivalCycleStatus.PickDone or ArrivalCycleStatus.PickChannelReleased or ArrivalCycleStatus.Closed)
         {
             return;
         }
         Status = ArrivalCycleStatus.PickDone;
         PickDoneAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 取料通道准入已完成：输送线 PickDone 已回写/已确认，机械手请求已撤销且回复低电平已核实。
+    /// 只允许从 PickDone 推进；重复通知保持幂等。
+    /// </summary>
+    public void MarkPickChannelReleased(DateTimeOffset now)
+    {
+        if (Status is ArrivalCycleStatus.PickChannelReleased or ArrivalCycleStatus.Closed)
+        {
+            return;
+        }
+        if (Status != ArrivalCycleStatus.PickDone)
+        {
+            throw new DomainRuleException(
+                "PickChannelReleaseRequiresPickDone",
+                $"抓取位到位周期「{StationId}」尚未提交持箱事实，不能标记通道已释放。");
+        }
+        Status = ArrivalCycleStatus.PickChannelReleased;
         UpdatedAt = now;
         Version++;
     }

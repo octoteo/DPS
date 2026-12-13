@@ -1062,6 +1062,17 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.CompletedTask;
     }
 
+    public ValueTask<bool> TryMarkPickChannelReleasedAsync(
+        ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = ConveyorArrivalCycleEntity.FromDomain(cycle);
+        var updated = database.Updateable(entity)
+            .Where(current => current.ArrivalCycleId == entity.ArrivalCycleId && current.Version == expectedVersion)
+            .ExecuteCommand();
+        return ValueTask.FromResult(updated == 1);
+    }
+
     public ValueTask UpdatePlaceTaskAsync(
         PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {

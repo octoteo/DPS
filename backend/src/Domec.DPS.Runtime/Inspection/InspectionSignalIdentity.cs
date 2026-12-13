@@ -29,6 +29,17 @@ internal static class InspectionSignalIdentity
             // 重启后重试序号会从头开始，以本次观察时间区分先前已结束的重试命令。
             identity = [..identity, ..BitConverter.GetBytes(observedAt.UtcTicks)];
         }
+        // 恢复续派必须带本次恢复命令身份：正常续派与恢复续派在任务/箱号/周期上完全相同，
+        // 若不追加恢复身份，恢复后的续派会命中历史命令幂等记录而不被执行。
+        if (intent.RecoveryCommandId is { } recoveryCommandId)
+        {
+            identity = [..identity, ..recoveryCommandId.ToByteArray()];
+        }
+        // 同一恢复重复通知必须幂等，但不得命中同箱的新放料任务回调。
+        if (intent.PlaceTaskId is { } placeTaskId)
+        {
+            identity = [..identity, ..placeTaskId.ToByteArray()];
+        }
         return new Guid(SHA256.HashData(identity).AsSpan(0, 16));
     }
 }

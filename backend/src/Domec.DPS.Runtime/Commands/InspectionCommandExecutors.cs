@@ -919,9 +919,27 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var policy = await routingPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
+        // 有界重选：工位状态持续变化时禁止无限重试，避免长期占用 Single Writer 并拖住后续命令。
+        const int maxRouteReselectionAttempts = 5;
+        var reselectionAttempts = 0;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (++reselectionAttempts > maxRouteReselectionAttempts)
+            {
+                // 持续冲突：保留可恢复依据（标签阻断 + 人工旁路放行），不猜测任何自动目标。
+                var exhaustedVersion = flow.Version;
+                flow.Block(
+                    LabelBlockReason.RouteReselectionExhausted,
+                    $"纸箱「{flow.Id}」分流时工位状态连续 {maxRouteReselectionAttempts} 次发生变化，已停止自动分流并按人工旁路放行。请核对工位台账、在位托盘与容量后人工处置。",
+                    UtcNow());
+                var exhaustedSeq = await inspectionRepository
+                    .CommitRouteDecisionAsync(flow, exhaustedVersion, NextCursor(), cancellationToken)
+                    .ConfigureAwait(false);
+                return CommandExecutionResult.RequiresDispatch(
+                    WriteRoutingResultPlan(
+                        command, exhaustedSeq, PalletRoute.Manual, flow.Id, "RouteReselectionExhausted", bom));
+            }
             var candidates = await EvaluateRouteTargetsAsync(flow, bom, cancellationToken).ConfigureAwait(false);
             var availability = new Dictionary<PalletRoute, bool>
             {
@@ -1430,6 +1448,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (cycle.Status is ArrivalCycleStatus.Planning
             or ArrivalCycleStatus.PickDispatched
             or ArrivalCycleStatus.PickDone
+            or ArrivalCycleStatus.PickChannelReleased
             or ArrivalCycleStatus.Closed)
         {
             // 同轮重复高电平 / 重订阅：本轮已建单，保持幂等。
@@ -1650,6 +1669,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var placeTask = await inspectionRepository
             .FindActivePlaceTaskForRobotAsync(robotId, cancellationToken)
             .ConfigureAwait(false);
+        // 恢复续派绑定具体放料任务：旧回调不得命中同箱后来创建的新任务。
+        if (intent.PlaceTaskId is Guid expectedPlaceTaskId &&
+            placeTask?.Id != expectedPlaceTaskId)
+        {
+            return CommandExecutionResult.Completed();
+        }
         if (placeTask is null && flow.LineStage == LinePassStage.HeldByRobot)
         {
             return await PlanHeldBoxPlacementAsync(area!.Value, flow, pickTask, command, cancellationToken).ConfigureAwait(false);
@@ -1685,8 +1710,43 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RecordPlaceUnavailableAsync(flow, exception.Message, cancellationToken).ConfigureAwait(false);
         }
+        // 通道准入已确认且放料任务即将下发：把到位周期推进到「通道已释放」，
+        // 供重启后区分持箱已提交、回写已确认与放料已续派三个阶段。
+        await MarkChannelReleasedAsync(pickTask, cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
             WritePlaceTaskPlan(command, placeTask, placeTask.TaskSeq));
+    }
+
+    /// <summary>
+    /// 标记抓取位通道已释放（输送线回写与机械手请求复位均已确认）。
+    /// 只用于阶段可恢复性，不阻断续派：标记失败时由恢复流程重新核对。
+    /// </summary>
+    private async ValueTask MarkChannelReleasedAsync(PickTask pickTask, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(pickTask.ArrivalStationPoint) || pickTask.ArrivalCycleId is not Guid cycleId)
+        {
+            return;
+        }
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(pickTask.ArrivalStationPoint, cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null || cycle.Status is ArrivalCycleStatus.Closed or ArrivalCycleStatus.PickChannelReleased)
+        {
+            return;
+        }
+        var expectedVersion = cycle.Version;
+        try
+        {
+            cycle.MarkPickChannelReleased(UtcNow());
+        }
+        catch (DomainRuleException)
+        {
+            // 历史路径可能没有先提交持箱事实：保持原状态，交由恢复流程核对。
+            return;
+        }
+        await inspectionRepository
+            .TryMarkPickChannelReleasedAsync(cycle, expectedVersion, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     // Pick 完成证据（PLZ-004）：Ok → 单事务提交任务终态/持箱/到位周期后回写输送线；Fail → 任务 Failed + 流程阻断。
@@ -1838,6 +1898,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             {
                 return CommandExecutionResult.Completed();
             }
+            // 通道准入已确认且放料任务已提交：标记到位周期为「通道已释放」，供重启恢复阶段判定。
+            await MarkChannelReleasedAsync(pickTask, cancellationToken).ConfigureAwait(false);
             if (locked is not null && (locked.PalletCycleId != cycle.Id || locked.PalletStationId != target.Id ||
                 locked.Position != position || locked.PrePlaceCoord != coordinates.PrePlaceCoord || locked.TargetCoord != coordinates.TargetCoord))
             {

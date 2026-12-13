@@ -832,6 +832,316 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Equal(submitted.Id, inspection.PlaceTasks.Keys.Single());
     }
 
+    /// <summary>
+    /// P0-02：恢复续派信号必须绑定具体放料任务；通道准入确认后把到位周期推进到「通道已释放」，
+    /// 供重启后区分持箱已提交、回写已确认与放料已续派三个阶段。
+    /// </summary>
+    [Fact]
+    public async Task PickWritebackCompleted_RecoveryContinuation_BindsPlaceTaskAndMarksChannelReleased()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-CONTINUATION");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-CONTINUATION", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var arrival = inspection.ArrivalCycles[(pick.ArrivalStationPoint!, pick.ArrivalCycleId!.Value)];
+        arrival.MarkPickCompleted(Now);
+        var place = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickWritebackCompleted,
+            Barcode: flow.Id,
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: pick.ArrivalCycleId,
+            RecoveryCommandId: Guid.NewGuid(),
+            PlaceTaskId: place.Id)), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal(ArrivalCycleStatus.PickChannelReleased, arrival.Status);
+    }
+
+    /// <summary>P0-02：旧回调携带的放料任务 ID 与当前任务不一致时不得续派命令 15。</summary>
+    [Fact]
+    public async Task PickWritebackCompleted_StalePlaceTaskId_DoesNotDispatch()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-STALE-CALLBACK");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-STALE-CALLBACK", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var arrival = inspection.ArrivalCycles[(pick.ArrivalStationPoint!, pick.ArrivalCycleId!.Value)];
+        arrival.MarkPickCompleted(Now);
+        _ = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickWritebackCompleted,
+            Barcode: flow.Id,
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: pick.ArrivalCycleId,
+            RecoveryCommandId: Guid.NewGuid(),
+            PlaceTaskId: Guid.NewGuid())), CancellationToken.None);
+
+        Assert.Null(result.SideEffectPlan);
+        Assert.Equal(ArrivalCycleStatus.PickDone, arrival.Status);
+    }
+
+    /// <summary>P0-02：通道已释放且放料任务已派发后，重复恢复必须阻断，禁止重复放料。</summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeld_AfterChannelReleased_BlocksDuplicateDispatch()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RELEASED-GUARD");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RELEASED-GUARD", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var arrival = inspection.ArrivalCycles[(pick.ArrivalStationPoint!, pick.ArrivalCycleId!.Value)];
+        arrival.MarkPickCompleted(Now);
+        arrival.MarkPickChannelReleased(Now);
+        _ = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var executor = CreateRecoveryExecutor(recoveryRepo, inspection, production);
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("PlaceTaskAlreadyDispatched", result.FailureCode);
+        Assert.Null(result.SideEffectPlan);
+    }
+
+    /// <summary>
+    /// P1-01：持箱事务提交后、回写计划持久化前退出。重启后人工恢复应基于 PickDone 阶段
+    /// 与当前活动周期归属核对生成通道准入，再按标准续派下发命令 15 并标记通道已释放。
+    /// </summary>
+    [Fact]
+    public async Task PickDone_AfterCommitBeforeWriteback_RecoversThroughAdmissionAndDispatchesOnce()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-BREAKPOINT");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-BREAKPOINT", recipe);
+        production.SeedActiveUpperStation(flow);
+        var cycleId = Guid.NewGuid();
+        await SeedArrivalAsync(inspection, flow.Id, cycleId);
+        var executor = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            Barcode: flow.Id,
+            Area: "Upper",
+            ConveyorPoint: "Station3028.PickRequest",
+            CycleId: cycleId)), CancellationToken.None);
+        var pick = Assert.Single(inspection.PickTasks.Values);
+        pick.MarkSubmitted(1, Now);
+        pick.MarkExecuting(Now);
+        var done = new InspectionSignalIntent(
+            InspectionSignalKinds.PickDone,
+            Barcode: flow.Id,
+            Decision: "Ok",
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: cycleId);
+        var committed = await executor.ExecuteAsync(CreateCommand(done), CancellationToken.None);
+        // 回写计划已生成但假设进程在持久化/派发前退出。
+        Assert.NotNull(committed.SideEffectPlan);
+        var arrival = inspection.ArrivalCycles[("Station3028.Arrival", cycleId)];
+        Assert.Equal(ArrivalCycleStatus.PickDone, arrival.Status);
+
+        // 重启后人工恢复：准入阶段必须是 PickDone，且当前活动周期归属原纸箱。
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var recoveryCase = OpenRecoveryCase(recoveryRepo, flow.Id);
+        var recoveryExecutor = CreateRecoveryExecutor(
+            recoveryRepo, inspection, production, calibrations: LocatingFrameCalibrations());
+        var recoveryCommand = CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot);
+        var admissionResult = await recoveryExecutor.ExecuteAsync(recoveryCommand, CancellationToken.None);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", admissionResult.SideEffectPlan!.SideEffect.OperationKey);
+        using (var admission = JsonDocument.Parse(admissionResult.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            var root = admission.RootElement;
+            Assert.Equal("PickDone", root.GetProperty("cycleStatus").GetString());
+            Assert.False(root.GetProperty("writebackPending").GetBoolean());
+            Assert.Equal(cycleId, root.GetProperty("currentOpenCycleId").GetGuid());
+            Assert.Equal(recoveryCommand.Id, root.GetProperty("recoveryCommandId").GetGuid());
+        }
+
+        // 通道准入成功（设备侧测试覆盖）→ 标准续派：命令 15 一次，周期推进到通道已释放。
+        var placeTaskId = inspection.PlaceTasks.Keys.Single();
+        var restarted = CreateSignalExecutor(inspection, production, calibrationRepository: LocatingFrameCalibrations());
+        var continuation = await restarted.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.PickWritebackCompleted,
+            Barcode: flow.Id,
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: cycleId,
+            RecoveryCommandId: recoveryCommand.Id,
+            PlaceTaskId: placeTaskId)), CancellationToken.None);
+        Assert.Equal("PalletizerRobot.V1:Operation.WritePlaceTask", continuation.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal(ArrivalCycleStatus.PickChannelReleased, arrival.Status);
+    }
+
+    /// <summary>
+    /// P1-03：S2 工位版本持续冲突时必须有界退出；耗尽后按人工旁路放行并保留阻断依据。
+    /// </summary>
+    [Fact]
+    public async Task RoutingDecision_PersistentStationConflict_StopsAfterBoundedRetriesAndRoutesManual()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        production.SeedEmptyUpperStation("A101");
+        var flow = SeedRoutingFlow(inspection, "BOX-CONFLICT-EXHAUST");
+        var executor = CreateSignalExecutor(inspection, production);
+        inspection.RouteDecisionConflictsRemaining = 5;
+        inspection.RebuildRoutingFlow = barcode => SeedRoutingFlow(inspection, barcode);
+
+        var result = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.RoutingResult,
+            Barcode: flow.Id,
+            Code: flow.Id,
+            Quality: DeviceQuality.Good.ToString(),
+            Freshness: DeviceFreshness.Fresh.ToString())), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteRoutingResult", result.SideEffectPlan!.SideEffect.OperationKey);
+        using (var payload = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            Assert.Equal(PalletRoute.Manual.ToString(), payload.RootElement.GetProperty("route").GetString());
+        }
+        Assert.Equal(LabelBlockReason.RouteReselectionExhausted, inspection.Flows[flow.Id].BlockedReason);
+        Assert.Equal(6, inspection.RouteDecisionAttempts);
+
+        // 后续命令仍可执行：冲突消失后新的分流决策正常提交。
+        var next = SeedRoutingFlow(inspection, "BOX-CONFLICT-RECOVERED");
+        var recovered = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            InspectionSignalKinds.RoutingResult,
+            Barcode: next.Id,
+            Code: next.Id,
+            Quality: DeviceQuality.Good.ToString(),
+            Freshness: DeviceFreshness.Fresh.ToString())), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, recovered.FinalState);
+        Assert.NotEqual(LabelBlockReason.RouteReselectionExhausted, next.BlockedReason);
+    }
+
+    /// <summary>
+    /// P0-02 端到端：经过真实 ProductionCoordinator 与命令日志验证——
+    /// 首次续派目标不可用 → 人工恢复 → 通道准入成功 → 命令 15 恰好派发一次；
+    /// 同一次恢复的重复通知被命令日志幂等去重，不会重复放料。
+    /// </summary>
+    [Fact]
+    public async Task RecoveryContinuation_ThroughRealCoordinator_DispatchesCommand15ExactlyOnce()
+    {
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recovery = new M3MemoryRecoveryRepository();
+        var recipe = CreatePublishedRecipe("RCP-COORDINATOR-E2E");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-COORDINATOR-E2E", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        _ = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var arrival = inspection.ArrivalCycles[(pick.ArrivalStationPoint!, pick.ArrivalCycleId!.Value)];
+        arrival.MarkPickCompleted(Now);
+        var recoveryCase = OpenRecoveryCase(recovery, flow.Id);
+
+        // 首次续派目标不可用：清空工位后正常续派只记录阻断并完成。
+        production.Stations.Clear();
+        await using var harness = await CoordinatorHarness.CreateAsync(
+            inspection, production, recovery, LocatingFrameCalibrations());
+        var coordinator = harness.Coordinator;
+
+        var normalSignal = new InspectionSignalIntent(
+            InspectionSignalKinds.PickWritebackCompleted,
+            Barcode: flow.Id,
+            Area: "Upper",
+            RobotTaskId: pick.Id,
+            CycleId: pick.ArrivalCycleId);
+        var normalCommandId = await SubmitSignalAsync(coordinator, normalSignal);
+        var normalCommand = await WaitForCommandAsync(
+            coordinator, normalCommandId,
+            command => command.Status is ProductionCommandStatus.Completed or ProductionCommandStatus.Failed);
+        Assert.Equal(ProductionCommandStatus.Completed, normalCommand.Status);
+        Assert.DoesNotContain(
+            harness.SideEffects.Staged,
+            plan => plan.SideEffect.OperationKey == "PalletizerRobot.V1:Operation.WritePlaceTask");
+
+        // 现场恢复目标条件后人工恢复：生成抓取位通道准入计划。
+        _ = production.SeedActiveUpperStation(flow);
+        var recoveryCommandId = Guid.NewGuid();
+        var recoveryReceipt = await coordinator.SubmitAsync(
+            CreateRecoverySubmission(recoveryCommandId, recoveryCase), CancellationToken.None);
+        Assert.False(recoveryReceipt.Duplicate);
+        await WaitForStagedAsync(
+            harness.SideEffects,
+            plan => plan.SideEffect.OperationKey == "Conveyor.V1:Operation.PickChannelAdmission");
+        var recoveryCommand = await WaitForCommandAsync(
+            coordinator, recoveryCommandId,
+            command => command.Status is ProductionCommandStatus.Executing
+                or ProductionCommandStatus.Completed or ProductionCommandStatus.Failed);
+        Assert.Equal(ProductionCommandStatus.Executing, recoveryCommand.Status);
+        var admission = Assert.Single(harness.SideEffects.Staged);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", admission.SideEffect.OperationKey);
+        using var admissionPayload = JsonDocument.Parse(admission.SideEffect.PayloadJson);
+        var placeTaskId = admissionPayload.RootElement.GetProperty("placeTaskId").GetGuid();
+
+        // 通道准入成功（设备侧测试覆盖）：以恢复命令身份续派，命令 15 恰好一次。
+        var recoverySignal = normalSignal with
+        {
+            RecoveryCommandId = recoveryCommandId,
+            PlaceTaskId = placeTaskId,
+        };
+        var continuationCommandId = await SubmitSignalAsync(coordinator, recoverySignal);
+        await WaitForStagedAsync(
+            harness.SideEffects,
+            plan => plan.SideEffect.OperationKey == "PalletizerRobot.V1:Operation.WritePlaceTask");
+        var continuation = await WaitForCommandAsync(
+            coordinator, continuationCommandId,
+            command => command.Status is ProductionCommandStatus.Executing
+                or ProductionCommandStatus.Completed or ProductionCommandStatus.Failed);
+        Assert.Equal(ProductionCommandStatus.Executing, continuation.Status);
+        Assert.Single(
+            harness.SideEffects.Staged,
+            plan => plan.SideEffect.OperationKey == "PalletizerRobot.V1:Operation.WritePlaceTask");
+
+        // 同一次恢复重复通知：命中命令日志幂等，不再产生第二条命令 15。
+        var replay = await coordinator.SubmitAsync(
+            CreateSignalSubmission(recoverySignal), CancellationToken.None);
+        Assert.True(replay.Duplicate);
+        Assert.Single(
+            harness.SideEffects.Staged,
+            plan => plan.SideEffect.OperationKey == "PalletizerRobot.V1:Operation.WritePlaceTask");
+    }
+
+    /// <summary>驱动一张标签到 S2 复扫结果处理所需的 Routing 阶段。</summary>
+    private static BarcodeLabel SeedRoutingFlow(M3MemoryInspectionRepository repo, string barcode)
+    {
+        var recipe = CreatePublishedRecipe("RCP-ROUTING-" + barcode);
+        var flow = BarcodeLabel.CreateFromScan(barcode, RecipeProductionSnapshot.Capture(recipe), Now);
+        flow.BeginWeighing(Now);
+        flow.ApplyWeightResult(
+            new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
+            10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
+        flow.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
+        flow.BeginRouting(Now);
+        repo.Flows[barcode] = flow;
+        return flow;
+    }
+
     #endregion
 
     #region 抓取位到位周期汇合
@@ -1138,6 +1448,35 @@ public sealed class MilestoneM3RobustnessTests
         return task;
     }
 
+    /// <summary>
+    /// 预置一条已提交、等待通道准入后续派的放料任务，坐标按 A 区定位面标定与作业范围计算。
+    /// </summary>
+    private static PlaceTask SeedSubmittedPlaceTask(
+        M3MemoryInspectionRepository inspection,
+        BarcodeLabel flow,
+        PalletStation station,
+        PickTask pickTask)
+    {
+        var cycle = station.CurrentCycle!;
+        var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence).First();
+        var box = BoxDimensions.TryCreate(pickTask.BoxLengthMm, pickTask.BoxWidthMm, pickTask.BoxHeightMm)
+            ?? flow.BoxDimensions!;
+        var coordinates = PalletizerWorkAreaFixture.Area().CalculatePlacement(
+            PalletRoute.Upper,
+            new StationOrigin(0m, 0m, 300m, 0m),
+            position,
+            box.HeightMm,
+            flow.Id,
+            station.Id);
+        var task = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper,
+            position, coordinates.PrePlaceCoord, coordinates.TargetCoord, pickTask.SuctionCups, Now,
+            station.Id, cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes, cycle.Id);
+        task.MarkSubmitted(1, Now);
+        inspection.PlaceTasks[task.Id] = task;
+        return task;
+    }
+
     private static async Task SeedArrivalAsync(M3MemoryInspectionRepository repo, string barcode, Guid cycleId)
     {
         // 本轮实测尺寸必须与本箱已绑定包装规格一致，否则按设计停在派发前。
@@ -1275,13 +1614,14 @@ public sealed class MilestoneM3RobustnessTests
     private static RecoveryResolveTaskCommandExecutor CreateRecoveryExecutor(
         M3MemoryRecoveryRepository recoveryRepo,
         M3MemoryInspectionRepository inspectionRepo,
-        M3MemoryProductionRepository productionRepo) =>
+        M3MemoryProductionRepository productionRepo,
+        IPalletStationCalibrationRepository? calibrations = null) =>
         new(recoveryRepo,
             inspectionRepo,
             productionRepo,
             new M3TestVersionClock(),
             TimeProvider.System,
-            calibrations: CalibrationsFor("A101", "A102", "B101", "B102"),
+            calibrations: calibrations ?? CalibrationsFor("A101", "A102", "B101", "B102"),
             runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
 
     private static RecipeVersion CreatePublishedRecipe(string code = "RCP-PUB-01")
@@ -1345,9 +1685,29 @@ public sealed class MilestoneM3RobustnessTests
 
         public Action<PalletCycleStart?>? BeforeCommitRouteDecision { get; set; }
 
+        /// <summary>模拟 S2 工位版本冲突次数：每次提交路由决策消耗一次，用于验证有界重选。</summary>
+        public int RouteDecisionConflictsRemaining { get; set; }
+
+        public int RouteDecisionAttempts { get; private set; }
+
+        /// <summary>
+        /// 版本冲突时模拟真实事务回滚：用重建的标签替换内存对象，避免执行器直接修改的对象泄漏回滚前状态。
+        /// </summary>
+        public Func<string, BarcodeLabel>? RebuildRoutingFlow { get; set; }
+
         public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null)
         {
+            RouteDecisionAttempts++;
             BeforeCommitRouteDecision?.Invoke(cycleStart);
+            if (RouteDecisionConflictsRemaining > 0)
+            {
+                RouteDecisionConflictsRemaining--;
+                if (RebuildRoutingFlow is not null)
+                {
+                    Flows[flow.Id] = RebuildRoutingFlow(flow.Id);
+                }
+                throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请重新筛选可用托盘。");
+            }
             RouteCycleStart = cycleStart;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
@@ -1355,6 +1715,8 @@ public sealed class MilestoneM3RobustnessTests
 
         public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null)
         {
+            // 与真实仓储一致：提交成功后放料任务进入 Submitted，等待通道准入确认后续派。
+            task.MarkSubmitted(1, Now);
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
@@ -1431,6 +1793,23 @@ public sealed class MilestoneM3RobustnessTests
         {
             ArrivalCycles[(cycle.StationPoint, cycle.CycleId)] = cycle;
             return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<ConveyorArrivalCycle?> FindOpenArrivalCycleAsync(string stationPoint, CancellationToken cancellationToken)
+        {
+            var key = ArrivalPointKeys.For(stationPoint);
+            return ValueTask.FromResult(ArrivalCycles.Values
+                .Where(cycle => cycle.StationPoint == key &&
+                    cycle.Status is not (ArrivalCycleStatus.Closed or ArrivalCycleStatus.Blocked))
+                .OrderByDescending(cycle => cycle.UpdatedAt)
+                .FirstOrDefault());
+        }
+
+        public ValueTask<bool> TryMarkPickChannelReleasedAsync(
+            ConveyorArrivalCycle cycle, long expectedVersion, CancellationToken cancellationToken)
+        {
+            ArrivalCycles[(cycle.StationPoint, cycle.CycleId)] = cycle;
+            return ValueTask.FromResult(true);
         }
     }
 
@@ -1516,6 +1895,221 @@ public sealed class MilestoneM3RobustnessTests
     }
 
     #endregion
+
+    /// <summary>
+    /// 手工装配的真实命令链路：ProductionCoordinator + CommandExecutionWorker + 命令日志 + 副作用暂存。
+    /// 用于端到端验证恢复续派命令身份不会被历史命令幂等去重。
+    /// </summary>
+    private sealed class CoordinatorHarness : IAsyncDisposable
+    {
+        private readonly ProductionCoordinator _coordinator;
+        private readonly CommandExecutionWorker _worker;
+
+        private CoordinatorHarness(
+            ProductionCoordinator coordinator,
+            CommandExecutionWorker worker,
+            RecordingSideEffectStore sideEffects)
+        {
+            _coordinator = coordinator;
+            _worker = worker;
+            SideEffects = sideEffects;
+        }
+
+        public IProductionCoordinator Coordinator => _coordinator;
+
+        public RecordingSideEffectStore SideEffects { get; }
+
+        public static async Task<CoordinatorHarness> CreateAsync(
+            IInspectionRepository inspection,
+            IProductionRepository production,
+            IRecoveryRepository recovery,
+            IPalletStationCalibrationRepository calibrations)
+        {
+            var options = Options.Create(new RuntimeOptions
+            {
+                ProductionQueueCapacity = 32,
+                ExecutionQueueCapacity = 8,
+                OutboxBatchSize = 64,
+                OutboxPollIntervalMilliseconds = 10,
+                OutboxHealthStaleAfterMilliseconds = 1000,
+            });
+            var store = new TestCommandStore();
+            var sideEffects = new RecordingSideEffectStore();
+            var queue = new CommandExecutionQueue(options);
+            var signalExecutor = CreateSignalExecutor(
+                inspection, production, calibrationRepository: calibrations);
+            var recoveryExecutor = new RecoveryResolveTaskCommandExecutor(
+                recovery,
+                inspection,
+                production,
+                new M3TestVersionClock(),
+                TimeProvider.System,
+                calibrations: calibrations,
+                runtimeOptions: PalletizerWorkAreaFixture.OptionsForBothAreas());
+            var catalog = new CommandExecutorCatalog(new ICommandExecutor[] { signalExecutor, recoveryExecutor });
+            var gate = new RuntimeConsistencyGate();
+            var coordinator = new ProductionCoordinator(
+                options,
+                queue,
+                catalog,
+                store,
+                sideEffects,
+                gate,
+                new M3TestVersionClock(),
+                TimeProvider.System,
+                NullLogger<ProductionCoordinator>.Instance);
+            var worker = new CommandExecutionWorker(
+                queue, store, catalog, coordinator, NullLogger<CommandExecutionWorker>.Instance);
+            await coordinator.StartAsync(CancellationToken.None);
+            await worker.StartAsync(CancellationToken.None);
+            return new CoordinatorHarness(coordinator, worker, sideEffects);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _worker.StopAsync(CancellationToken.None);
+            await _coordinator.StopAsync(CancellationToken.None);
+            _worker.Dispose();
+            _coordinator.Dispose();
+        }
+    }
+
+    private sealed class RecordingSideEffectStore : IProductionSideEffectStore
+    {
+        public ConcurrentQueue<ProductionSideEffectPlan> Staged { get; } = new();
+
+        public ValueTask<SideEffectStageResult> StageAsync(
+            ProductionCommand command,
+            ProductionSideEffectPlan plan,
+            RuntimeEventCursor cursor,
+            CancellationToken cancellationToken)
+        {
+            Staged.Enqueue(plan);
+            return ValueTask.FromResult(new SideEffectStageResult(SideEffectStageKind.Created, plan.SideEffect.EffectId));
+        }
+
+        public ValueTask<DeviceSideEffectDispatch?> TryClaimPendingAsync(
+            string serverEpoch, DateTimeOffset now, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<DeviceSideEffectDispatch?>(null);
+
+        public ValueTask<SideEffectCompletion> CompleteAsync(
+            ProductionCommand command,
+            SideEffectDispatchResult result,
+            RuntimeEventCursor cursor,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<DeviceSideEffectDispatch>> GetIncompleteDispatchesAsync(
+            int batchSize, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<DeviceSideEffectDispatch>>([]);
+    }
+
+    private sealed class TestCommandStore : ICommandStore
+    {
+        private readonly ConcurrentDictionary<Guid, ProductionCommand> _commands = new();
+
+        public ValueTask<CommandAcceptance> AcceptAsync(
+            ProductionCommand command, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            if (_commands.TryGetValue(command.Id, out var existing))
+            {
+                var kind = existing.MatchesRequest(
+                    command.CommandType,
+                    command.PayloadHash,
+                    command.ActorUserId,
+                    command.ExpectedVersion,
+                    command.Reason)
+                    ? CommandAcceptanceKind.Duplicate
+                    : CommandAcceptanceKind.Conflict;
+                return ValueTask.FromResult(new CommandAcceptance(kind, existing));
+            }
+            _commands[command.Id] = command;
+            return ValueTask.FromResult(new CommandAcceptance(CommandAcceptanceKind.Created, command));
+        }
+
+        public ValueTask UpdateAsync(
+            ProductionCommand command, string eventType, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            _commands[command.Id] = command;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken)
+        {
+            _commands.TryGetValue(commandId, out var command);
+            return ValueTask.FromResult(command);
+        }
+
+        public ValueTask<ActiveCommandPage> GetActiveAsync(int limit, CancellationToken cancellationToken)
+        {
+            var all = _commands.Values.ToArray();
+            return ValueTask.FromResult(new ActiveCommandPage(all.Take(limit).ToArray(), all.Length));
+        }
+
+        public ValueTask<IReadOnlyList<ProductionCommand>> GetRecoveryCandidatesAsync(
+            int batchSize, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ProductionCommand>>([]);
+    }
+
+    private static CommandSubmission CreateSignalSubmission(InspectionSignalIntent intent) =>
+        new(InspectionSignalIdentity.CommandId("system:inspection", intent),
+            CommandTypes.InspectionProcessSignal,
+            null,
+            null,
+            DateTimeOffset.UtcNow,
+            JsonSerializer.Serialize(intent, JsonOptions),
+            "system:inspection",
+            Guid.NewGuid().ToString("N"));
+
+    private static CommandSubmission CreateRecoverySubmission(Guid commandId, RecoveryCase recoveryCase) =>
+        new(commandId,
+            CommandTypes.RecoveryResolveTask,
+            null,
+            null,
+            DateTimeOffset.UtcNow,
+            JsonSerializer.Serialize(
+                new RecoveryResolveTaskIntent(
+                    recoveryCase.Id, RecoveryVerdict.ConfirmedHeldByRobot.ToString()), JsonOptions),
+            "operator",
+            Guid.NewGuid().ToString("N"));
+
+    private static async Task<Guid> SubmitSignalAsync(
+        IProductionCoordinator coordinator, InspectionSignalIntent intent)
+    {
+        var receipt = await coordinator
+            .SubmitAsync(CreateSignalSubmission(intent), CancellationToken.None)
+            .ConfigureAwait(false);
+        return receipt.CommandId;
+    }
+
+    private static async Task<ProductionCommand> WaitForCommandAsync(
+        IProductionCoordinator coordinator, Guid commandId, Func<ProductionCommand, bool> predicate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var command = await coordinator.FindAsync(commandId, CancellationToken.None).ConfigureAwait(false);
+            if (command is not null && predicate(command))
+            {
+                return command;
+            }
+            await Task.Delay(10, timeout.Token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WaitForStagedAsync(
+        RecordingSideEffectStore store, Func<ProductionSideEffectPlan, bool> predicate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            if (store.Staged.Any(predicate))
+            {
+                return;
+            }
+            await Task.Delay(10, timeout.Token).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// 恢复放料派发要求目标工位已有托盘原点标定，否则按设计 fail-closed。

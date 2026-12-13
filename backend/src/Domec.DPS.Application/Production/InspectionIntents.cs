@@ -72,4 +72,12 @@ public sealed record InspectionSignalIntent(
     /// 否则命令 ID 与首次一致会被幂等去重。
     /// </summary>
     [property: JsonPropertyName("retryAttempt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RetryAttempt = null,
-    [property: JsonPropertyName("arrivalQualityFlag"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] short? ArrivalQualityFlag = null);
+    [property: JsonPropertyName("arrivalQualityFlag"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] short? ArrivalQualityFlag = null,
+    /// <summary>
+    /// 恢复命令身份：恢复放料的续派信号必须携带本次恢复命令 ID，
+    /// 否则会命中历史正常续派命令的幂等记录，机械手将一直持箱。
+    /// 同一次恢复重复通知保持同一身份，新的一次合法恢复使用新的命令 ID。
+    /// </summary>
+    [property: JsonPropertyName("recoveryCommandId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RecoveryCommandId = null,
+    /// <summary>续派信号绑定的放料任务：防止旧回调命中同箱的新任务。</summary>
+    [property: JsonPropertyName("placeTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PlaceTaskId = null);
