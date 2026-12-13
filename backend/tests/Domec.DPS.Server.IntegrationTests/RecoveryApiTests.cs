@@ -8,6 +8,9 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Persistence.SqlSugar;
+using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +24,49 @@ public sealed class RecoveryApiTests
 {
     private static readonly JsonSerializerOptions SignalOptions = new(JsonSerializerDefaults.Web);
     private static long _cursorSequence;
+
+    [Fact]
+    public async Task Startup_retires_prior_motion_plans_before_device_worker_runs()
+    {
+        using var factory = CreateFactory();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Persistence:Dps:DatabasePath"] = Path.Combine(factory.DataRoot, "dps.db"),
+        }).Build();
+        var ids = new List<Guid>();
+        await using (var seed = new ServiceCollection().AddDpsPersistence(config).BuildServiceProvider())
+        {
+            await seed.GetRequiredService<IBusinessDatabaseMigrator>().MigrateAsync(CancellationToken.None);
+            var commands = seed.GetRequiredService<ICommandStore>();
+            var effects = seed.GetRequiredService<IProductionSideEffectStore>();
+            foreach (var operation in new[] { "PalletizerRobot.V1:Operation.WritePickTask",
+                         "PalletizerRobot.V1:Operation.WritePlaceTask", "Conveyor.V1:Operation.StationPickDoneWriteback" })
+            {
+                var now = DateTimeOffset.UtcNow;
+                var id = Guid.NewGuid();
+                ids.Add(id);
+                var command = ProductionCommand.Create(id, CommandTypes.InspectionProcessSignal, "{}",
+                    new string('A', 64), "operator", id.ToString("N"), "断电前入队", null, now);
+                command.TransitionTo(ProductionCommandStatus.Validating, now);
+                command.TransitionTo(ProductionCommandStatus.Accepted, now);
+                await commands.AcceptAsync(command, Cursor(factory), CancellationToken.None);
+                command.TransitionTo(ProductionCommandStatus.Executing, now);
+                await commands.UpdateAsync(command, "CommandExecuting", Cursor(factory), CancellationToken.None);
+                var plan = new ProductionSideEffectPlan(
+                    new ProductionIntent(Guid.NewGuid(), id, "Inspection", "{}", now),
+                    new DeviceSideEffectIntent(Guid.NewGuid(), id, "ROBOT-01", operation, "{}", id.ToString("N"), now));
+                await effects.StageAsync(command, plan, Cursor(factory), CancellationToken.None);
+            }
+        }
+
+        var store = factory.Services.GetRequiredService<ICommandStore>();
+        foreach (var id in ids)
+        {
+            var command = await store.FindAsync(id, CancellationToken.None);
+            Assert.Equal(ProductionCommandStatus.Failed, command!.Status);
+            Assert.Equal("RestartRequiresReadmission", command.FailureCode);
+        }
+    }
 
     [Fact]
     public async Task Recovery_query_requires_recovery_resolve_permission()

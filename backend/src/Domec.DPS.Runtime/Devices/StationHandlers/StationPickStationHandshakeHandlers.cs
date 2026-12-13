@@ -42,6 +42,30 @@ internal static class PickStationChannelHandshake
 
     public static string StationId(bool isAreaB) => isAreaB ? "3032" : "3028";
 
+    public static async ValueTask<bool> OwnsRequestAsync(
+        IInspectionRepository? inspection, IDeviceIo deviceIo, DeviceId device, bool isAreaB,
+        Guid? cycleId, string? barcode, CancellationToken cancellationToken)
+    {
+        if (inspection is null || cycleId is null || string.IsNullOrWhiteSpace(barcode))
+        {
+            return false;
+        }
+        var request = PickRequestPoint(isAreaB);
+        var current = await inspection.FindOpenArrivalCycleAsync(request.Key.Key, cancellationToken).ConfigureAwait(false);
+        if (current is null || current.CycleId != cycleId || current.Status is ArrivalCycleStatus.Closed or ArrivalCycleStatus.Blocked ||
+            !string.Equals(current.Barcode, barcode, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var fresh = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+        var point = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var live = await deviceIo.ReadAsync(device, point, fresh, cancellationToken).ConfigureAwait(false);
+        return live is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string value } &&
+            string.Equals(value.Trim(), barcode, StringComparison.OrdinalIgnoreCase) &&
+            await deviceIo.ReadAsync(device, request, fresh, cancellationToken).ConfigureAwait(false)
+                is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: true };
+    }
+
     public static async ValueTask<DeviceWriteResult> WriteQualityAsync(
         IDeviceIo deviceIo,
         DeviceId conveyor,
@@ -124,7 +148,8 @@ internal static class PickStationChannelHandshake
 internal sealed class StationPickDoneWritebackHandler(
     IOptions<InspectionRuntimeOptions> runtime,
     IOptions<InspectionHardwareOptions> hardware,
-    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+    IDeviceInteractionLogger? logger = null,
+    IInspectionRepository? inspection = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -139,12 +164,21 @@ internal sealed class StationPickDoneWritebackHandler(
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<PickDoneWriteback>(dispatch.PayloadJson, JsonOptions)
-            ?? new PickDoneWriteback(null, null, null, null);
+            ?? new PickDoneWriteback(null, null, null, null, null);
         var isAreaB = string.Equals(payload.Area, "Lower", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(payload.Area, "B", StringComparison.OrdinalIgnoreCase);
         var stationId = PickStationChannelHandshake.StationId(isAreaB);
         var conveyorDevice = new DeviceId(device.Value);
         var qualityFlag = string.Equals(payload.Decision, "Ok", StringComparison.OrdinalIgnoreCase) ? (short)1 : (short)2;
+
+        if (payload.Area is not ("Upper" or "Lower" or "A" or "B") ||
+            !await PickStationChannelHandshake.OwnsRequestAsync(inspection, deviceIo, conveyorDevice, isAreaB,
+                payload.CycleId, payload.Barcode, cancellationToken).ConfigureAwait(false))
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                $"{stationId} 请求、到位周期或实物箱号已变化，已停止回写。请核对机械手持箱状态后恢复。",
+                "PickRequestOwnershipLost");
+        }
 
         // 1. 数据先行：先写品质标识
         var qualityWrite = await PickStationChannelHandshake
@@ -212,7 +246,7 @@ internal sealed class StationPickDoneWritebackHandler(
             $"{stationId} 已回写取料完成，机械手通道复位尚未确认。请核对持箱与握手状态后恢复放料。", reset.ProtocolStatus, reset.FaultKind);
     }
 
-    private sealed record PickDoneWriteback(string? Barcode, string? Area, string? Decision, string? RejectReason);
+    private sealed record PickDoneWriteback(string? Barcode, string? Area, string? Decision, string? RejectReason, Guid? CycleId);
 }
 
 /// <summary>
@@ -310,15 +344,8 @@ internal sealed class StationPickChannelAdmissionHandler(
                 }
                 else
                 {
-                    var point = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
-                    var current = inspection is null ? null : await inspection.FindOpenArrivalCycleAsync(
-                        PickStationChannelHandshake.PickRequestPoint(isAreaB).Key.Key, cancellationToken).ConfigureAwait(false);
-                    var live = await deviceIo.ReadAsync(conveyorDevice, point,
-                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
-                    if (current is null || current.CycleId != payload.CycleId ||
-                        !string.Equals(current.Barcode, payload.Barcode, StringComparison.OrdinalIgnoreCase) ||
-                        live is not { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string barcode } ||
-                        !string.Equals(barcode.Trim(), payload.Barcode, StringComparison.OrdinalIgnoreCase))
+                    if (!await PickStationChannelHandshake.OwnsRequestAsync(inspection, deviceIo, conveyorDevice,
+                        isAreaB, payload.CycleId, payload.Barcode, cancellationToken).ConfigureAwait(false))
                     {
                         return DeviceIoSideEffectDispatcher.FromTransport(dispatch, DeviceTransportStatus.Unknown,
                             $"{stationId} 当前到位周期或实物箱号与恢复记录不符，已停止补写。请核对当前纸箱和机械手持箱状态。",

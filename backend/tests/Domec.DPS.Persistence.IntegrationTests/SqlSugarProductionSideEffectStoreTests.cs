@@ -71,6 +71,33 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("PalletizerRobot.V1:Operation.WritePickTask")]
+    [InlineData("PalletizerRobot.V1:Operation.WritePlaceTask")]
+    [InlineData("Conveyor.V1:Operation.StationPickDoneWriteback")]
+    [InlineData("Conveyor.V1:Operation.PickChannelAdmission")]
+    public async Task RestartRetiresPendingMotionWithoutSendingIt(string operation)
+    {
+        await using var provider = await CreateProviderAsync();
+        var effects = provider.GetRequiredService<IProductionSideEffectStore>();
+        var store = provider.GetRequiredService<ICommandStore>();
+        var now = DateTimeOffset.UtcNow;
+        var command = await CreateExecutingAsync(store, now);
+        var plan = CreatePlan(command.Id, now.AddSeconds(1));
+        plan = plan with { SideEffect = plan.SideEffect with { OperationKey = operation } };
+        await effects.StageAsync(command, plan, Cursor(3), CancellationToken.None);
+        var stale = await effects.TryClaimStalePalletizerAsync("next", now.AddSeconds(2), CancellationToken.None);
+        Assert.NotNull(stale);
+        var result = new SideEffectDispatchResult(Guid.NewGuid(), stale.DispatchId, stale.EffectId, command.Id,
+            SideEffectOutcome.NotDispatched, now.AddSeconds(3), "RestartRequiresReadmission", "重启后重新核对");
+        command.TransitionTo(ProductionCommandStatus.Failed, result.CompletedAt, result.ProtocolCode, result.Detail);
+        await effects.CompleteAsync(command, result, Cursor(4), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Failed, (await store.FindAsync(command.Id, CancellationToken.None))!.Status);
+        Assert.Null(await effects.TryClaimPendingAsync("next", now.AddSeconds(4), CancellationToken.None));
+        Assert.Equal("NotDispatched", Text(provider.GetRequiredService<ISqlSugarClient>(),
+            "SELECT outcome FROM device_dispatch_journal;"));
+    }
+
     [Fact]
     public async Task PendingPlaceDispatchGuardsOnlyItsOwnTask()
     {

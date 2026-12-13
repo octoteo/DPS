@@ -916,6 +916,7 @@ public sealed class MilestoneM3RobustnessTests
         var recoveryCase = RecoveryCase.Open(Guid.NewGuid(), RecoveryTargetKind.PlaceTask, original.Id.ToString("D"),
             flow.Id, RecoveryReason.RobotTaskUnknown, "中断", Now);
         recovery.CreatedCases.Add(recoveryCase);
+        var legacyDuplicate = OpenRecoveryCase(recovery, flow.Id);
         var executor = CreateRecoveryExecutor(recovery, inspection, production, calibrations: LocatingFrameCalibrations());
         production.Stations.Clear();
         var blocked = await executor.ExecuteAsync(
@@ -930,6 +931,21 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Equal(RobotTaskStatus.Failed, original.Status);
         Assert.Equal(0, station.CurrentCycle.TotalPlacedCount);
         Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Equal(2, inspection.PlaceTasks.Count);
+        Assert.Equal(RecoveryCaseStatus.Cancelled, legacyDuplicate.Status);
+
+        var signals = CreateSignalExecutor(inspection, production, recovery: recovery);
+        var newTask = Assert.Single(inspection.PlaceTasks.Values, task => task.Id != original.Id);
+        var failure = new InspectionSignalIntent(InspectionSignalKinds.PickHandshakeFailed,
+            Barcode: flow.Id, Area: "Upper", RobotTaskId: pick.Id, PlaceTaskId: newTask.Id);
+        await signals.ExecuteAsync(CreateCommand(failure), CancellationToken.None);
+        await signals.ExecuteAsync(CreateCommand(failure), CancellationToken.None);
+        var followUp = Assert.Single(await recovery.ReadOpenCasesAsync(CancellationToken.None));
+        Assert.Equal(flow.Id, followUp.TargetId);
+        Assert.Equal(RecoveryTargetKind.BarcodeLabel, followUp.TargetKind);
+        var retry = await executor.ExecuteAsync(CreateRecoveryCommand(followUp, RecoveryVerdict.ConfirmedHeldByRobot),
+            CancellationToken.None);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", retry.SideEffectPlan!.SideEffect.OperationKey);
         Assert.Equal(2, inspection.PlaceTasks.Count);
     }
 
@@ -1587,7 +1603,8 @@ public sealed class MilestoneM3RobustnessTests
         ForkliftOfflineSafetyService? forkliftService = null,
         IPalletStationCalibrationRepository? calibrationRepository = null,
         PalletizerWorkAreaOptions? upperWorkArea = null,
-        bool workAreaConfigured = true)
+        bool workAreaConfigured = true,
+        IRecoveryRepository? recovery = null)
     {
         var runtimeOptions = Options.Create(new InspectionRuntimeOptions
         {
@@ -1616,7 +1633,8 @@ public sealed class MilestoneM3RobustnessTests
             new M3TestVersionClock(),
             TimeProvider.System,
             calibrationRepository,
-            forkliftSafetyService: forkliftService);
+            forkliftSafetyService: forkliftService,
+            recoveryRepository: recovery);
     }
 
     private static ProductionCommand CreateCommand(InspectionSignalIntent intent) =>
@@ -1930,7 +1948,9 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<RecoveryCase?> FindCaseAsync(Guid caseId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(CreatedCases.FirstOrDefault(c => c.Id == caseId));
         public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(RecoveryTargetKind targetKind, string targetId, RecoveryReason reason, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(RecoveryTargetKind targetKind, string targetId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(RecoveryTargetKind targetKind, string targetId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(CreatedCases.FirstOrDefault(item => item.TargetKind == targetKind &&
+                item.TargetId == targetId && item.Status == RecoveryCaseStatus.Open));
         public ValueTask<IReadOnlyList<RecoveryCase>> ReadOpenCasesAsync(CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<RecoveryCase>>(CreatedCases.Where(c => c.Status == RecoveryCaseStatus.Open).ToArray());
         public ValueTask<RecoveryCasePage> ReadCasesAsync(RecoveryCaseQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask CreateCaseAsync(RecoveryCase recoveryCase, RuntimeEventCursor cursor, CancellationToken cancellationToken)

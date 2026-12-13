@@ -69,6 +69,17 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
                 _ => throw new DomainRuleException("InvalidProductionPayload", "Unknown recovery target kind."),
             };
 
+            if (recoveryCase.TargetKind == RecoveryTargetKind.PlaceTask && recoveryCase.Barcode is { } barcode)
+            {
+                var duplicate = await recoveryRepository.FindOpenCaseForTargetAsync(
+                    RecoveryTargetKind.BarcodeLabel, barcode, cancellationToken).ConfigureAwait(false);
+                if (duplicate?.Reason == RecoveryReason.HeldByRobotStalled)
+                {
+                    var version = duplicate.Version;
+                    duplicate.Cancel(UtcNow());
+                    await recoveryRepository.UpdateCaseAsync(duplicate, version, NextCursor(), cancellationToken).ConfigureAwait(false);
+                }
+            }
             var expectedCaseVersion = recoveryCase.Version;
             recoveryCase.Resolve(verdict, command.ActorUserId, command.Reason ?? "recovery resolution", UtcNow());
             await recoveryRepository.UpdateCaseAsync(recoveryCase, expectedCaseVersion, NextCursor(), cancellationToken).ConfigureAwait(false);

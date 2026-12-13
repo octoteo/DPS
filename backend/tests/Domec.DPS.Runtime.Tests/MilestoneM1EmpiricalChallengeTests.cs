@@ -420,8 +420,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Equal(RobotTaskStatus.Failed, placeFailed.Status);
 
         // 【实证断言 3】建案数量与目标核查：
-        // 2 个 PickTask + 2 个 PlaceTask + 4 个停滞 BarcodeLabel = 恰好 8 个案例
-        Assert.Equal(8, recoveryRepo.CreatedCases.Count);
+        // 放料中标签由同箱未知放料任务统一处置，重复扫描也只有一个入口。
+        await worker.RunSweepAsync(CancellationToken.None);
+        Assert.Equal(7, recoveryRepo.CreatedCases.Count);
 
         // 验证每个 Unknown 任务均有对应的 RecoveryCase
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.PickTask && c.TargetId == pickSubmitted.Id.ToString("D"));
@@ -432,7 +433,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 验证停滞 BarcodeLabel 均有建案
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowPicking.Id);
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowHeld.Id);
-        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowPlacing.Id);
+        Assert.DoesNotContain(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowPlacing.Id);
+        Assert.Single(recoveryRepo.CreatedCases, c => c.Barcode == flowPlacing.Id);
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowBlocked.Id);
     }
 
@@ -666,6 +668,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             RecoveryReason.RobotTaskUnknown, "Power cut", BaseNow);
         recoveryRepo.CreatedCases.Add(recoveryCase);
 
+        var duplicate = RecoveryCase.Open(Guid.NewGuid(), RecoveryTargetKind.BarcodeLabel, barcode, barcode,
+            RecoveryReason.HeldByRobotStalled, "历史重复案例", BaseNow);
+        recoveryRepo.CreatedCases.Add(duplicate);
         // 操作员现场处置：确认已平稳放置在托盘上
         var intent = new RecoveryResolveTaskIntent(
             recoveryCase.Id,
@@ -693,6 +698,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
         // 4. BarcodeLabel 结案为 Placed
         Assert.Equal(LinePassStage.Placed, barcodeLabel.LineStage);
+        Assert.Equal(RecoveryCaseStatus.Cancelled, duplicate.Status);
 
         // 5. RecoveryCase 结案
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);

@@ -26,7 +26,8 @@ public static class SideEffectOutcomeExtensions
     /// </summary>
     public static bool IsDeterministicPreDispatchRejection(SideEffectDispatchResult result) =>
         result.Outcome == SideEffectOutcome.NotDispatched &&
-        result.ProtocolCode is "InvalidSideEffectPayload" or "UnsupportedOperationKey" or "ConfigurationError";
+        result.ProtocolCode is "InvalidSideEffectPayload" or "UnsupportedOperationKey" or "ConfigurationError"
+            or "RestartRequiresReadmission" or "PickRequestOwnershipLost";
 
     public static ProductionCommandStatus ToCommandStatus(this SideEffectOutcome outcome) => outcome switch
     {
@@ -106,6 +107,11 @@ public interface IProductionSideEffectStore
         ProductionSideEffectPlan plan,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken);
+
+    /// <summary>启动时隔离需要重新准入的历史码垛指令，仅供记录未派发结果。</summary>
+    ValueTask<DeviceSideEffectDispatch?> TryClaimStalePalletizerAsync(
+        string serverEpoch, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<DeviceSideEffectDispatch?>(null);
 
     ValueTask<DeviceSideEffectDispatch?> TryClaimPendingAsync(
         string serverEpoch,

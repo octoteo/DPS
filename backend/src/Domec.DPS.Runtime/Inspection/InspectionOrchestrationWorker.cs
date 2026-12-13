@@ -130,7 +130,7 @@ internal sealed class InspectionOrchestrationWorker(
         var pickHandshakeCompleted =
             string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.StationPickDoneWriteback", StringComparison.Ordinal) ||
             string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.PickChannelAdmission", StringComparison.Ordinal);
-        if (pickHandshakeCompleted && result.Outcome == SideEffectOutcome.Succeeded)
+        if (pickHandshakeCompleted)
         {
             // 取料握手收尾成功：续派本箱已提交的放料任务。
             // 机械手状态 10 只带任务与区域，PickDone 回写是唯一可恢复的衔接点。
@@ -156,7 +156,9 @@ internal sealed class InspectionOrchestrationWorker(
                 ? parsedPlace
                 : (Guid?)null;
             await SubmitSignalAsync(new InspectionSignalIntent(
-                InspectionSignalKinds.PickWritebackCompleted,
+                result.Outcome == SideEffectOutcome.Succeeded
+                    ? InspectionSignalKinds.PickWritebackCompleted
+                    : InspectionSignalKinds.PickHandshakeFailed,
                 Barcode: pickBarcode,
                 Area: pickArea,
                 RobotTaskId: pickTaskId,

@@ -41,11 +41,13 @@ public sealed class PalletizerRobotM3Tests
         {
             io.SetPointValue(PalletizerRobotProfile.TaskB.ReplyRequest, reply.Value);
         }
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, true);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, "BOX-ADMISSION");
         var handler = new StationHandlers.StationPickDoneWritebackHandler(
             Options.Create(new InspectionRuntimeOptions { Robot2DeviceId = "B-ROBOT" }),
-            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }));
-        var dispatch = new DeviceSideEffectDispatch(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            "CONVEYOR-01", handler.OperationKey, """{"area":"Lower","decision":"Ok"}""", "cycle", 1, "epoch", Now);
+            Options.Create(new InspectionHardwareOptions { Handshake = new() { AutoClearTimeoutMs = 1 } }),
+            inspection: new MockInspectionRepo());
+        var dispatch = CreateAdmissionDispatch() with { OperationKey = handler.OperationKey };
         var outcome = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
             new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
         Assert.Equal(expected, outcome.Outcome);
@@ -281,6 +283,28 @@ public sealed class PalletizerRobotM3Tests
             new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
         Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
         Assert.Empty(io.WrittenPoints);
+    }
+
+    [Theory]
+    [InlineData(false, "BOX-ADMISSION", true)]
+    [InlineData(true, "BOX-NEXT", true)]
+    [InlineData(true, "BOX-ADMISSION", false)]
+    public async Task NormalPickDoneRejectsStaleRequest(bool high, string barcode, bool sameCycle)
+    {
+        var io = new MockDeviceIo();
+        io.SetPointValue(ConveyorProfile.Station3032.PickRequest, high);
+        io.SetPointValue(ConveyorProfile.Station3032.Barcode, barcode);
+        var handler = new StationHandlers.StationPickDoneWritebackHandler(
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            inspection: new MockInspectionRepo());
+        var dispatch = CreateAdmissionDispatch(cycleId: sameCycle ? AdmissionCycle : Guid.NewGuid()) with
+        {
+            OperationKey = handler.OperationKey
+        };
+        var result = await handler.HandleAsync(new DeviceId(dispatch.DeviceId), dispatch,
+            new DeviceIoContext(dispatch.CommandId), new DispatchEvidence(), io, CancellationToken.None);
+        Assert.Empty(io.WrittenPoints);
+        Assert.True(SideEffectOutcomeExtensions.IsDeterministicPreDispatchRejection(result));
     }
 
     private static readonly Guid AdmissionCycle = Guid.NewGuid();

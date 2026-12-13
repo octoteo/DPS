@@ -151,7 +151,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IDeviceInteractionLogger? interactionLogger = null,
     ISystemConfigReader? configReader = null,
     IPalletStationAllocator? stationAllocator = null,
-    IPalletRepository? palletRepository = null) : ISingleWriterCommandExecutor
+    IPalletRepository? palletRepository = null,
+    IRecoveryRepository? recoveryRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IPalletStationAllocator _stationAllocator = stationAllocator ?? new PalletStationAllocator();
@@ -194,7 +195,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.PickArrivalData => await HandlePickArrivalDataAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickAccepted => await HandlePickAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
-                InspectionSignalKinds.PickWritebackCompleted => await HandlePickWritebackCompletedAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickWritebackCompleted or InspectionSignalKinds.PickHandshakeFailed =>
+                    await HandlePickWritebackCompletedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceAccepted => await HandlePlaceAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceDone => await HandlePlaceDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.MesEnriched => await HandleMesEnrichedAsync(intent, command, cancellationToken).ConfigureAwait(false),
@@ -1675,6 +1677,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return CommandExecutionResult.Completed();
         }
+        if (intent.Kind == InspectionSignalKinds.PickHandshakeFailed)
+        {
+            return await RecordPlaceUnavailableAsync(flow,
+                $"纸箱「{flow.Id}」取料回写或机械手复位未确认，请核对现场后重新处置持箱任务。", cancellationToken).ConfigureAwait(false);
+        }
         if (placeTask is null && flow.LineStage == LinePassStage.HeldByRobot)
         {
             return await PlanHeldBoxPlacementAsync(area!.Value, flow, pickTask, command, cancellationToken).ConfigureAwait(false);
@@ -1829,7 +1836,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             cycle, expectedCycleVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
 
         // 输送线 PickDone 必须在持箱事实提交之后回写，否则输送线会在机械手夹稳之前放行。
-        if (cycle is not null)
+        if (cycle?.Status == ArrivalCycleStatus.PickDone)
         {
             return CommandExecutionResult.RequiresDispatch(BuildConveyorPickDonePlan(command, cycle, task, flow));
         }
@@ -1969,6 +1976,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         string detail,
         CancellationToken cancellationToken)
     {
+        if (recoveryRepository is not null && flow.LineStage is (LinePassStage.HeldByRobot or LinePassStage.Placing) &&
+            await recoveryRepository.FindOpenCaseForTargetAsync(
+                RecoveryTargetKind.BarcodeLabel, flow.Id, cancellationToken).ConfigureAwait(false) is null)
+        {
+            var followUp = RecoveryCase.Open(Guid.NewGuid(), RecoveryTargetKind.BarcodeLabel, flow.Id, flow.Id,
+                RecoveryReason.HeldByRobotStalled, detail, UtcNow());
+            await recoveryRepository.CreateCaseAsync(followUp, NextCursor(), cancellationToken).ConfigureAwait(false);
+        }
         await inspectionRepository.TryCommitRoutingCompletionAsync(
             null, null, BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, flow.Id, "PlaceTargetUnavailable", detail),
             NextCursor(), cancellationToken).ConfigureAwait(false);

@@ -92,7 +92,8 @@ internal sealed class StartupReconcileWorker(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var placeTask in await recoveryRepository.ReadUnknownPlaceTasksAsync(cancellationToken).ConfigureAwait(false))
+        var unknownPlaces = await recoveryRepository.ReadUnknownPlaceTasksAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var placeTask in unknownPlaces)
         {
             await EnsureCaseAsync(
                 recoveryRepository,
@@ -100,13 +101,28 @@ internal sealed class StartupReconcileWorker(
                 placeTask.Id.ToString("D"),
                 placeTask.Barcode,
                 RecoveryReason.RobotTaskUnknown,
-                $"Place task '{placeTask.Id}' is Unknown; the physical outcome cannot be proven.",
+                $"放料结果尚未确认，请核对纸箱「{placeTask.Barcode}」是否已放下或仍由机械手持有。",
                 cancellationToken).ConfigureAwait(false);
+            // 先确保任务案例存在，再清理旧版本留下的同箱重复入口。取消不代表确认已放下。
+            var duplicate = await recoveryRepository.FindOpenCaseForTargetAsync(
+                RecoveryTargetKind.BarcodeLabel, placeTask.Barcode, cancellationToken).ConfigureAwait(false);
+            if (duplicate is not null && duplicate.Reason == RecoveryReason.HeldByRobotStalled)
+            {
+                var expected = duplicate.Version;
+                duplicate.Cancel(DateTimeOffset.UtcNow);
+                await recoveryRepository.UpdateCaseAsync(duplicate, expected,
+                    NextCaseCursor(),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // 3. 开机自愈对账第三步：对所有停滞流转中的 BarcodeLabel 幂等建案
         foreach (var flow in await recoveryRepository.ReadStalledBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false))
         {
+            if (unknownPlaces.Any(task => string.Equals(task.Barcode, flow.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
             if (flow.LineStage == LinePassStage.Picking)
             {
                 // 若存在已建案处于 Unknown 的对应 PickTask（按条码匹配），跳过重复为 BarcodeLabel 建案，交由 PickTask 统一处置
@@ -138,7 +154,18 @@ internal sealed class StartupReconcileWorker(
         }
     }
 
-    private static async ValueTask EnsureCaseAsync(
+    private RuntimeEventCursor NextCaseCursor()
+    {
+        var clock = provider.GetService<IRuntimeVersionClock>();
+        if (clock is null)
+        {
+            return new RuntimeEventCursor("startup-reconcile", 0, DateTimeOffset.UtcNow.Ticks);
+        }
+        var (snapshot, sequence) = clock.Advance();
+        return new RuntimeEventCursor(clock.ServerEpoch, snapshot, sequence);
+    }
+
+    private async ValueTask EnsureCaseAsync(
         IRecoveryRepository recoveryRepository,
         RecoveryTargetKind targetKind,
         string targetId,
@@ -156,8 +183,7 @@ internal sealed class StartupReconcileWorker(
             Guid.NewGuid(), targetKind, targetId, barcode, reason, detail, DateTimeOffset.UtcNow);
         await recoveryRepository.CreateCaseAsync(
             recoveryCase,
-            new RuntimeEventCursor("startup-reconcile", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
-            cancellationToken).ConfigureAwait(false);
+            NextCaseCursor(), cancellationToken).ConfigureAwait(false);
     }
 
     private static Task DelayAsync(CancellationToken cancellationToken) =>
