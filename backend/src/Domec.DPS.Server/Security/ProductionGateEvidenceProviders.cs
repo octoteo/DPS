@@ -192,3 +192,123 @@ internal sealed class PalletConfirmClearedGateEvidenceProvider(
             "暂未收到托盘已离位的有效信号，请检查托盘和在位传感器。", "确认托盘移走且设备在线后重试。");
     }
 }
+
+/// <summary>
+/// 单据编辑的预检证据。
+///
+/// 为何必须存在：命令策略声明了 RequiresTargetStateEvidence=true。
+/// 若没有对应的证据提供器，门禁会因“无证据”一律拒绝（TargetStateGateNotSatisfied），
+/// 表现为「功能已实现但一点就报错」——这是最容易被遗漏的一环。
+/// </summary>
+internal sealed class PalletUpdateOrderGateEvidenceProvider(IProductionRepository production)
+    : ProductionGateEvidenceProviderBase
+{
+    public override string CommandType => CommandTypes.PalletUpdateOrder;
+
+    public override async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request, CancellationToken cancellationToken)
+    {
+        var payload = Parse<PalletUpdateOrderIntent>(request.PayloadJson, out var failure);
+        if (failure is not null) return failure;
+        if (payload is null || payload.PalletCycleId == Guid.Empty)
+            return Deny("InvalidProductionPayload", "请选择要编辑的单据。");
+        if (request.ExpectedVersion is null)
+            return Deny("ExpectedVersionRequired", "单据已变化，请刷新台账后重试。");
+
+        var cycle = await production.FindPalletCycleAsync(payload.PalletCycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null)
+            return Deny("PalletCycleNotFound", "单据不存在，可能已被删除，请刷新台账后重选。");
+        if (cycle.Version != request.ExpectedVersion)
+            return Deny("PalletCycleVersionConflict", "该单据已被其他操作员修改，请刷新台账后重试。");
+        if (cycle.Status == PalletCycleStatus.Deleted)
+            return Deny("PalletCycleDeleted", "该单据已被删除，不可编辑。请刷新台账后重选。");
+
+        // 已码放时只允许改备注。这里提前拦截改托盘/成品的请求，
+        // 让操作员在弹窗阶段就拿到明确提示，而不是提交后才被拒。
+        if (cycle.TotalPlacedCount > 0)
+        {
+            var wantsPalletChange = payload.PalletId is { } id && id != (cycle.Pallet?.PalletId ?? Guid.Empty);
+            var wantsMaterialChange = !string.IsNullOrWhiteSpace(payload.FinishedMaterialCode) &&
+                !string.Equals(payload.FinishedMaterialCode.Trim(), cycle.Material.Code, StringComparison.OrdinalIgnoreCase);
+            if (wantsPalletChange || wantsMaterialChange)
+            {
+                return Deny("PalletCycleHasPlacements",
+                    $"该单据已码放 {cycle.TotalPlacedCount} 箱，仅可修改备注。如需变更托盘或成品，请先删除本单并重新开单。");
+            }
+        }
+
+        return CommandTargetGateEvidence.NotRequired;
+    }
+}
+
+/// <summary>
+/// 单据删除（单条）的预检证据。
+/// </summary>
+internal sealed class PalletDeleteOrderGateEvidenceProvider(IProductionRepository production)
+    : ProductionGateEvidenceProviderBase
+{
+    public override string CommandType => CommandTypes.PalletDeleteOrder;
+
+    public override async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request, CancellationToken cancellationToken)
+    {
+        var payload = Parse<PalletDeleteOrderIntent>(request.PayloadJson, out var failure);
+        if (failure is not null) return failure;
+        if (payload is null || payload.PalletCycleId == Guid.Empty)
+            return Deny("InvalidProductionPayload", "请选择要删除的单据。");
+        return await ValidateOrderAsync(production, payload.PalletCycleId, request.ExpectedVersion, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 单据删除的公共预检。单条与批量共用，避免两条路径出现行为分叉。
+    /// </summary>
+    internal static async ValueTask<CommandTargetGateEvidence> ValidateOrderAsync(
+        IProductionRepository production,
+        Guid palletCycleId,
+        long? expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        if (expectedVersion is null)
+            return Deny("ExpectedVersionRequired", "单据已变化，请刷新台账后重试。");
+        var cycle = await production.FindPalletCycleAsync(palletCycleId, cancellationToken).ConfigureAwait(false);
+        if (cycle is null)
+            return Deny("PalletCycleNotFound", "单据不存在，可能已被删除，请刷新台账后重选。");
+        return cycle.Version == expectedVersion
+            ? CommandTargetGateEvidence.NotRequired
+            : Deny("PalletCycleVersionConflict", "该单据已被其他操作员修改，请刷新台账后重试。");
+    }
+}
+
+/// <summary>
+/// 单据批量删除的预检证据。
+/// 注意：批量命令的 RequiresExpectedVersion=false，版本逐条内嵌在载荷里。
+/// </summary>
+internal sealed class PalletBatchDeleteOrdersGateEvidenceProvider(IProductionRepository production)
+    : ProductionGateEvidenceProviderBase
+{
+    public override string CommandType => CommandTypes.PalletBatchDeleteOrders;
+
+    public override async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request, CancellationToken cancellationToken)
+    {
+        var payload = Parse<PalletBatchDeleteOrdersIntent>(request.PayloadJson, out var failure);
+        if (failure is not null) return failure;
+        if (payload is null) return Deny("InvalidProductionPayload", "批量删除请求载荷不能为空。");
+
+        var entries = (payload.Orders ?? []).Where(e => e.PalletCycleId != Guid.Empty).ToArray();
+        if (entries.Length == 0)
+            return Deny("EmptyPalletCycleSelection", "请至少选择一条有效的生产单据。");
+
+        // 逐条校验：任一版本过期就整批拒绝，与执行器的原子语义保持一致。
+        foreach (var entry in entries)
+        {
+            var evidence = await PalletDeleteOrderGateEvidenceProvider.ValidateOrderAsync(
+                production, entry.PalletCycleId, entry.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+            if (!evidence.TargetStateEvidence) return evidence;
+        }
+
+        return CommandTargetGateEvidence.NotRequired;
+    }
+}

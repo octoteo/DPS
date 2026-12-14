@@ -170,6 +170,9 @@ foreach (var commandType in new[] { CommandTypes.StationRegister, CommandTypes.S
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletStartCycleGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletRequestClearGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletConfirmClearedGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletUpdateOrderGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletDeleteOrderGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletBatchDeleteOrdersGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, UserDisableGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmAcknowledgeGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmResetGateEvidenceProvider>();
