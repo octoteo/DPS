@@ -1233,6 +1233,43 @@ internal sealed class SqlSugarInspectionRepository(
             BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
+    public ValueTask<bool> TryCommitPlaceTaskAbandonmentAsync(
+        PlaceTask task,
+        long expectedTaskVersion,
+        BarcodeLabel flow,
+        long expectedFlowVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Place task abandonment commit transaction failed.",
+            () =>
+            {
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PlaceTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+                var updatedFlow = database.Updateable(BarcodeLabelEntity.FromDomain(flow, JsonOptions))
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BarcodeLabelChangedOutbox(flow, cursor)));
+    }
+
     public ValueTask<bool> TryCommitPickFailureAsync(
         PickTask task,
         long expectedTaskVersion,
@@ -1265,6 +1302,60 @@ internal sealed class SqlSugarInspectionRepository(
                     throw new DomainRuleException(
                         "BarcodeLabelVersionConflict",
                         $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BarcodeLabelChangedOutbox(flow, cursor)));
+    }
+
+    public ValueTask<bool> TryCommitPickFailureAsync(
+        PickTask task,
+        long expectedTaskVersion,
+        BarcodeLabel flow,
+        long expectedFlowVersion,
+        string blockDetail,
+        RuntimeEventCursor cursor,
+        ConveyorArrivalCycle? arrival,
+        long? expectedArrivalVersion,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Pick failure commit with arrival reopen transaction failed.",
+            () =>
+            {
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PickTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PickTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+                var updatedFlow = database.Updateable(BarcodeLabelEntity.FromDomain(flow, JsonOptions))
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                if (arrival is not null && expectedArrivalVersion is { } arrivalVersion)
+                {
+                    var arrivalEntity = ConveyorArrivalCycleEntity.FromDomain(arrival);
+                    var updatedArrival = database.Updateable(arrivalEntity)
+                        .Where(current => current.ArrivalCycleId == arrivalEntity.ArrivalCycleId &&
+                            current.Version == arrivalVersion)
+                        .ExecuteCommand();
+                    if (updatedArrival != 1)
+                    {
+                        throw new DomainRuleException(
+                            "ArrivalCycleVersionConflict",
+                            $"抓取位到位周期「{arrival.StationId}」状态已被并发推进，请核对现场实际状态后重试。");
+                    }
                 }
                 return true;
             },

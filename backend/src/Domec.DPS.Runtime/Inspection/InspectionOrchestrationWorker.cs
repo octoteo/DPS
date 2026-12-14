@@ -7,6 +7,7 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Domain.Devices;
+using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices.Camera;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
@@ -96,6 +97,65 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
+    /// <summary>
+    /// 机器人取/放料指令派发结果未知时立即建立恢复工单（与启动对账共用同一去重规则）。
+    /// 只登记待核实事实并给出中文处置指引，禁止自动重发任何机器人动作。
+    /// </summary>
+    private async ValueTask EnsureRuntimeRecoveryCaseAsync(
+        Guid taskId,
+        bool isPickTask,
+        string? dispatchDetail)
+    {
+        // 恢复工单必须完整落库：观察者回调使用宿主生命周期令牌会在停机时中断写入并遗留未完成的
+        // SQLite 连接；这里与既有 MarkRobotTaskUnknownAsync 一致，使用 None 完成一次短事务。
+        var cancellationToken = CancellationToken.None;
+        var recoveryRepository = provider.GetService<IRecoveryRepository>();
+        var inspectionRepository = InspectionRepository;
+        if (recoveryRepository is null || inspectionRepository is null)
+        {
+            return;
+        }
+        string? barcode;
+        if (isPickTask)
+        {
+            var task = await inspectionRepository.FindPickTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+            barcode = task?.Barcode;
+        }
+        else
+        {
+            var task = await inspectionRepository.FindPlaceTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+            barcode = task?.Barcode;
+        }
+        var target = string.IsNullOrWhiteSpace(barcode) ? "现场纸箱" : $"纸箱「{barcode}」";
+        var detail = isPickTask
+            ? $"取料指令「{taskId}」派发结果未知，无法证明机械手是否已经开始取料。请核对{target}是否仍在抓取位、机械手是否已动作后人工处置。"
+            : $"放料指令「{taskId}」派发结果未知，无法证明{target}是否已经放下。请核对实物与机械手状态后人工处置。";
+        if (!string.IsNullOrWhiteSpace(dispatchDetail))
+        {
+            detail = $"{detail}（派发详情：{dispatchDetail}）";
+        }
+        var versionClock = provider.GetService<IRuntimeVersionClock>();
+        RuntimeEventCursor cursor;
+        if (versionClock is null)
+        {
+            cursor = new RuntimeEventCursor("runtime-recovery-case", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
+        else
+        {
+            var (snapshotVersion, streamSequence) = versionClock.Advance();
+            cursor = new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence);
+        }
+        await RuntimeRecoveryCases.EnsureOpenCaseAsync(
+            recoveryRepository,
+            isPickTask ? RecoveryTargetKind.PickTask : RecoveryTargetKind.PlaceTask,
+            taskId.ToString("D"),
+            barcode,
+            RecoveryReason.RobotTaskUnknown,
+            detail,
+            cursor,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     public async ValueTask OnSideEffectCompletedAsync(
         DeviceSideEffectDispatch dispatch,
         SideEffectDispatchResult result,
@@ -124,6 +184,9 @@ internal sealed class InspectionOrchestrationWorker(
                     new RuntimeEventCursor("inspection-direct-writes", 0, 0),
                     CancellationToken.None).ConfigureAwait(false))
             {
+                // 运行期进入结果未知必须立刻建恢复工单，否则操作员没有入口，只能重启服务才能触发启动对账。
+                await EnsureRuntimeRecoveryCaseAsync(
+                    unknownPayload.TaskId.Value, isPickTask, result.Detail).ConfigureAwait(false);
                 return;
             }
         }
@@ -1155,6 +1218,9 @@ internal sealed class InspectionOrchestrationWorker(
         Dictionary<string, Guid> activeRequests,
         Dictionary<string, Guid> pickStationCycles,
         Dictionary<string, int> retryAttempts,
+        Dictionary<string, ConveyorCheckpoint> restoredCheckpoints,
+        Dictionary<string, int> handshakeRecoveryAttempts,
+        Dictionary<string, DateTimeOffset> handshakeRecoveryDue,
         CancellationToken cancellationToken)
     {
         if (InspectionRepository is not { } repository)
@@ -1163,19 +1229,44 @@ internal sealed class InspectionOrchestrationWorker(
         }
         foreach (var station in new[] { "3028", "3032" })
         {
-            if (!pickStationCycles.TryGetValue(station, out var cycleId))
-            {
-                continue;
-            }
             try
             {
                 var isAreaB = station == "3032";
                 var area = isAreaB ? "Lower" : "Upper";
                 var dataReady = isAreaB ? ConveyorProfile.Station3032.DataReady : ConveyorProfile.Station3028.DataReady;
+                var dataAck = isAreaB ? ConveyorProfile.Station3032.DataAck : ConveyorProfile.Station3028.DataAck;
                 var pickRequest = isAreaB ? ConveyorProfile.Station3032.PickRequest : ConveyorProfile.Station3028.PickRequest;
-                var cycle = await repository.FindArrivalCycleAsync(
-                    pickRequest.Key.Key, cycleId, cancellationToken).ConfigureAwait(false);
-                if (cycle?.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                var pickDone = isAreaB ? ConveyorProfile.Station3032.PickDone : ConveyorProfile.Station3028.PickDone;
+                var checkpointCycleId = FindRestoredCycleId(
+                    restoredCheckpoints, dataReady.Key.Key, pickRequest.Key.Key);
+                var cycleId = pickStationCycles.TryGetValue(station, out var trackedCycle)
+                    ? trackedCycle
+                    : checkpointCycleId;
+                var cycle = cycleId is Guid resolvedCycleId
+                    ? await repository.FindArrivalCycleAsync(
+                        pickRequest.Key.Key, resolvedCycleId, cancellationToken).ConfigureAwait(false)
+                    : null;
+
+                // 数据确认与握手复位补写：旧计划在重启时被隔离后，PLC 保持电平不会产生新边沿，
+                // 必须按已保存的到位周期与现场电平重新生成确认/复位指令。
+                await ReconcilePickStationHandshakeAsync(
+                    deviceIo, conveyor, area, station, cycle, cycleId ?? checkpointCycleId,
+                    dataReady, dataAck, pickRequest, pickDone,
+                    handshakeRecoveryAttempts, handshakeRecoveryDue, cancellationToken).ConfigureAwait(false);
+
+                if (cycle is null)
+                {
+                    // 本轮数据尚未保存（读取曾被拒/失鲜）：PLC 保持 DataReady 高电平时按已恢复的周期继续读取并提交。
+                    if (cycleId is Guid pendingCycleId &&
+                        activeRequests.ContainsKey(dataReady.Key.Key) &&
+                        await ReadConveyorHighAsync(deviceIo, conveyor, dataReady, cancellationToken).ConfigureAwait(false))
+                    {
+                        await HandleArrivalDataReadyAsync(deviceIo, conveyor, dataReady.Key.Key,
+                            area, station, null, pendingCycleId, cancellationToken).ConfigureAwait(false);
+                    }
+                    continue;
+                }
+                if (cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDispatched
                     or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
@@ -1184,13 +1275,13 @@ internal sealed class InspectionOrchestrationWorker(
                     continue;
                 }
 
-                if (cycle?.HasData != true)
+                if (cycle.HasData != true)
                 {
                     if (activeRequests.ContainsKey(dataReady.Key.Key) &&
                         await ReadConveyorHighAsync(deviceIo, conveyor, dataReady, cancellationToken).ConfigureAwait(false))
                     {
                         await HandleArrivalDataReadyAsync(deviceIo, conveyor, dataReady.Key.Key,
-                            area, station, null, cycleId, cancellationToken).ConfigureAwait(false);
+                            area, station, null, cycle.CycleId, cancellationToken).ConfigureAwait(false);
                     }
                     continue;
                 }
@@ -1227,6 +1318,132 @@ internal sealed class InspectionOrchestrationWorker(
                 RuntimeLog.InspectionOrchestrationRetry(logger, $"station{station}-reconcile", ex);
             }
         }
+    }
+
+    /// <summary>
+    /// 读取本轮到为周期的检查点周期标识：高电平点位可直接携带；低电平点位同样保留周期，
+    /// 用于在重启后为残留的 DataAck/PickDone 补写复位指令。
+    /// </summary>
+    private static Guid? FindRestoredCycleId(
+        Dictionary<string, ConveyorCheckpoint> restoredCheckpoints, params string[] points)
+    {
+        foreach (var point in points)
+        {
+            if (restoredCheckpoints.TryGetValue(point, out var checkpoint) && checkpoint.CycleId is { } cycleId)
+            {
+                return cycleId;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 重启/重连后的抓取位握手对账：
+    /// 1. 数据已保存但 DataAck 未落设备 → 重新生成确认写入（不重新提交数据事实）；
+    /// 2. 请求电平已撤销但 DataAck/PickDone 仍残留 → 重新生成复位写入。
+    /// 每个点位有固定重试预算，避免持续写失败刷出大量命令；历史旧指令不直接重放。
+    /// </summary>
+    private async ValueTask ReconcilePickStationHandshakeAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        string area,
+        string station,
+        ConveyorArrivalCycle? cycle,
+        Guid? fallbackCycleId,
+        DevicePoint<bool> dataReady,
+        DevicePoint<bool> dataAck,
+        DevicePoint<bool> pickRequest,
+        DevicePoint<bool> pickDone,
+        Dictionary<string, int> attempts,
+        Dictionary<string, DateTimeOffset> due,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var retryInterval = TimeSpan.FromSeconds(5);
+        const int maxAttempts = 3;
+        var readyLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, dataReady, cancellationToken).ConfigureAwait(false);
+        var ackLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, dataAck, cancellationToken).ConfigureAwait(false);
+        var requestLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, pickRequest, cancellationToken).ConfigureAwait(false);
+        var doneLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, pickDone, cancellationToken).ConfigureAwait(false);
+
+        // 1. DataAck 补写：数据已保存、DataReady 仍高、确认位为低。
+        if (cycle is { HasData: true } &&
+            cycle.Status is not (Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased) &&
+            readyLevel == true && ackLevel == false &&
+            TryBeginHandshakeRecovery($"{station}.ack", maxAttempts, retryInterval, due, attempts, now))
+        {
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.PickArrivalAck,
+                Area: area,
+                ObservedAt: now,
+                ConveyorPoint: dataReady.Key.Key,
+                CycleId: cycle.CycleId,
+                RetryAttempt: attempts[$"{station}.ack"]), cancellationToken).ConfigureAwait(false);
+        }
+
+        var resetCycleId = fallbackCycleId ?? cycle?.CycleId;
+        if (resetCycleId is not Guid closingCycleId)
+        {
+            return;
+        }
+        // 2. DataAck 复位：DataReady 已撤销但确认位残留。
+        if (readyLevel == false && ackLevel == true &&
+            TryBeginHandshakeRecovery($"{station}.reset-data", maxAttempts, retryInterval, due, attempts, now))
+        {
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.ConveyorReset,
+                Code: "DataReady",
+                Area: area,
+                ObservedAt: now,
+                ConveyorPoint: dataReady.Key.Key,
+                CycleId: closingCycleId,
+                RetryAttempt: attempts[$"{station}.reset-data"]), cancellationToken).ConfigureAwait(false);
+        }
+        // 3. PickDone 复位：PickRequest 已撤销但完成位残留。
+        if (requestLevel == false && doneLevel == true &&
+            TryBeginHandshakeRecovery($"{station}.reset-pick", maxAttempts, retryInterval, due, attempts, now))
+        {
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.ConveyorReset,
+                Code: "PickRequest",
+                Area: area,
+                ObservedAt: now,
+                ConveyorPoint: pickRequest.Key.Key,
+                CycleId: closingCycleId,
+                RetryAttempt: attempts[$"{station}.reset-pick"]), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool TryBeginHandshakeRecovery(
+        string key,
+        int maxAttempts,
+        TimeSpan retryInterval,
+        Dictionary<string, DateTimeOffset> due,
+        Dictionary<string, int> attempts,
+        DateTimeOffset now)
+    {
+        var used = attempts.GetValueOrDefault(key);
+        if (used >= maxAttempts)
+        {
+            return false;
+        }
+        if (due.TryGetValue(key, out var nextDue) && now < nextDue)
+        {
+            return false;
+        }
+        attempts[key] = used + 1;
+        due[key] = now + retryInterval;
+        return true;
+    }
+
+    private static async ValueTask<bool?> ReadConveyorLevelAsync(
+        IDeviceIo deviceIo, DeviceId conveyor, DevicePoint<bool> point, CancellationToken cancellationToken)
+    {
+        var read = await deviceIo.ReadAsync(conveyor, point, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        return read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh } ? read.Value : null;
     }
 
     private static async ValueTask<bool> ReadConveyorHighAsync(
@@ -1356,6 +1573,12 @@ internal sealed class InspectionOrchestrationWorker(
         // 机械手忙碌或数据后到必须能发出可区分的重试信号。
         var pickRetryAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
         var checkpoints = provider.GetService<IConveyorCheckpointReader>();
+        // 重启/重连后保留全部检查点（含低电平）：低电平检查点携带本轮到为周期，
+        // 用于补写被旧服务器周期隔离的 DataAck/PickDone 复位指令。
+        var restoredCheckpoints = new Dictionary<string, ConveyorCheckpoint>(StringComparer.Ordinal);
+        // 握手补写重试预算：每个点位最多重试固定次数，避免持续写失败时刷出大量命令。
+        var handshakeRecoveryAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var handshakeRecoveryDue = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
 
         var traces = new Dictionary<string, (string Station, string TraceId)>(StringComparer.Ordinal);
 
@@ -1374,9 +1597,17 @@ internal sealed class InspectionOrchestrationWorker(
                     activeRequests.Clear();
                     pickStationCycles.Clear();
                     pickRetryAttempts.Clear();
+                    restoredCheckpoints.Clear();
+                    handshakeRecoveryAttempts.Clear();
+                    handshakeRecoveryDue.Clear();
                     foreach (var checkpoint in restored)
                     {
-                        if (!checkpoint.High || !keys.Any(key => key.Key == checkpoint.Point))
+                        if (!keys.Any(key => key.Key == checkpoint.Point))
+                        {
+                            continue;
+                        }
+                        restoredCheckpoints[checkpoint.Point] = checkpoint;
+                        if (!checkpoint.High)
                         {
                             continue;
                         }
@@ -1406,7 +1637,9 @@ internal sealed class InspectionOrchestrationWorker(
                     if (observation is not { } change)
                     {
                         await ReconcilePendingPickRequestsAsync(deviceIo, conveyor,
-                            activeRequests, pickStationCycles, pickRetryAttempts, stoppingToken).ConfigureAwait(false);
+                            activeRequests, pickStationCycles, pickRetryAttempts,
+                            restoredCheckpoints, handshakeRecoveryAttempts, handshakeRecoveryDue,
+                            stoppingToken).ConfigureAwait(false);
                         continue;
                     }
                     if (change.Value is not bool isTriggered || change.Quality != DeviceQuality.Good ||

@@ -528,6 +528,109 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!.Status);
     }
 
+    /// <summary>
+    /// P1：人工确认仍在抓取位时，取料任务终态、标签回退与到位周期重新等待取料必须同事务提交；
+    /// 周期版本冲突时整体回滚，避免「任务已取消但周期仍判定已消费」导致无法重新取料。
+    /// </summary>
+    [Fact]
+    public async Task Pick_failure_commit_reopens_arrival_cycle_atomically_with_task_and_label()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("BOX-STILL-AT-PICK-ATOMIC", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, Cursor(2), CancellationToken.None);
+
+        var cycleId = Guid.NewGuid();
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            flow.Id, 12m, 11m, 400m, 300m, 250m, null, Now);
+        await repository.UpsertArrivalDataAsync(cycle, CancellationToken.None);
+        var consumed = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var consumedVersion = consumed.Version;
+        consumed.MarkPickRequestConsumed(Now.AddMinutes(2));
+        await repository.UpdateArrivalCycleAsync(consumed, consumedVersion, CancellationToken.None);
+
+        var failingTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var failingLabel = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var failingCycle = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var taskVersion = failingTask.Version;
+        var labelVersion = failingLabel.Version;
+        var cycleVersion = failingCycle.Version;
+        failingTask.MarkUnknown("人工确认仍在抓取位，受理回执缺失", Now.AddMinutes(3));
+        failingTask.MarkFailed("人工确认仍在抓取位", Now.AddMinutes(3));
+        failingLabel.ReturnToRouted(Now.AddMinutes(3));
+        failingCycle.ReopenForPickRequest(Now.AddMinutes(3));
+
+        var failure = await Assert.ThrowsAsync<DomainRuleException>(() => repository.TryCommitPickFailureAsync(
+            failingTask, taskVersion,
+            failingLabel, labelVersion,
+            "人工确认仍在抓取位", Cursor(3),
+            failingCycle, cycleVersion - 1,
+            CancellationToken.None).AsTask());
+        Assert.Equal("ArrivalCycleVersionConflict", failure.Code);
+        Assert.Equal(LinePassStage.Picking,
+            (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
+        Assert.Equal(ArrivalCycleStatus.PickDispatched,
+            (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!.Status);
+
+        var retryTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var retryLabel = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var retryCycle = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var retryTaskVersion = retryTask.Version;
+        var retryLabelVersion = retryLabel.Version;
+        var retryCycleVersion = retryCycle.Version;
+        retryTask.MarkUnknown("人工确认仍在抓取位，受理回执缺失", Now.AddMinutes(4));
+        retryTask.MarkFailed("人工确认仍在抓取位", Now.AddMinutes(4));
+        retryLabel.ReturnToRouted(Now.AddMinutes(4));
+        retryCycle.ReopenForPickRequest(Now.AddMinutes(4));
+        Assert.True(await repository.TryCommitPickFailureAsync(
+            retryTask, retryTaskVersion,
+            retryLabel, retryLabelVersion,
+            "人工确认仍在抓取位", Cursor(4),
+            retryCycle, retryCycleVersion,
+            CancellationToken.None));
+
+        Assert.Equal(RobotTaskStatus.Failed,
+            (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!.Status);
+        Assert.Equal(LinePassStage.Routed,
+            (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
+        Assert.Equal(ArrivalCycleStatus.AwaitingPick,
+            (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!.Status);
+    }
+
+    /// <summary>
+    /// P0 回归：0054 迁移后真实 SQLite 必须允许到位周期从 PickDone 推进到 PickChannelReleased。
+    /// 修复前该写入会触发 CHECK constraint failed，导致机械手持箱后命令 15 无法派发。
+    /// </summary>
+    [Fact]
+    public async Task Pick_channel_released_status_persists_on_real_sqlite()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var cycleId = Guid.NewGuid();
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), "CONVEYOR-01", "Station3028.PickRequest", "3028", PalletRoute.Upper, cycleId,
+            "BOX-CHANNEL-RELEASED", 12m, 11m, 400m, 300m, 250m, null, Now);
+        await repository.UpsertArrivalDataAsync(cycle, CancellationToken.None);
+
+        var done = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var doneVersion = done.Version;
+        done.MarkPickCompleted(Now.AddMinutes(1));
+        await repository.UpdateArrivalCycleAsync(done, doneVersion, CancellationToken.None);
+
+        var releasing = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        var releasingVersion = releasing.Version;
+        releasing.MarkPickChannelReleased(Now.AddMinutes(2));
+        Assert.True(await repository.TryMarkPickChannelReleasedAsync(releasing, releasingVersion, CancellationToken.None));
+
+        var stored = (await repository.FindArrivalCycleAsync("Station3028.PickRequest", cycleId, CancellationToken.None))!;
+        Assert.Equal(ArrivalCycleStatus.PickChannelReleased, stored.Status);
+        Assert.NotNull(stored.PickDoneAt);
+    }
+
     [Fact]
     public async Task Pick_request_commit_rejects_second_pick_while_area_still_holds_a_box()
     {

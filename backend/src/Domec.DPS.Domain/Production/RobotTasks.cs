@@ -455,6 +455,26 @@ public sealed class PlaceTask
         Version++;
     }
 
+    /// <summary>
+    /// 已提交放料任务在原目标失效时终止：可证明尚未下发（无派发记录）才允许调用。
+    /// 与 <see cref="MarkFailed"/> 区分：Submitted 是「等待下发」，必须显式标记为已作废，
+    /// 否则放料恢复会反复复用失效目标，形成无法推进的恢复循环。
+    /// </summary>
+    public void MarkAbandonedBeforeDispatch(string detail, DateTimeOffset now)
+    {
+        if (Status != RobotTaskStatus.Submitted)
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PlaceTask '{Id}' is {Status}, expected Submitted.");
+        }
+        Status = RobotTaskStatus.Failed;
+        FailureDetail = detail;
+        FinishedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
     public void MarkUnknown(string detail, DateTimeOffset now)
     {
         if (Status is not (RobotTaskStatus.Submitted or RobotTaskStatus.Executing))

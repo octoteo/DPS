@@ -174,16 +174,16 @@ internal sealed class StartupReconcileWorker(
         string detail,
         CancellationToken cancellationToken)
     {
-        var existing = await recoveryRepository.FindOpenCaseForTargetAsync(targetKind, targetId, cancellationToken).ConfigureAwait(false);
-        if (existing is not null)
-        {
-            return;
-        }
-        var recoveryCase = RecoveryCase.Open(
-            Guid.NewGuid(), targetKind, targetId, barcode, reason, detail, DateTimeOffset.UtcNow);
-        await recoveryRepository.CreateCaseAsync(
-            recoveryCase,
-            NextCaseCursor(), cancellationToken).ConfigureAwait(false);
+        // 与运行期 Unknown 建案共用同一去重规则：同一目标已有 Open 工单时不再新建。
+        await RuntimeRecoveryCases.EnsureOpenCaseAsync(
+            recoveryRepository,
+            targetKind,
+            targetId,
+            barcode,
+            reason,
+            detail,
+            NextCaseCursor(),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static Task DelayAsync(CancellationToken cancellationToken) =>

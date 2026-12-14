@@ -193,6 +193,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.RoutingCompletionEvidence => await HandleRoutingCompletionEvidenceAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickRequest => await HandlePickRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickArrivalData => await HandlePickArrivalDataAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickArrivalAck => await HandlePickArrivalAckAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickAccepted => await HandlePickAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PickWritebackCompleted or InspectionSignalKinds.PickHandshakeFailed =>
@@ -1173,18 +1174,50 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             }
         }
 
-        return CommandExecutionResult.RequiresDispatch(Plan(
+        return PlanArrivalDataAck(command, stored);
+    }
+
+    /// <summary>
+    /// 重启/重连后补写数据接收确认：数据事实已在库中，但 DataAck 因旧计划被隔离或写入丢失未落到设备。
+    /// 只按已保存的到位周期重新生成确认写入，不重新提交本轮数据，也不接受无法核实的数据。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult> HandlePickArrivalAckAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(intent.ConveyorPoint) || intent.CycleId is not Guid cycleId)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var point = intent.ConveyorPoint;
+        if (!point.Contains("3028", StringComparison.Ordinal) && !point.Contains("3032", StringComparison.Ordinal))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var cycle = await inspectionRepository
+            .FindArrivalCycleAsync(ArrivalPointKeys.For(point!), cycleId, cancellationToken)
+            .ConfigureAwait(false);
+        if (cycle is null || !cycle.HasData ||
+            cycle.Status is ArrivalCycleStatus.Closed or ArrivalCycleStatus.Blocked)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return PlanArrivalDataAck(command, cycle);
+    }
+
+    private CommandExecutionResult PlanArrivalDataAck(ProductionCommand command, ConveyorArrivalCycle cycle) =>
+        CommandExecutionResult.RequiresDispatch(Plan(
             command,
             "Conveyor.ArrivalAck",
             PlcDeviceId,
             "Conveyor.V1:Operation.StationArrivalDataAck",
             JsonSerializer.Serialize(new
             {
-                barcode = stored.Barcode,
-                area = area == PalletRoute.Upper ? "Upper" : "Lower",
-                cycleId,
+                barcode = cycle.Barcode,
+                area = cycle.Area == PalletRoute.Upper ? "Upper" : "Lower",
+                cycleId = cycle.CycleId,
             }, JsonOptions)));
-    }
 
     // 取料坐标一律按「定位面标定 + 本箱规格」现场计算，生产路径不得回退固定抓取点。
     private async ValueTask<CommandExecutionResult> HandlePickRequestAsync(
@@ -1704,8 +1737,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (box is null || position is null || position.PlacementId != placeTask.PlacementId ||
             position.GlobalSequence != placeTask.GlobalSequence)
         {
-            return await RecordPlaceUnavailableAsync(
-                flow, $"放料任务的原工位或箱位已失效。请核对纸箱「{flow.Id}」的持箱状态与托盘后恢复。", cancellationToken).ConfigureAwait(false);
+            return await ReplanInvalidPlaceTaskAsync(
+                area!.Value, flow, pickTask, placeTask,
+                $"放料任务的原工位「{placeTask.PalletStationId}」或箱位 {placeTask.GlobalSequence} 已失效（可能已换托或容量变化）。",
+                command, cancellationToken).ConfigureAwait(false);
         }
         try
         {
@@ -1713,13 +1748,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             if (StoredPrecision(current.PrePlaceCoord) != placeTask.PrePlaceCoord ||
                 StoredPrecision(current.TargetCoord) != placeTask.TargetCoord)
             {
-                return await RecordPlaceUnavailableAsync(
-                    flow, $"纸箱「{flow.Id}」的原放料坐标与当前标定不一致。请核对工位标定和原任务是否已执行。", cancellationToken).ConfigureAwait(false);
+                return await ReplanInvalidPlaceTaskAsync(
+                    area!.Value, flow, pickTask, placeTask,
+                    $"原放料坐标与当前工位「{placeTask.PalletStationId}」标定不一致（可能已重新标定）。",
+                    command, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (DomainRuleException exception)
         {
-            return await RecordPlaceUnavailableAsync(flow, exception.Message, cancellationToken).ConfigureAwait(false);
+            return await ReplanInvalidPlaceTaskAsync(
+                area!.Value, flow, pickTask, placeTask, exception.Message, command, cancellationToken).ConfigureAwait(false);
         }
         // 通道准入已确认且放料任务即将下发：把到位周期推进到「通道已释放」，
         // 供重启后区分持箱已提交、回写已确认与放料已续派三个阶段。
@@ -1988,6 +2026,47 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             null, null, BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, flow.Id, "PlaceTargetUnavailable", detail),
             NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
+    }
+
+    /// <summary>
+    /// 已提交但可证明尚未下发的放料任务在原目标失效时终止，并把标签退回持箱阶段后同区重新规划。
+    /// 不终止旧任务会让恢复流程反复复用失效目标（恢复 → 准入 → 目标复核失败 → 再恢复），形成死循环；
+    /// 已派发或结果未知的放料任务仍必须人工对账，绝不进入本路径。
+    /// </summary>
+    private async ValueTask<CommandExecutionResult> ReplanInvalidPlaceTaskAsync(
+        PalletRoute area,
+        BarcodeLabel flow,
+        PickTask pickTask,
+        PlaceTask placeTask,
+        string detail,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var now = UtcNow();
+        var expectedTaskVersion = placeTask.Version;
+        var expectedFlowVersion = flow.Version;
+        placeTask.MarkAbandonedBeforeDispatch($"原放料目标已失效，任务终止并同区重新规划：{detail}", now);
+        flow.ConfirmStillHeld(now);
+        try
+        {
+            await inspectionRepository.TryCommitPlaceTaskAbandonmentAsync(
+                placeTask, expectedTaskVersion, flow, expectedFlowVersion,
+                NextCursor(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DomainRuleException conflict)
+        {
+            return await RecordPlaceUnavailableAsync(
+                flow,
+                $"纸箱「{flow.Id}」原放料任务「{placeTask.Id}」终止时状态已被并发推进（{conflict.Code}），请刷新后重新核对持箱与工位状态。",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        await inspectionRepository.TryCommitRoutingCompletionAsync(
+            null, null,
+            BuildEvent(InspectionEventKinds.PickStationReallocated, flow.Id, "PickStationReallocated",
+                $"纸箱「{flow.Id}」原放料任务「{placeTask.Id}」的目标已失效，已终止该任务并同区重新规划。原因：{detail}"),
+            NextCursor(), cancellationToken).ConfigureAwait(false);
+        return await PlanHeldBoxPlacementAsync(area, flow, pickTask, command, cancellationToken).ConfigureAwait(false);
     }
 
     // PLC 受理 Place 任务（PLZ-003）。

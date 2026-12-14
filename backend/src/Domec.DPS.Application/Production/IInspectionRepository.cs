@@ -321,10 +321,45 @@ public interface IInspectionRepository
         BarcodeLabel label, long expectedLabelVersion,
         string blockDetail, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// 终止已提交但可证明尚未下发的放料任务，并把标签从放料阶段退回持箱阶段：
+    /// 原目标失效时需要同一事务让旧任务退出，恢复流程才能同区重新规划，不会反复复用旧任务。
+    /// </summary>
+    async ValueTask<bool> TryCommitPlaceTaskAbandonmentAsync(
+        PlaceTask task, long expectedTaskVersion,
+        BarcodeLabel label, long expectedLabelVersion,
+        RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        await UpdatePlaceTaskAsync(task, expectedTaskVersion, cursor, cancellationToken).ConfigureAwait(false);
+        await UpdateBarcodeLabelSimpleAsync(label, expectedLabelVersion, cursor, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     ValueTask<bool> TryCommitPickFailureAsync(
         PickTask task, long expectedTaskVersion,
         BarcodeLabel label, long expectedLabelVersion,
         string blockDetail, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 人工确认纸箱仍在抓取位时撤销本轮取料：取料任务终态、标签回退与到位周期重新等待取料同事务提交。
+    /// 只有到位周期真正回到等待取料，PLC 持续高电平的取料请求才能重新规划命令 5。
+    /// </summary>
+    async ValueTask<bool> TryCommitPickFailureAsync(
+        PickTask task, long expectedTaskVersion,
+        BarcodeLabel label, long expectedLabelVersion,
+        string blockDetail, RuntimeEventCursor cursor,
+        ConveyorArrivalCycle? arrival, long? expectedArrivalVersion,
+        CancellationToken cancellationToken)
+    {
+        var committed = await TryCommitPickFailureAsync(
+            task, expectedTaskVersion, label, expectedLabelVersion, blockDetail, cursor, cancellationToken)
+            .ConfigureAwait(false);
+        if (committed && arrival is not null && expectedArrivalVersion is { } arrivalVersion)
+        {
+            await UpdateArrivalCycleAsync(arrival, arrivalVersion, cancellationToken).ConfigureAwait(false);
+        }
+        return committed;
+    }
 
     ValueTask<bool> MarkRobotTaskUnknownAsync(
         Guid taskId, bool isPickTask, string detail, RuntimeEventCursor cursor, CancellationToken cancellationToken);

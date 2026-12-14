@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0053", exception.Message);
+        Assert.Contains("current is 0054", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0053 schema", exception.Message);
+        Assert.Contains("does not match the required 0054 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -170,7 +170,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
         // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion）。
-        const string currentVersion = "0053";
+        const string currentVersion = "0054";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -193,8 +193,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0053）。
-            Assert.Equal(53, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0054）。
+            Assert.Equal(54, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -204,7 +204,58 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(53, rowCountAfterRemigrate);
+            Assert.Equal(54, rowCountAfterRemigrate);
+        }
+    }
+
+    /// <summary>
+    /// 0054 迁移必须在 0053 旧库上重建到位周期表的状态约束，保留历史数据并允许写入 PickChannelReleased。
+    /// 现场旧库不可能重新执行 0050 建表，因此这里把当前库降级为 0053 状态来模拟真实升级路径。
+    /// </summary>
+    [Fact]
+    public async Task MigrateAsync_0054_AllowsPickChannelReleasedAndPreservesArrivalRows()
+    {
+        var dbPath = await CreateMigratedDatabaseAsync();
+        await DowngradeArrivalCycleTableTo0053Async(dbPath);
+
+        await using var provider = CreateProvider(dbPath);
+        var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+        await migrator.ValidateAsync(CancellationToken.None);
+
+        SqliteConnection.ClearAllPools();
+        await using var connection = new SqliteConnection($"Data Source={dbPath};Cache=Shared");
+        await connection.OpenAsync();
+
+        // 历史行保留，且新状态域允许正常放料链路写入 PickChannelReleased。
+        await using (var update = connection.CreateCommand())
+        {
+            update.CommandText = """
+                UPDATE conveyor_arrival_cycles
+                SET status = 'PickChannelReleased', updated_at = updated_at, version = version + 1
+                WHERE cycle_id = 'CYCLE-0054-UPGRADE';
+                """;
+            Assert.Equal(1, await update.ExecuteNonQueryAsync());
+        }
+
+        await using (var read = connection.CreateCommand())
+        {
+            read.CommandText =
+                "SELECT status FROM conveyor_arrival_cycles WHERE cycle_id = 'CYCLE-0054-UPGRADE';";
+            Assert.Equal(
+                "PickChannelReleased",
+                Convert.ToString(await read.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+        }
+
+        // 旧状态约束中的非法状态仍必须被拒绝，重建不得放宽为无约束。
+        await using (var invalid = connection.CreateCommand())
+        {
+            invalid.CommandText = """
+                UPDATE conveyor_arrival_cycles
+                SET status = 'NotARealStatus'
+                WHERE cycle_id = 'CYCLE-0054-UPGRADE';
+                """;
+            await Assert.ThrowsAsync<SqliteException>(() => invalid.ExecuteNonQueryAsync());
         }
     }
 
@@ -251,6 +302,85 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             .MigrateAsync(CancellationToken.None);
         SqliteConnection.ClearAllPools();
         return dbPath;
+    }
+
+    /// <summary>把已迁移库降级为 0053 的旧到位周期表（状态域不含 PickChannelReleased），并删掉 0054 迁移记录。</summary>
+    private static async Task DowngradeArrivalCycleTableTo0053Async(string dbPath)
+    {
+        SqliteConnection.ClearAllPools();
+        await using var connection = new SqliteConnection($"Data Source={dbPath};Cache=Shared");
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = (SqliteTransaction)transaction;
+            insert.CommandText = """
+                INSERT OR REPLACE INTO conveyor_arrival_cycles (
+                    arrival_cycle_id, device_id, station_point, station_id, area, cycle_id, barcode,
+                    gross_weight_kg, net_weight_kg, box_length_mm, box_width_mm, box_height_mm, quality_flag,
+                    data_ready_at, data_acked_at, pick_requested_at, pick_acknowledged_at, pick_done_at,
+                    status, blocked_reason, block_detail, created_at, updated_at, version)
+                VALUES ('ARRIVAL-UPGRADE-HISTORY', 'CONVEYOR-01', 'Station3028.Arrival', '3028', 'Upper',
+                    'CYCLE-0054-UPGRADE', 'BOX-UPGRADE-0001', 12.0, 11.0, 600.0, 400.0, 300.0, NULL,
+                    '2026-12-01T00:00:00.0000000+00:00', NULL, NULL, NULL, NULL,
+                    'PickDone', NULL, NULL, '2026-12-01T00:00:00.0000000+00:00',
+                    '2026-12-01T00:00:00.0000000+00:00', 2);
+                """;
+            Assert.Equal(1, await insert.ExecuteNonQueryAsync());
+        }
+
+        await using (var rebuild = connection.CreateCommand())
+        {
+            rebuild.Transaction = (SqliteTransaction)transaction;
+            rebuild.CommandText = """
+                CREATE TABLE conveyor_arrival_cycles_old (
+                    arrival_cycle_id TEXT NOT NULL PRIMARY KEY,
+                    device_id TEXT NOT NULL,
+                    station_point TEXT NOT NULL,
+                    station_id TEXT NOT NULL,
+                    area TEXT NOT NULL CHECK (area IN ('Upper', 'Lower')),
+                    cycle_id TEXT NOT NULL,
+                    barcode TEXT NULL,
+                    gross_weight_kg REAL NULL,
+                    net_weight_kg REAL NULL,
+                    box_length_mm REAL NULL,
+                    box_width_mm REAL NULL,
+                    box_height_mm REAL NULL,
+                    quality_flag INTEGER NULL,
+                    data_ready_at TEXT NOT NULL,
+                    data_acked_at TEXT NULL,
+                    pick_requested_at TEXT NULL,
+                    pick_acknowledged_at TEXT NULL,
+                    pick_done_at TEXT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('AwaitingData', 'AwaitingPick', 'Planning', 'PickDispatched', 'PickDone', 'Closed', 'Blocked')),
+                    blocked_reason TEXT NULL,
+                    block_detail TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    version INTEGER NOT NULL CHECK (version >= 1)
+                );
+
+                INSERT INTO conveyor_arrival_cycles_old
+                SELECT * FROM conveyor_arrival_cycles;
+
+                DROP TABLE conveyor_arrival_cycles;
+
+                ALTER TABLE conveyor_arrival_cycles_old RENAME TO conveyor_arrival_cycles;
+
+                CREATE UNIQUE INDEX ux_conveyor_arrival_cycle
+                ON conveyor_arrival_cycles(station_point, cycle_id);
+                CREATE INDEX ix_conveyor_arrival_status
+                ON conveyor_arrival_cycles(status, updated_at DESC);
+                CREATE INDEX ix_conveyor_arrival_barcode
+                ON conveyor_arrival_cycles(barcode, updated_at DESC);
+
+                DELETE FROM schema_history WHERE version = '0054';
+                """;
+            await rebuild.ExecuteNonQueryAsync();
+        }
+
+        await transaction.CommitAsync();
     }
 
     private static ServiceProvider CreateProvider(string dbPath)

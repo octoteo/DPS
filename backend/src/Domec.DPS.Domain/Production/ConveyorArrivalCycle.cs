@@ -311,6 +311,31 @@ public sealed class ConveyorArrivalCycle
         Version++;
     }
 
+    /// <summary>
+    /// 人工确认纸箱仍在抓取位：撤销本轮已消费的取料请求，允许同一到位周期重新规划取料。
+    /// 仅允许从已消费但未提交持箱事实的 Planning/PickDispatched 回退；
+    /// 已提交持箱事实或已关闭的周期不得回退，必须核对现场后另行处置。
+    /// </summary>
+    public void ReopenForPickRequest(DateTimeOffset now)
+    {
+        if (Status is ArrivalCycleStatus.Planning or ArrivalCycleStatus.PickDispatched)
+        {
+            Status = ArrivalCycleStatus.AwaitingPick;
+            PickAcknowledgedAt = null;
+            UpdatedAt = now;
+            Version++;
+            return;
+        }
+        if (Status is ArrivalCycleStatus.AwaitingPick or ArrivalCycleStatus.AwaitingData)
+        {
+            // 已处于等待取料：重复通知保持幂等。
+            return;
+        }
+        throw new DomainRuleException(
+            "PickArrivalCycleNotReopenable",
+            $"抓取位到位周期「{StationId}」当前状态为「{Status}」，不能按「仍在抓取位」重新等待取料。请核对纸箱实际位置与持箱状态后重新处置。");
+    }
+
     /// <summary>命令 5 已下发并受理。</summary>
     public void MarkPickDispatched(DateTimeOffset now)
     {

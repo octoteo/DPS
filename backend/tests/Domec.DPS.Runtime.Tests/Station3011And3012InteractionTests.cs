@@ -263,6 +263,166 @@ public sealed class Station3011And3012InteractionTests
             _channel.Reader.ReadAllAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
     }
 
+    /// <summary>
+    /// P1：重启后数据已保存但 DataAck 因旧计划被隔离未落设备；PLC 持续保持 DataReady 高电平
+    /// 不会产生新边沿，订阅侧必须按已保存的到位周期重新生成接收确认。
+    /// </summary>
+    [Fact]
+    public async Task Restart_with_saved_arrival_data_reissues_data_ack_for_sustained_high_ready()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var cycleId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, cycleId, "BOX-ACK-RECOVERY", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        var checkpoint = new WritebackCheckpoint
+        {
+            Completed = true,
+            Restored =
+            [
+                new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleId),
+            ],
+        };
+        InspectionSignalIntent? ack = null;
+        var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = (submission, _) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submission.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickArrivalAck)
+                {
+                    ack = intent;
+                    submitted.TrySetResult();
+                }
+                return ValueTask.CompletedTask;
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(checkpoint).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await submitted.Task.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        Assert.NotNull(ack);
+        Assert.Equal(cycleId, ack!.CycleId);
+        Assert.Equal(ConveyorProfile.Station3028.DataReady.Key.Key, ack.ConveyorPoint);
+        Assert.NotNull(ack.RetryAttempt);
+        Assert.NotNull(ack.ObservedAt);
+    }
+
+    /// <summary>
+    /// P1：DataReady 已撤销但 DataAck 仍残留（旧复位指令被重启隔离）时，重启对账必须重新生成复位写入。
+    /// </summary>
+    [Fact]
+    public async Task Restart_with_stale_data_ack_reissues_handshake_reset()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var cycleId = Guid.NewGuid();
+        var repository = new RejectingInspectionRepository();
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataAck.Key);
+        var checkpoint = new WritebackCheckpoint
+        {
+            Completed = true,
+            Restored =
+            [
+                new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, false, cycleId),
+            ],
+        };
+        InspectionSignalIntent? reset = null;
+        var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = (submission, _) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submission.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.ConveyorReset)
+                {
+                    reset = intent;
+                    submitted.TrySetResult();
+                }
+                return ValueTask.CompletedTask;
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(checkpoint).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await submitted.Task.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        Assert.NotNull(reset);
+        Assert.Equal("DataReady", reset!.Code);
+        Assert.Equal(cycleId, reset.CycleId);
+        Assert.Equal(ConveyorProfile.Station3028.DataReady.Key.Key, reset.ConveyorPoint);
+        Assert.NotNull(reset.RetryAttempt);
+    }
+
+    /// <summary>
+    /// P1：机器人与 PLC 任务指令派发结果未知时，运行期必须立即建立恢复工单，
+    /// 且与启动对账共用去重规则（重复通知不产生第二张工单），禁止自动重发机器人动作。
+    /// </summary>
+    [Fact]
+    public async Task Unknown_robot_dispatch_creates_recovery_case_immediately_and_deduplicates()
+    {
+        var task = PickTask.Create(
+            Guid.NewGuid(), "BOX-UNKNOWN-RUNTIME", PalletRoute.Upper, "Robot1", 1,
+            SpatialPoint4D.Zero, 2, DateTimeOffset.UtcNow);
+        var repository = new RejectingInspectionRepository { PickTaskToFind = task };
+        var recovery = new RecordingRecoveryRepository();
+        using var provider = new ServiceCollection()
+            .AddSingleton<IDeviceIo>(new RecordingDeviceIo())
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IRecoveryRepository>(recovery)
+            .BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, new RecordingProductionCoordinator(),
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+        var dispatch = CreateDispatch(
+            "PalletizerRobot.V1:Operation.WritePickTask",
+            JsonSerializer.Serialize(new { taskId = task.Id }, JsonOptions));
+        var unknown = new SideEffectDispatchResult(
+            Guid.NewGuid(), dispatch.DispatchId, dispatch.EffectId, dispatch.CommandId,
+            SideEffectOutcome.DispatchedButUnknown, DateTimeOffset.UtcNow, null, "dispatch outcome unknown");
+
+        await worker.OnSideEffectCompletedAsync(dispatch, unknown, CancellationToken.None);
+        await worker.OnSideEffectCompletedAsync(dispatch, unknown, CancellationToken.None);
+
+        var created = Assert.Single(recovery.Cases);
+        Assert.Equal(RecoveryTargetKind.PickTask, created.TargetKind);
+        Assert.Equal(task.Id.ToString("D"), created.TargetId);
+        Assert.Equal("BOX-UNKNOWN-RUNTIME", created.Barcode);
+        Assert.Equal(RecoveryReason.RobotTaskUnknown, created.Reason);
+        Assert.Equal(RecoveryCaseStatus.Open, created.Status);
+    }
+
     [Fact]
     public async Task Station3011WriteScanResult_Success_WritesBarcodeGrossNetThenScanDone()
     {
@@ -1855,6 +2015,11 @@ public sealed class Station3011And3012InteractionTests
         /// <summary>前 N 次机械手占用判断返回忙：用于验证忙转闲后无需新边沿即可继续重试。</summary>
         public int BusyChecks { get; set; }
 
+        /// <summary>运行期 Unknown 建案测试：按任务 ID 返回的取料任务。</summary>
+        public PickTask? PickTaskToFind { get; set; }
+
+        public Guid LastMarkedUnknownTaskId { get; private set; }
+
         public ValueTask<ConveyorArrivalCycle?> FindArrivalCycleAsync(string stationPoint, Guid cycleId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Arrival is { } arrival &&
                 arrival.StationPoint == ArrivalPointKeys.For(stationPoint) && arrival.CycleId == cycleId ? arrival : null);
@@ -1875,7 +2040,8 @@ public sealed class Station3011And3012InteractionTests
         public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? orphanEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(PickTaskToFind?.Id == taskId ? PickTaskToFind : null);
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) =>
@@ -1890,6 +2056,64 @@ public sealed class Station3011And3012InteractionTests
         public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            LastMarkedUnknownTaskId = taskId;
+            return ValueTask.FromResult(true);
+        }
+    }
+
+    /// <summary>恢复工单建案记录替身：只实现运行期 Unknown 建案与去重所需方法。</summary>
+    private sealed class RecordingRecoveryRepository : IRecoveryRepository
+    {
+        public List<RecoveryCase> Cases { get; } = [];
+
+        public ValueTask<RecoveryCase?> FindCaseAsync(Guid caseId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Cases.FirstOrDefault(item => item.Id == caseId));
+
+        public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(
+            RecoveryTargetKind targetKind, string targetId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Cases.FirstOrDefault(item =>
+                item.TargetKind == targetKind && item.TargetId == targetId &&
+                item.Status == RecoveryCaseStatus.Open));
+
+        public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(
+            RecoveryTargetKind targetKind, string targetId, RecoveryReason reason, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Cases.FirstOrDefault(item =>
+                item.TargetKind == targetKind && item.TargetId == targetId &&
+                item.Reason == reason && item.Status == RecoveryCaseStatus.Open));
+
+        public ValueTask<IReadOnlyList<RecoveryCase>> ReadOpenCasesAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<RecoveryCase>>(
+                Cases.Where(item => item.Status == RecoveryCaseStatus.Open).ToArray());
+
+        public ValueTask<RecoveryCasePage> ReadCasesAsync(RecoveryCaseQuery query, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new RecoveryCasePage(Cases.ToArray(), 1, Cases.Count, Cases.Count));
+
+        public ValueTask CreateCaseAsync(RecoveryCase recoveryCase, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            Cases.Add(recoveryCase);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask UpdateCaseAsync(
+            RecoveryCase recoveryCase, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            var index = Cases.FindIndex(item => item.Id == recoveryCase.Id);
+            if (index >= 0)
+            {
+                Cases[index] = recoveryCase;
+            }
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<IReadOnlyList<PickTask>> ReadUnknownPickTasksAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PickTask>>([]);
+
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadUnknownPlaceTasksAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]);
+
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadStalledBarcodeLabelsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>([]);
     }
 }

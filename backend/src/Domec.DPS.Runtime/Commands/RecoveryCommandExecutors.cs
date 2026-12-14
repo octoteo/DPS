@@ -119,14 +119,37 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             {
                 throw new DomainRuleException("RecoveryVerdictMismatch", $"PickTask '{task.Id}' is {task.Status}; ConfirmedStillAtPickStation requires an unproven task.");
             }
+            // 受理回执缺失（Submitted/Executing）的任务先按「结果未知」对账，再终止；
+            // 否则 Submitted 任务无法直接进入终态，操作员确认仍在抓取位后仍无法重新取料。
+            if (task.Status is RobotTaskStatus.Submitted or RobotTaskStatus.Executing)
+            {
+                task.MarkUnknown("Recovery: 人工确认仍在抓取位，取料受理回执缺失。", UtcNow());
+            }
             task.MarkFailed("Recovery: confirmed still at pick station; task cancelled.", UtcNow());
             if (flow.LineStage == LinePassStage.Picking)
             {
                 flow.ReturnToRouted(UtcNow());
             }
+            // 到位周期可能已被本轮取料消费：必须同一事务回退到「等待取料」，
+            // 否则 PLC 持续高电平的取料请求会被判定为已消费，纸箱永远留在抓取位。
+            ConveyorArrivalCycle? reopenedCycle = null;
+            long? reopenedCycleVersion = null;
+            if (!string.IsNullOrWhiteSpace(task.ArrivalStationPoint) && task.ArrivalCycleId is Guid arrivalCycleId)
+            {
+                var cycle = await inspectionRepository
+                    .FindArrivalCycleAsync(task.ArrivalStationPoint, arrivalCycleId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (cycle is not null)
+                {
+                    reopenedCycleVersion = cycle.Version;
+                    cycle.ReopenForPickRequest(UtcNow());
+                    reopenedCycle = cycle;
+                }
+            }
             await inspectionRepository.TryCommitPickFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
-                task.FailureDetail ?? "recovered: still at pick station", NextCursor(), cancellationToken).ConfigureAwait(false);
+                task.FailureDetail ?? "recovered: still at pick station", NextCursor(),
+                reopenedCycle, reopenedCycleVersion, cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
 

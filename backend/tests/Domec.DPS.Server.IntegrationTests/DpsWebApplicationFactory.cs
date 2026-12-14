@@ -547,7 +547,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     Directory.Delete(_directory, recursive: true);
                     break;
                 }
-                catch (IOException) when (attempt < 5)
+                catch (IOException) when (attempt < 12)
                 {
                     Thread.Sleep(200 * attempt);
                     SqliteConnection.ClearAllPools();

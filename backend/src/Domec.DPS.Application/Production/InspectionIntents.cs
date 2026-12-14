@@ -22,6 +22,11 @@ public static class InspectionSignalKinds
     public const string PickDone = "PickDone";
     /// <summary>抓取位数据就绪：记录本轮输送线数据并确认接收。</summary>
     public const string PickArrivalData = "PickArrivalData";
+    /// <summary>
+    /// 抓取位数据接收确认补写：数据事实已保存，但 DataAck 因重启隔离或写入丢失未落到设备。
+    /// 只重新生成确认写入，不重新提交数据事实。
+    /// </summary>
+    public const string PickArrivalAck = "PickArrivalAck";
     public const string PlaceAccepted = "PlaceAccepted";
     public const string PlaceDone = "PlaceDone";
     /// <summary>
@@ -37,7 +42,7 @@ public static class InspectionSignalKinds
         ConveyorReset or QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
         RoutingRequest or RoutingResult or RoutingCompletionEvidence or
         PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched or
-        PickArrivalData or PickWritebackCompleted or PickHandshakeFailed;
+        PickArrivalData or PickArrivalAck or PickWritebackCompleted or PickHandshakeFailed;
 }
 
 /// <summary>
