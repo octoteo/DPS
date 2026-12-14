@@ -1217,6 +1217,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 barcode = cycle.Barcode,
                 area = cycle.Area == PalletRoute.Upper ? "Upper" : "Lower",
                 cycleId = cycle.CycleId,
+                // 设备侧身份冲突时按该点位定位周期并阻断，避免只能返回拒绝而无处置痕迹。
+                conveyorPoint = cycle.StationPoint,
             }, JsonOptions)));
 
     // 取料坐标一律按「定位面标定 + 本箱规格」现场计算，生产路径不得回退固定抓取点。

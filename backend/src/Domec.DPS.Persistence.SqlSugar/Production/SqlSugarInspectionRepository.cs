@@ -905,6 +905,28 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(exists != 0);
     }
 
+    public ValueTask<bool> HasArrivalHandshakeResetDispatchedAsync(
+        Guid cycleId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var id = cycleId.ToString("D");
+        // 只认「真正离开过 Staged 的复位记录」：Pending 或明确未派发的记录不算已复位，
+        // 否则重启后会把一条从未生效的复位当成已处理，让 PLC 的完成位永久残留。
+        var exists = database.Ado.GetInt("""
+            SELECT EXISTS (
+                SELECT 1 FROM device_outbox AS e
+                WHERE e.operation_key = 'Conveyor.V1:Operation.StationArrivalHandshakeReset'
+                  AND json_extract(e.payload_json, '$.cycleId') = @cycleId COLLATE NOCASE
+                  AND json_extract(e.payload_json, '$.scope') = 'PickRequest'
+                  AND (e.state <> 'Completed' OR e.outcome IS NOT NULL OR NOT EXISTS (
+                      SELECT 1 FROM device_dispatch_journal AS j
+                      WHERE j.effect_id = e.effect_id AND j.attempt = e.attempt_count AND j.outcome = 'NotDispatched'
+                  ))
+            )
+            """, new SugarParameter("@cycleId", id));
+        return ValueTask.FromResult(exists != 0);
+    }
+
     public ValueTask<long> TryCommitPlaceTaskAsync(
         PlaceTask task,
         BarcodeLabel flow,

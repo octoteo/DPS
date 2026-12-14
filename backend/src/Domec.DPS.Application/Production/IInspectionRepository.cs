@@ -266,6 +266,17 @@ public interface IInspectionRepository
         ValueTask.FromResult<ConveyorArrivalCycle?>(null);
 
     /// <summary>
+    /// 该到位周期的抓取位握手复位（PickRequest 范围）是否已成功派发过。
+    /// <para>
+    /// 用于区分「业务已结案」与「物理输出已复位」两个事实：周期在结案后、复位写入前
+    /// 重启时，库中已是 Closed 但 PLC 的 PickDone 可能仍为高。只有确认复位从未成功派发，
+    /// 重启对账才可以为该已结案周期重新生成复位；已派发过的不得重放，避免影响下一箱。
+    /// </para>
+    /// </summary>
+    ValueTask<bool> HasArrivalHandshakeResetDispatchedAsync(
+        Guid cycleId, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
+    /// <summary>
     /// 标记抓取位通道已释放（输送线回写与机械手请求复位均已确认）。
     /// 用于区分「持箱已提交」与「通道可复用」两个阶段，供重启后从最后可证明阶段恢复。
     /// </summary>

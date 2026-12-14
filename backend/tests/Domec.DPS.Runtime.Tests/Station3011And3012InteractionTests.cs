@@ -642,25 +642,199 @@ public sealed class Station3011And3012InteractionTests
     }
 
     /// <summary>
-    /// P1：补偿预算按「工位 + 到位周期 + 握手类型」三元组构成，
-    /// 因此同一工位换箱后必然获得全新预算；结案时按工位前缀清理。
+    /// P1：补偿预算按到位周期隔离必须由真实订阅对账流程证明。
+    /// 场景：A 箱连续多轮对账耗尽 3 次预算后结案，B 箱随后进入同一工位，
+    /// 仍必须获得自己的补写机会。若生产代码退回「按工位共享预算」，本用例会失败。
     /// </summary>
     [Fact]
-    public void HandshakeRecoveryBudget_IsKeyedByStationAndCycle()
+    public async Task HandshakeRecoveryBudget_NextCycleStillCompensatesAfterPreviousExhausted()
     {
-        var station = "3028";
-        var cycleA = Guid.NewGuid().ToString("N");
-        var cycleB = Guid.NewGuid().ToString("N");
-        var keyA = $"{station}.{cycleA}.ack";
-        var keyB = $"{station}.{cycleB}.ack";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var now = DateTimeOffset.UtcNow;
+        var cycleA = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-BUDGET-A", 12m, 11m, 600m, 400m, 300m, null, now);
+        var cycleB = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-BUDGET-B", 12m, 11m, 600m, 400m, 300m, null, now);
 
-        // 不同周期产生不同预算键：上一箱耗尽不会影响下一箱。
-        Assert.NotEqual(keyA, keyB);
-        // 两者都能被工位前缀清理识别，保证结案时释放。
-        Assert.StartsWith($"{station}.", keyA, StringComparison.Ordinal);
-        Assert.StartsWith($"{station}.", keyB, StringComparison.Ordinal);
-        Assert.Contains(cycleA, keyA, StringComparison.Ordinal);
-        Assert.DoesNotContain(cycleB, keyA, StringComparison.Ordinal);
+        // A 箱阶段：现场条码与周期一致，DataAck 恒不可读 → 每轮都满足补写条件。
+        var repository = new RejectingInspectionRepository { Arrival = cycleA };
+        var ackKey = ConveyorProfile.Station3028.DataAck.Key;
+        var io = new RecordingDeviceIo
+        {
+            BeforeReadAsync = (point, _) => point == ackKey
+                ? throw new DeviceIoException(DeviceIoFaultKind.BadQuality, "BadUserAccessDenied")
+                : Task.CompletedTask,
+        };
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-BUDGET-A";
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(new WritebackCheckpoint
+            {
+                Completed = true,
+                Restored = [new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleA.CycleId)],
+            }).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            // 跑足够久，让 A 箱把 3 次预算耗尽（间隔 5 秒）。
+            await Task.Delay(TimeSpan.FromSeconds(11), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var aAcks = coordinator.Submitted
+            .Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!)
+            .Count(intent => intent.Kind == InspectionSignalKinds.PickArrivalAck && intent.CycleId == cycleA.CycleId);
+        // A 箱受 3 次上限约束（允许等于上限，但不得无限补写）。
+        Assert.InRange(aAcks, 1, 3);
+
+        // B 箱阶段：换成新周期与新条码，重新起一个 worker，模拟同一工位下一箱。
+        repository.Arrival = cycleB;
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-BUDGET-B";
+        var coordinatorB = new RecordingProductionCoordinator();
+        using var providerB = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(new WritebackCheckpoint
+            {
+                Completed = true,
+                Restored = [new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleB.CycleId)],
+            }).BuildServiceProvider();
+        using var workerB = new InspectionOrchestrationWorker(providerB, coordinatorB,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+        using var timeoutB = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await workerB.StartAsync(timeoutB.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeoutB.Token);
+        }
+        finally
+        {
+            await workerB.StopAsync(CancellationToken.None);
+        }
+
+        var bAcks = coordinatorB.Submitted
+            .Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!)
+            .Count(intent => intent.Kind == InspectionSignalKinds.PickArrivalAck && intent.CycleId == cycleB.CycleId);
+        // 关键断言：上一箱耗尽预算不得让下一箱失去补偿能力。
+        Assert.True(bAcks > 0, "上一箱耗尽补偿预算后，下一箱仍必须能够补写确认。");
+    }
+
+    /// <summary>
+    /// P1：取料请求撤销但周期尚未结案时，运行时不得丢弃原周期关联。
+    /// 否则 PLC 在同一周期内重发请求会生成新周期，纸箱因查不到已保存数据而卡住。
+    /// </summary>
+    [Fact]
+    public async Task PickRequestDropKeepsCycle_WhenCycleNotClosed()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var now = DateTimeOffset.UtcNow;
+        // 周期仍在等待取料（未结案），且已保存整箱数据。
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-KEEP-CYCLE", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var io = new RecordingDeviceIo();
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-KEEP-CYCLE";
+        io.ConveyorSubscriptions.Enqueue([]);
+        io.ConveyorSubscriptions.Enqueue(
+        [
+            new DeviceChange(conveyor, ConveyorProfile.Station3028.PickRequest.Key, true,
+                DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1),
+            new DeviceChange(conveyor, ConveyorProfile.Station3028.PickRequest.Key, false,
+                DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1),
+            // 同一周期内 PLC 重发请求：必须复用原周期号。
+            new DeviceChange(conveyor, ConveyorProfile.Station3028.PickRequest.Key, true,
+                DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1),
+        ]);
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var requests = coordinator.Submitted
+            .Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!)
+            .Where(intent => intent.Kind == InspectionSignalKinds.PickRequest)
+            .ToArray();
+        Assert.NotEmpty(requests);
+        // 全部取料请求必须落在同一个周期上，不得因下降沿而换号。
+        var distinctCycles = requests.Select(intent => intent.CycleId).Distinct().Count();
+        Assert.Equal(1, distinctCycles);
+    }
+
+    /// <summary>
+    /// P1：现场箱号与本周期记录冲突时必须阻断周期并给出处置依据，
+    /// 不得静默跳过，也不得误写确认。
+    /// </summary>
+    [Fact]
+    public async Task IdentityConflict_BlocksCycleWithOperatorGuidance()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var now = DateTimeOffset.UtcNow;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-A-ORIGINAL", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        // 现场已是另一箱。
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-B-NEW";
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(new WritebackCheckpoint
+            {
+                Completed = true,
+                Restored = [new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycle.CycleId)],
+            }).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        // 不得补写确认。
+        Assert.DoesNotContain(coordinator.Submitted,
+            item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!.Kind
+                == InspectionSignalKinds.PickArrivalAck);
+        // 必须阻断并留下可读依据，供操作员处置。
+        Assert.Equal(ArrivalCycleStatus.Blocked, cycle.Status);
+        Assert.Equal("PickArrivalIdentityConflict", cycle.BlockedReason);
+        Assert.Contains("箱号不同", cycle.BlockDetail);
     }
 
     /// <summary>

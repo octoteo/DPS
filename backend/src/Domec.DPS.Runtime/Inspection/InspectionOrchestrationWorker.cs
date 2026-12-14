@@ -6,6 +6,7 @@ using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Commands;
@@ -1376,6 +1377,16 @@ internal sealed class InspectionOrchestrationWorker(
         var doneLevel = await TryReadWriteOnlyLevelAsync(deviceIo, conveyor, pickDone, cancellationToken).ConfigureAwait(false);
         var pickCompleted = cycle?.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
             or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased;
+        // 已结案但物理输出尚未复位的周期也必须补写：结案与复位是两个事实，
+        // 若在「已落库 Closed、复位指令尚未派发」之间重启，旧 Pending 会被隔离，
+        // 而 PLC 的 PickDone 仍为高。仅在复位从未成功派发时才纳入，已派发过的绝不重放。
+        if (!pickCompleted && cycle is not null &&
+            cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed &&
+            cycle.PickDoneAt is not null &&
+            await ArrivalResetStillPendingAsync(cycle, cancellationToken).ConfigureAwait(false))
+        {
+            pickCompleted = true;
+        }
 
         // 1. DataAck 补写：数据已保存、DataReady 仍高、确认位未被证明为高。
         if (cycle is { HasData: true } &&
@@ -1394,6 +1405,24 @@ internal sealed class InspectionOrchestrationWorker(
                 ConveyorPoint: dataReady.Key.Key,
                 CycleId: cycle.CycleId,
                 RetryAttempt: attempts[ackKey]), cancellationToken).ConfigureAwait(false);
+        }
+        else if (cycle is { HasData: true } &&
+            cycle.Status is not (Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased) &&
+            readyLevel == true && ackLevel != true &&
+            // 取料请求待处理时身份判定归取料路径：那里会用最新条码重试，
+            // 并在核对不符时以 PickBarcodeMismatch 阻断。此处抢先把周期阻断，
+            // 会让「机械手忙后重试取料」这条正常路径彻底停摆。
+            requestLevel == false &&
+            await ArrivalBarcodeConflictsAsync(deviceIo, conveyor, area, cycle, cancellationToken).ConfigureAwait(false))
+        {
+            // 仅剩数据确认、且明确箱号冲突：本周期记录的是 A 箱，现场已是 B 箱。
+            // 既不能补写确认（会误确认 B 箱数据未保存），也不能静默跳过——那样
+            // B 箱没有新的上升沿，操作员也无从得知。这里阻断周期并给出中文处置指引，
+            // 复用已有的阻断展示通道，人工核实后由新一轮上升沿重建周期。
+            await BlockArrivalForIdentityConflictAsync(cycle, cancellationToken).ConfigureAwait(false);
         }
 
         var resetCycleId = fallbackCycleId ?? cycle?.CycleId;
@@ -1431,6 +1460,193 @@ internal sealed class InspectionOrchestrationWorker(
                 CycleId: closingCycleId,
                 RetryAttempt: attempts[resetPickKey]), cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// 现场条码是否与本周期记录「明确不同」。
+    /// 只有读到新鲜、质量良好的条码且与记录不一致时才算冲突；
+    /// 读不到或质量不佳时返回 false，交由补写路径按幂等置位处理。
+    /// </summary>
+    private static async ValueTask<bool> ArrivalBarcodeConflictsAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        string area,
+        ConveyorArrivalCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(cycle.Barcode))
+        {
+            return false;
+        }
+        var isAreaB = string.Equals(area, "Lower", StringComparison.OrdinalIgnoreCase);
+        var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var live = await ReadPickStationBarcodeAsync(deviceIo, conveyor, barcodePoint, null, cancellationToken)
+            .ConfigureAwait(false);
+        return live is not null && !string.Equals(live, cycle.Barcode, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 把身份冲突的到位周期置为 Blocked 并记录中文处置依据。
+    /// 复用既有阻断展示通道（前端 PickStationBlockDetail），不新增恢复工单实体；
+    /// 重复检测时保持幂等，不重复写库。
+    /// </summary>
+    private async ValueTask BlockArrivalForIdentityConflictAsync(
+        ConveyorArrivalCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        if (InspectionRepository is not { } repository ||
+            cycle.Status == Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked)
+        {
+            return;
+        }
+        var expected = cycle.Version;
+        cycle.Block(
+            "PickArrivalIdentityConflict",
+            $"抓取位「{cycle.StationId}」本轮数据属于纸箱「{cycle.Barcode}」，但现场读到的箱号不同。" +
+            "已停止数据接收确认，避免把新箱数据误判为已接收。请核对现场实物、输送线数据与纸箱标签，" +
+            "确认后由新一轮到位重新建立周期。",
+            DateTimeOffset.UtcNow);
+        try
+        {
+            await repository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DomainRuleException)
+        {
+            // 并发推进（例如操作员已人工处置）：保持原状，下一轮对账重新判定。
+        }
+    }
+
+    /// <summary>
+    /// 已结案周期的复位是否仍需补写。要求两条同时成立：
+    /// 1) 该周期的 PickRequest 复位从未成功派发（否则重放会清掉下一箱的完成位）；
+    /// 2) 现场条码与本周期一致，或条码读不到（无法证伪时保守补写幂等复位）。
+    /// 条码明确指向另一箱时一律不补写，避免旧复位影响新周期。
+    /// </summary>
+    private async ValueTask<bool> ArrivalResetStillPendingAsync(
+        ConveyorArrivalCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        if (InspectionRepository is not { } repository)
+        {
+            return false;
+        }
+        if (await repository.HasArrivalHandshakeResetDispatchedAsync(cycle.CycleId, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            return false;
+        }
+        var deviceIo = DeviceIo;
+        if (deviceIo is null || string.IsNullOrWhiteSpace(cycle.Barcode))
+        {
+            return true;
+        }
+        var isAreaB = cycle.Area == Domec.DPS.Domain.Production.PalletRoute.Lower;
+        var conveyor = new DeviceId(options.Value.ConveyorDeviceId);
+        var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var live = await ReadPickStationBarcodeAsync(deviceIo, conveyor, barcodePoint, null, cancellationToken)
+            .ConfigureAwait(false);
+        // 读不到条码时无法证伪，按仍需补写处理（复位本身幂等）；读到且不同则不补写。
+        return live is null || string.Equals(live, cycle.Barcode, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 解析 DataReady 上升沿应归属的到位周期。
+    /// <para>
+    /// 若工位已有关联周期，先核对库中状态与现场条码：
+    /// 周期已结案、或条码与库中记录不一致（说明实物已换箱）时释放陈旧关联并新建；
+    /// 否则复用原周期，保证同一箱重发的数据请求不会生成第二个周期。
+    /// </para>
+    /// </summary>
+    private async ValueTask<Guid> ResolveOrCreateArrivalCycleAsync(
+        string station,
+        string? liveBarcode,
+        Dictionary<string, Guid> pickStationCycles,
+        Dictionary<string, int> pickRetryAttempts,
+        Dictionary<string, int> handshakeAttempts,
+        Dictionary<string, DateTimeOffset> handshakeDue,
+        CancellationToken cancellationToken)
+    {
+        if (!pickStationCycles.TryGetValue(station, out var tracked))
+        {
+            var created = Guid.NewGuid();
+            pickStationCycles[station] = created;
+            return created;
+        }
+        if (InspectionRepository is { } repository)
+        {
+            var cycle = await repository.FindArrivalCycleAsync($"Station{station}.Arrival", tracked, cancellationToken)
+                .ConfigureAwait(false);
+            // 只有「读到周期且已结案」或「读到周期且箱号明确不同」才算陈旧关联。
+            // 查不到周期说明本轮数据尚未写入（或测试/历史协议未带周期），此时必须复用原周期，
+            // 否则会把同一箱的整箱数据拆到两个周期，取料时查不到数据而卡住。
+            var stale = cycle is not null &&
+                (cycle.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                    or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
+                 || (!string.IsNullOrWhiteSpace(cycle.Barcode) && !string.IsNullOrWhiteSpace(liveBarcode) &&
+                     !string.Equals(cycle.Barcode, liveBarcode, StringComparison.OrdinalIgnoreCase)));
+            if (!stale)
+            {
+                return tracked;
+            }
+        }
+        else
+        {
+            return tracked;
+        }
+        // 陈旧关联：释放后按新箱建立周期。
+        pickStationCycles.Remove(station);
+        pickRetryAttempts.Remove(station);
+        ReleaseHandshakeBudget(station, handshakeAttempts, handshakeDue);
+        var fresh = Guid.NewGuid();
+        pickStationCycles[station] = fresh;
+        return fresh;
+    }
+
+    /// <summary>
+    /// 取料请求撤销后决定是否释放工位的运行时周期关联。
+    /// <para>
+    /// 只有数据库中本轮周期确实已结案（Closed / Blocked）才释放。仍处于等待取料、
+    /// 已派发或已完成的周期必须保留关联：PLC 可能只是撤销了本次电平（机械手忙被拒），
+    /// 随后会在同一周期内重发请求；此时若丢弃关联，下次请求会生成新周期，
+    /// 取料处理器查不到已保存的整箱数据，纸箱会退化为「等待数据」而永久卡住。
+    /// </para>
+    /// </summary>
+    private async ValueTask ReleasePickStationCycleIfClosedAsync(
+        string station,
+        Guid? cycleId,
+        Dictionary<string, Guid> pickStationCycles,
+        Dictionary<string, int> pickRetryAttempts,
+        Dictionary<string, int> handshakeAttempts,
+        Dictionary<string, DateTimeOffset> handshakeDue,
+        CancellationToken cancellationToken)
+    {
+        if (InspectionRepository is not { } repository)
+        {
+            // 无仓储（最小容器/测试替身）：保持原行为，避免内存关联泄漏。
+            pickStationCycles.Remove(station);
+            pickRetryAttempts.Remove(station);
+            ReleaseHandshakeBudget(station, handshakeAttempts, handshakeDue);
+            return;
+        }
+        var cycle = cycleId is Guid resolved
+            ? await repository.FindArrivalCycleAsync($"Station{station}.Arrival", resolved, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+        if (cycle is null)
+        {
+            // 查不到周期不能当作已结案：可能是本轮的写入尚未可见，或周期号来自历史协议。
+            // 误删关联会让随后同一周期的请求换号，风险远大于多保留一个未使用的 GUID。
+            return;
+        }
+        if (cycle.Status is not (Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
+                or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked))
+        {
+            // 周期仍未结案：保留关联与预算，等待同一周期的后续请求。
+            return;
+        }
+        pickStationCycles.Remove(station);
+        pickRetryAttempts.Remove(station);
+        ReleaseHandshakeBudget(station, handshakeAttempts, handshakeDue);
     }
 
     /// <summary>
@@ -1915,11 +2131,17 @@ internal sealed class InspectionOrchestrationWorker(
                             var isAreaB = point.StartsWith("Station3032", StringComparison.Ordinal);
                             if (isTriggered)
                             {
-                                if (!pickStationCycles.TryGetValue(station, out var arrivalCycle))
-                                {
-                                    arrivalCycle = Guid.NewGuid();
-                                    pickStationCycles[station] = arrivalCycle;
-                                }
+                                // 保留的周期可能属于上一箱（上一轮未结案但实物已换）。
+                                // 先核对现场条码：一致视为同箱重试复用，不一致则释放陈旧关联。
+                                var barcodePointForData = isAreaB
+                                    ? ConveyorProfile.Station3032.Barcode
+                                    : ConveyorProfile.Station3028.Barcode;
+                                var liveBarcode = await ReadPickStationBarcodeAsync(
+                                    deviceIo, conveyor, barcodePointForData, trace, stoppingToken).ConfigureAwait(false);
+                                var arrivalCycle = await ResolveOrCreateArrivalCycleAsync(
+                                    station, liveBarcode, pickStationCycles, pickRetryAttempts,
+                                    handshakeRecoveryAttempts, handshakeRecoveryDue, stoppingToken)
+                                    .ConfigureAwait(false);
                                 await HandleArrivalDataReadyAsync(
                                     deviceIo, conveyor, point, isAreaB ? "Lower" : "Upper",
                                     isAreaB ? "3032" : "3028", trace, arrivalCycle, stoppingToken).ConfigureAwait(false);
@@ -1967,18 +2189,24 @@ internal sealed class InspectionOrchestrationWorker(
                             else
                             {
                                 // 取料握手收尾后本轮周期才结案；下一箱必须关联新周期。
+                                var closingCycleId = pickStationCycles.TryGetValue(station, out var closingCycle)
+                                    ? closingCycle
+                                    : (Guid?)null;
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(
                                         InspectionSignalKinds.ConveyorReset,
                                         Code: "PickRequest",
                                         ConveyorPoint: point,
-                                        CycleId: pickStationCycles.TryGetValue(station, out var closingCycle) ? closingCycle : null),
+                                        CycleId: closingCycleId),
                                     stoppingToken).ConfigureAwait(false);
-                                pickStationCycles.Remove(station);
-                                pickRetryAttempts.Remove(station);
-                                // 补偿预算按周期隔离：本箱结案后释放该工位的全部握手预算，
-                                // 否则连续运行会把 3 次预算用光，后续纸箱永久失去补偿能力。
-                                ReleaseHandshakeBudget(station, handshakeRecoveryAttempts, handshakeRecoveryDue);
+                                // 请求撤销只代表本次电平结束，不代表本轮业务已结案：
+                                // 机械手忙被拒后 PLC 撤销请求时，周期仍停在等待取料并持有整箱数据。
+                                // 此时丢弃内存关联会让下一次请求生成新周期，纸箱因「查不到已有数据」
+                                // 退化为等待数据而永久卡住。必须按库中真实状态决定是否释放。
+                                await ReleasePickStationCycleIfClosedAsync(
+                                    station, closingCycleId, pickStationCycles, pickRetryAttempts,
+                                    handshakeRecoveryAttempts, handshakeRecoveryDue, stoppingToken)
+                                    .ConfigureAwait(false);
                             }
                             break;
                         }

@@ -11,6 +11,7 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
@@ -484,7 +485,8 @@ internal sealed class StationPickChannelAdmissionHandler(
 /// 该步骤必须与 DataReady 读取解耦：先落库本轮数据，再确认接收。
 /// </summary>
 internal sealed class StationArrivalDataAckHandler(
-    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+    IDeviceInteractionLogger? logger = null,
+    IInspectionRepository? inspection = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -499,7 +501,7 @@ internal sealed class StationArrivalDataAckHandler(
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<ArrivalAckWriteback>(dispatch.PayloadJson, JsonOptions)
-            ?? new ArrivalAckWriteback(null, null, null);
+            ?? new ArrivalAckWriteback(null, null, null, null);
         var isAreaB = string.Equals(payload.Area, "Lower", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(payload.Area, "B", StringComparison.OrdinalIgnoreCase);
         var stationId = isAreaB ? "3032" : "3028";
@@ -511,6 +513,31 @@ internal sealed class StationArrivalDataAckHandler(
         if (!await PickStationChannelHandshake.OwnsCurrentArrivalDataAsync(
             deviceIo, conveyorDevice, isAreaB, payload.Barcode, cancellationToken).ConfigureAwait(false))
         {
+            // 身份冲突必须留下可追溯、可处置的痕迹：把本周期阻断并给出中文指引，
+            // 复用前端已有的阻断展示通道，避免操作员只能看到「没有任何反应」。
+            if (inspection is not null && payload.CycleId is Guid cycleId)
+            {
+                var cycle = await inspection
+                    .FindArrivalCycleAsync(ArrivalPointKeys.For(payload.ConveyorPoint ?? $"Station{stationId}.PickRequest"), cycleId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (cycle is not null && cycle.Status != ArrivalCycleStatus.Blocked)
+                {
+                    var expected = cycle.Version;
+                    cycle.Block(
+                        "PickArrivalIdentityConflict",
+                        $"抓取位 {stationId} 本轮数据属于纸箱「{payload.Barcode}」，但现场读到的箱号不同。" +
+                        "已停止数据接收确认，避免把新箱数据误判为已接收。请核对现场实物与纸箱标签后重新处置。",
+                        DateTimeOffset.UtcNow);
+                    try
+                    {
+                        await inspection.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (DomainRuleException)
+                    {
+                        // 并发推进：保持原状，由编排侧下一轮对账重新判定。
+                    }
+                }
+            }
             return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
                 $"抓取位 {stationId} 当前到位箱号与本轮数据接收确认不一致（或数据请求已撤销），已停止补写确认。" +
                 "请核对现场纸箱与输送线数据后重新处置。",
@@ -539,7 +566,7 @@ internal sealed class StationArrivalDataAckHandler(
                 $"{stationId} 数据接收确认写入失败，请检查设备通信。", ackWrite.ProtocolStatus, ackWrite.FaultKind);
     }
 
-    private sealed record ArrivalAckWriteback(string? Barcode, string? Area, Guid? CycleId);
+    private sealed record ArrivalAckWriteback(string? Barcode, string? Area, Guid? CycleId, string? ConveyorPoint);
 }
 
 /// <summary>
