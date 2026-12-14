@@ -406,9 +406,7 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async orderableFinishedMaterials(
-    keyword?: string,
-  ): Promise<OrderableFinishedMaterialPageResponse> {
+  async orderableFinishedMaterials(keyword?: string): Promise<OrderableFinishedMaterialPageResponse> {
     assertQueryActive('OrderableFinishedMaterialList')
     const params = new URLSearchParams()
     if (keyword?.trim()) params.set('keyword', keyword.trim())

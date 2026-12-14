@@ -42,8 +42,9 @@ public sealed class ProductionApiTests
 
         const string path = "/api/v1/pallet-stations/C101";
         var activePalletId = await SeedActivePalletAsync(factory, "PLT-API-1210");
+        // 路线 A：工位必须在登记时就绑定托盘，否则开工会被 PalletStationPalletBindingRequired 拒绝。
         await SubmitAndWaitAsync(client, CommandTypes.StationRegister, null, null,
-            new StationConfigPayload("C101", PalletRouteDomain.ManualOrAgv, "C区", 21, true, PalletDispatchMode.Auto, null));
+            new StationConfigPayload("C101", PalletRouteDomain.ManualOrAgv, "C区", 21, true, PalletDispatchMode.Auto, null, activePalletId));
         var station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
         Assert.False(station.IsPalletPresent);
         Assert.Null(station.PlcIndex);

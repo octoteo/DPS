@@ -2,16 +2,25 @@ using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
+using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Domec.DPS.Persistence.IntegrationTests;
 
 public sealed class SqlSugarMaterialBomRepositoryTests : IAsyncLifetime
 {
+    /// <summary>与仓储一致的可序列化选项（枚举转字符串，供 JSON 列使用）。</summary>
+    private static readonly JsonSerializerOptions RecipeJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "Domec.DPS.Bom.Tests", Guid.NewGuid().ToString("N"));
 
     public Task InitializeAsync()
@@ -188,12 +197,56 @@ public sealed class SqlSugarMaterialBomRepositoryTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// 直接写入一条最小可用的已发布配方记录，仅供 <c>ReadOrderableFinishedMaterialsAsync</c>
-    /// 的 SQL 交叉校验使用；不经过完整编译流程，因此不可用于生产语义断言。
+    /// 写入一条**可被生产准入判定接受**的已发布配方：
+    /// publication_json 必须包含与 BOM 包装物料完全一致的箱规与真实垛型，
+    /// 否则 ProductionRecipeGate 会正确拒绝（这正是本次修复的核心行为）。
     /// </summary>
     private static void InsertPublishedRecipe(ServiceProvider provider, Material packaging, Material finished)
     {
         var db = provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var definition = new RecipeDefinition(
+            "RCP-ORD",
+            "可开单测试配方",
+            finished.Id,
+            packaging.Id,
+            10m,
+            [
+                new LayerPattern("A",
+                [
+                    new BoxPlacement(Guid.NewGuid(), 1, 100m, 100m, BoxRotation.Deg0, "Front"),
+                ]),
+            ],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
+
+        var dependencies = new RecipeDependencySnapshot(
+            new MaterialRevisionSnapshot(finished.Id, 1, finished.Code, finished.Name, "FinishedGoods", "Active"),
+            new PackagingMaterialRevisionSnapshot(
+                packaging.Id, 1, packaging.Code, packaging.Name, "Packaging", "Active",
+                packaging.LengthMm!.Value, packaging.WidthMm!.Value, packaging.HeightMm!.Value,
+                EnabledForPalletizing: true),
+            new CapabilityRevisionSnapshot(
+                Guid.NewGuid(), 1, 1, "Uniform",
+                0m, 5000m, 0m, 5000m, 0m, 5000m));
+
+        // 单箱单层：TotalBoxes 必须 ≥ 1，否则 Capture 会拒绝。
+        var layout = new ExpandedPalletLayout(
+            1400m, 1200m, 1, 1, packaging.HeightMm!.Value,
+            [
+                new ExpandedBoxPlacement(1, 1, "A", Guid.NewGuid(), 1, 100m, 100m, 0m, BoxRotation.Deg0, "Front"),
+            ]);
+
+        var publication = new RecipeCompilationResult(
+            layout,
+            dependencies,
+            new RecipeSiteConstraints(
+                "vacuum-gripper/v1", ["Front"], 0.75m, 500m,
+                new PalletSpecificationSnapshot("pallet-unified-r1", 1400m, 1200m, 2000m, 3000m),
+                0m),
+            RecipeGeometry.RuleSetVersion,
+            [],
+            new ProductionEligibility(ProductionEligibilityStatus.Eligible, []),
+            "test-content-hash");
+
         db.Ado.ExecuteCommand(
             """
             INSERT INTO recipe_versions (
@@ -202,12 +255,14 @@ public sealed class SqlSugarMaterialBomRepositoryTests : IAsyncLifetime
                 content_hash, published_at, eligibility_status,
                 created_by, version, created_at, updated_at, is_default)
             VALUES ($id, $recipeId, 1, 'RCP-ORD', 'RCP-ORD', '可开单测试配方', 'Published',
-                $fg, $pkg, '{}', '{}', 'test-hash', $now, 'NotEvaluated', 'tester', 1, $now, $now, 0);
+                $fg, $pkg, $definition, $publication, 'test-content-hash', $now, 'Eligible', 'tester', 1, $now, $now, 0);
             """,
             new global::SqlSugar.SugarParameter("id", Guid.NewGuid().ToString("D")),
             new global::SqlSugar.SugarParameter("recipeId", Guid.NewGuid().ToString("D")),
             new global::SqlSugar.SugarParameter("fg", finished.Id.ToString("D")),
             new global::SqlSugar.SugarParameter("pkg", packaging.Id.ToString("D")),
+            new global::SqlSugar.SugarParameter("definition", JsonSerializer.Serialize(definition, RecipeJsonOptions)),
+            new global::SqlSugar.SugarParameter("publication", JsonSerializer.Serialize(publication, RecipeJsonOptions)),
             new global::SqlSugar.SugarParameter("now", DateTimeOffset.UtcNow.ToString("O")));
     }
 

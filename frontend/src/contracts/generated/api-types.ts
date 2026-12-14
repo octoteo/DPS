@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 230
+// Schemas: 232
 
 export type paths = {
   '/api/v1/materials': {
@@ -3325,6 +3325,66 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/production-orders/orderable-materials': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          keyword?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['OrderableFinishedMaterialPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/production-orders': {
     parameters: {
       query?: never
@@ -5546,6 +5606,20 @@ export type components = {
       /** Format: date-time */
       updatedAtUtc: string
     }
+    OrderableFinishedMaterialPageResponse: {
+      items: components['schemas']['OrderableFinishedMaterialResponse'][]
+      /** Format: int32 */
+      total: number | string
+    }
+    OrderableFinishedMaterialResponse: {
+      /** Format: uuid */
+      materialId: string
+      code: string
+      name: string
+      spec: null | string
+      packagingMaterialCode: string
+      recipeCode: string
+    }
     PackagingMaterialRevisionSnapshotResponse: {
       /** Format: uuid */
       materialId: string
@@ -5706,6 +5780,8 @@ export type components = {
       heightMm: null | number | string
       /** Format: double */
       maxLoadKg: null | number | string
+      /** Format: double */
+      maxStackHeightMm: null | number | string
       notes: null | string
       /** Format: date-time */
       createdAt: string
@@ -5732,6 +5808,8 @@ export type components = {
       heightMm: null | number | string
       /** Format: double */
       maxLoadKg: null | number | string
+      /** Format: double */
+      maxStackHeightMm: null | number | string
       notes: null | string
     }
     PalletSpecificationSnapshotResponse: {
@@ -7769,6 +7847,20 @@ export type OperatingModeUpdateResponse = {
   updatedAtUtc: string
 }
 
+export type OrderableFinishedMaterialPageResponse = {
+  items: OrderableFinishedMaterialResponse[]
+  total: number | string
+}
+
+export type OrderableFinishedMaterialResponse = {
+  materialId: string
+  code: string
+  name: string
+  spec: string | null
+  packagingMaterialCode: string
+  recipeCode: string
+}
+
 export type PackagingMaterialRevisionSnapshotResponse = {
   materialId: string
   version: number | string
@@ -7888,6 +7980,7 @@ export type PalletResponse = {
   widthMm: number | string | null
   heightMm: number | string | null
   maxLoadKg: number | string | null
+  maxStackHeightMm: number | string | null
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -7907,6 +8000,7 @@ export type PalletSavePayload = {
   widthMm: number | string | null
   heightMm: number | string | null
   maxLoadKg: number | string | null
+  maxStackHeightMm: number | string | null
   notes: string | null
 }
 

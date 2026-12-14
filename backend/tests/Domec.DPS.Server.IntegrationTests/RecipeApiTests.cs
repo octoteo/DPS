@@ -263,12 +263,11 @@ public sealed class RecipeApiTests
             ["Recipes:SiteConstraints:MinimumBoxGapMm"] = "5",
             ["Recipes:SiteConstraints:MinimumSupportRatio"] = "0.8",
             ["Recipes:SiteConstraints:MaximumCenterOfMassOffsetMm"] = "500",
-            ["Recipes:SiteConstraints:PalletSpecification:Version"] = "test-pallet/2",
-            ["Recipes:SiteConstraints:PalletSpecification:UsableLengthMm"] = "1400",
-            ["Recipes:SiteConstraints:PalletSpecification:UsableWidthMm"] = "1200",
-            ["Recipes:SiteConstraints:PalletSpecification:MaximumHeightMm"] = "3000",
-            ["Recipes:SiteConstraints:PalletSpecification:MaximumLoadKg"] = "3000",
+            // 托盘规格不再来自配置节（改由托盘主数据提供），因此必须种子一个启用托盘，
+            // 否则约束源会 fail-closed 返回 Unconfigured，SITE-009 令配方保持 NotEvaluated，
+            // 间隙类阻断问题也就不会被评估出来，本用例将失去验证意义。
         });
+        await SeedActivePalletAsync(factory, 1400m, 1200m, 3000m, 3000m);
         var dependencies = await SeedDependenciesAsync(factory);
         const string user = "physical-editor";
         const string password = "Physical-Editor-Passw0rd!";
@@ -410,7 +409,7 @@ public sealed class RecipeApiTests
     }
 
     [Fact]
-    public void RecipeCompilationLoadsConfiguredSiteConstraintsWhenEnvironmentIsDevelopment()
+    public async Task RecipeCompilationLoadsConfiguredSiteConstraintsWhenEnvironmentIsDevelopment()
     {
         using var factory = new DpsWebApplicationFactory(services =>
         {
@@ -418,18 +417,60 @@ public sealed class RecipeApiTests
             services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
         }, environment: "Development");
 
-        var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Domec.DPS.Runtime.Recipes.RecipeSiteConstraintsOptions>>().Value;
+        var options = factory.Services.GetRequiredService<IOptions<Domec.DPS.Runtime.Recipes.RecipeSiteConstraintsOptions>>().Value;
         Assert.NotNull(options);
         Assert.Equal("vacuum-gripper/v1", options.GripperAndLabelRulesVersion);
         Assert.Equal(0m, options.MinimumBoxGapMm);
         Assert.Equal(0.75m, options.MinimumSupportRatio);
         Assert.Equal(500m, options.MaximumCenterOfMassOffsetMm);
-        Assert.NotNull(options.PalletSpecification);
-        Assert.Equal("pallet-1210/v1", options.PalletSpecification.Version);
-        Assert.Equal(1200m, options.PalletSpecification.UsableLengthMm);
-        Assert.Equal(1000m, options.PalletSpecification.UsableWidthMm);
-        Assert.Equal(2000m, options.PalletSpecification.MaximumHeightMm);
-        Assert.Equal(1500m, options.PalletSpecification.MaximumLoadKg);
+
+        // 托盘规格已从配置节迁出（避免两处事实源互相漂移），必须由托盘主数据提供。
+        // 因此这里断言配置不再声明托盘规格，再验证约束源确实读到了启用托盘。
+        Assert.Null(options.PalletSpecification);
+
+        await SeedActivePalletAsync(factory, 1200m, 1000m, 2000m, 1500m);
+
+        using var scope = factory.Services.CreateScope();
+        var constraints = await scope.ServiceProvider
+            .GetRequiredService<Domec.DPS.Application.Recipes.IRecipeConstraintSource>()
+            .ReadAsync(CancellationToken.None);
+
+        var pallet = constraints.PalletSpecification;
+        Assert.NotNull(pallet);
+        Assert.StartsWith("pallet-unified-r", pallet.Version, StringComparison.Ordinal);
+        Assert.Equal(1200m, pallet.UsableLengthMm);
+        Assert.Equal(1000m, pallet.UsableWidthMm);
+        Assert.Equal(2000m, pallet.MaximumHeightMm);
+        Assert.Equal(1500m, pallet.MaximumLoadKg);
+    }
+
+    /// <summary>
+    /// 种子一个启用托盘，作为配方编译的托盘基准规格（方案 C）。
+    /// </summary>
+    private static async Task SeedActivePalletAsync(
+        DpsWebApplicationFactory factory,
+        decimal lengthMm,
+        decimal widthMm,
+        decimal maxStackHeightMm,
+        decimal maxLoadKg)
+    {
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider
+            .GetRequiredService<Domec.DPS.Application.Pallets.IPalletRepository>();
+        var pallet = Domec.DPS.Domain.Pallets.Pallet.Create(
+            Guid.NewGuid(),
+            "PLT-SITE-BASE",
+            "基准托盘",
+            "A",
+            Domec.DPS.Domain.Pallets.PalletStatus.Active,
+            lengthMm,
+            widthMm,
+            150m,
+            maxLoadKg,
+            maxStackHeightMm,
+            null,
+            DateTimeOffset.UtcNow);
+        await repository.SaveAsync(pallet, null, CancellationToken.None);
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)

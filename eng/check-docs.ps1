@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 
 [CmdletBinding()]
 param()
@@ -232,7 +232,9 @@ try {
         if ($trackedFile -eq 'eng/check-docs.ps1') { continue }
         $fullPath = Join-Path $repositoryRoot $trackedFile
         if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
-        if ([System.IO.Path]::GetExtension($fullPath) -match '^\.(zip|docx|png|jpg|jpeg|gif|ico|dll|exe|pdb)$') { continue }
+        # 仅对文本文件做“退役引用”扫描；二进制格式会被 ReadAllText 误读并在被 Office 占用时抛 IOException。
+        # 之前只列了 docx 漏掉 xlsx，导致 docs 目录的现场信号交互表被 Excel 打开时直接阻断整条文档门禁。
+        if ([System.IO.Path]::GetExtension($fullPath) -match '^\.(zip|docx|doc|xlsx|xls|pptx|ppt|pdf|png|jpg|jpeg|gif|ico|dll|exe|pdb)$') { continue }
         $content = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
         foreach ($pattern in $patterns) {
             if ($content -match $pattern) { Add-DocError "${trackedFile}: retired infrastructure reference is forbidden"; break }

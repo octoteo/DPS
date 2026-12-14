@@ -17,7 +17,7 @@ canonical: false
 ```mermaid
 flowchart LR
     A["配置文件 1200×1000×2000<br/>1500kg（过时）"] --> B["托盘主数据 1400×1200<br/>码垛限高 2000<br/>3000kg（现场实测）"]
-    C["自由文本成品编码<br/>586 项不可用"] --> D["下拉 11 项<br/>均有已发布配方"]
+    C["自由文本成品编码<br/>586 项不可用"] --> D["可搜索下拉 428 项<br/>均满足真实开单链路"]
     E["isPalletPresent 无来源"] --> F["PLC 20 点自动回读"]
     G["开单需分别选托盘与工位"] --> H["工位绑定托盘<br/>选工位即带出"]
 ```
@@ -93,6 +93,33 @@ flowchart LR
 
 **依据**：原生 `<select>` 在工控触摸屏上难以快速定位；自由文本输入又会引入不存在的编码。`SearchableSelect` 只允许选中候选、支持键盘操作与模糊过滤，且不引入外部依赖。
 
+### 决策 7（审查后新增）：候选查询与开工共用同一套配方准入规则
+
+审查指出：原实现只按 SQL `MIN(r.code)` 判定，而开工还要做几何匹配、最优配方选择与箱规严格一致校验，两者不一致会造成「下拉选得到、提交被拒」与「显示的配方编码与实际采用的不同」。
+
+**修复**：提取 `ProductionRecipeGate.TryResolve` 作为单一事实来源，候选查询与开工命令均调用它：
+
+```mermaid
+flowchart TD
+    A["成品编码"] --> B["生效 BOM"]
+    B --> C["ProductionRecipeGate.TryResolve"]
+    C --> D{"几何匹配 + 最优选择 + 箱规严格相等"}
+    D -->|"通过"| E["可开单候选（含真实配方编码）"]
+    D -->|"不通过"| F["不列入候选 / 开工拒绝并给出中文原因"]
+    E --> G["开工命令同样调用 C"]
+```
+
+候选查询因此改为两阶段：SQL 粗筛（生效 BOM + 存在已发布配方）→ 内存精判（复用共享规则）。
+
+### 决策 8（审查后新增）：工位绑定的托盘是唯一权威来源
+
+审查指出：后端优先采用客户端提交的 `palletId`，可绕过工位绑定；前端切换工位时还会保留上一个工位的托盘。
+
+**修复**：
+- 后端：以 `station.Configuration.PalletId` 为唯一权威；未绑定则拒绝（`PalletStationPalletBindingRequired`），显式提交不一致则拒绝（`PalletStationPalletBindingMismatch`）。
+- 前端：取消「取第一个启用托盘」兜底；切换工位时无条件跟随绑定（未绑定即清空）；未绑定但已就绪的工位不在候选中，并明确列出工位号提示操作员。
+- 迁移：20 组绑定纳入 `0051` 迁移，不再依赖手工脚本（否则其他环境仅跑迁移会出现「20 个工位全部无法开工」）。
+
 ---
 
 ## 4. 验收条件
@@ -102,14 +129,18 @@ flowchart LR
 | AC-1 | `pallets.max_stack_height_mm` 存在且 20 条均为 2000 | SQL 查询 | PASS |
 | AC-2 | 工位表仅 20 条（`P01` 已删） | SQL 查询 | PASS |
 | AC-3 | 20 个工位 `pallet_id` 均非空且对应托盘存在 | SQL 关联查询 | PASS |
-| AC-4 | 12 个配方 `eligibility_status` 不再因 SITE-009 为 `NotEvaluated` | 重启后端后查询配方接口 | BLOCKED（接口 401，未猜测凭据；方案 C 规则已由 Domain 测试覆盖） |
-| AC-5 | `RCP-BASE-C`(1250, 1012.5) 在 1400×1200 内通过几何校验 | 配方编译结果 | 随 AC-4 一同 BLOCKED |
+| AC-4 | 12 个配方 `eligibility_status` 不再因 SITE-009 为 `NotEvaluated` | 重启后端后查询配方接口 | BLOCKED（接口 401，未猜测凭据；方案 C 规则已由 `PalletBackedRecipeConstraintSourceTests` 10 项直接实例化真实类型覆盖） |
+| AC-5 | `RCP-BASE-C`(1250, 1012.5) 在 1400×1200 内通过几何校验 | 配方编译结果 | 随 AC-4 一同 BLOCKED（几何校验逻辑本身由 Domain 测试覆盖） |
 | AC-6 | 修改任一托盘规格不一致时，配方编译 fail-closed | 手工改库验证 | 已由 `PalletBaselineRuleTests` 5 项覆盖（无直改库，避免污染现场数据） |
 | AC-7 | PLC 置位后对应工位 `is_pallet_present` 变 1 | 真实硬件 | **BLOCKED_ENVIRONMENT**（无真实 PLC，未以模拟器宣称完成） |
 | AC-8 | 成品下拉返回 **428 项**（口径与 `Pallet.StartCycle` 同源） | SQL 交叉核对 | PASS（428） |
 | AC-9 | 新建单据不再出现托盘下拉，选工位自动带出托盘 | UI 实测 | PASS（4 视口 E2E） |
 | AC-10 | 成品下拉支持输入编码或名称模糊过滤 | UI 实测 | PASS（组件测 7 项 + E2E） |
 | AC-11 | `./eng/verify.ps1 -Profile Build` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`） |
+| AC-12 | 审查 P1-01：托盘限高前后端契约闭合 | 真实 `PalletSchema` 校验 + 单测 | PASS（`pallet-contract.spec.ts` 4 项） |
+| AC-13 | 审查 P1-02：工位绑定托盘为开单唯一权威来源 | 后端拒绝 + 前端无兜底 + 迁移 0051 | PASS（`PalletStationPalletBindingRequired` / `PalletStationPalletBindingMismatch`） |
+| AC-14 | 审查 P1-03：候选查询与开单共用 `ProductionRecipeGate` | 同源类型调用 | PASS（单测 + Server 集成测试） |
+| AC-15 | `./eng/verify.ps1 -Profile Full` 通过 | 命令执行 | 待重跑确认 |
 
 ---
 
