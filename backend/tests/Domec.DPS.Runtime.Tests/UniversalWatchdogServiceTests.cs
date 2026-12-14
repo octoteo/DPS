@@ -226,7 +226,15 @@ public sealed class UniversalWatchdogServiceTests
         var universalTask = universalService.StartAsync(cts.Token);
         var facadeTask = facade.StartAsync(cts.Token);
 
-        await Task.Delay(200);
+        // 为何不用固定 Task.Delay(200)：脉冲周期 50ms，原写法依赖「200ms 内至少完成 1 次写入」这一
+        // 时序假设。Full 验证以 MaxCpuCount=4 并行跑多个测试套件，机器负载升高时首轮调度
+        // 可能被推迟，导致 CurrentHeartbeat 仍为 0（实测已发生偶发失败）。
+        // 改为条件等待，断言强度不变，仅剔除对固定等待时长的依赖。
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (facade.CurrentHeartbeat < 1 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
 
         Assert.True(facade.IsHealthy);
         Assert.Equal(0, facade.ConsecutiveFailures);

@@ -108,10 +108,23 @@ public sealed class CustomTcpDriverTests
     [Fact]
     public async Task Connect_服务器拒绝_ConnectionFailed()
     {
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        // 为何不能「探测空闲端口后关闭」：关闭后端口立即重回内核可用池，
+        // Full 验证并行跑其他测试套件时可能被重新占用，连接就会成功，
+        // 导致本用例偶发失败（实测已发生）。
+        //
+        // 改用确定性手法：保持 socket 绑定端口但不调用 Listen，
+        // 内核收到连接请求时直接回 RST，稳定得到「连接被拒」。
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         probe.Start();
         var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
+
+        // 重新绑定占位（SO_REUSEADDR 关闭时 Stop 后可立即绑定）。
+        using var occupied = new System.Net.Sockets.Socket(
+            System.Net.Sockets.AddressFamily.InterNetwork,
+            System.Net.Sockets.SocketType.Stream,
+            System.Net.Sockets.ProtocolType.Tcp);
+        occupied.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port));
 
         var driver = TcpTestKit.CreateDriver();
         var options = TcpTestKit.ConnectionOptions(port);
