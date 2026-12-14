@@ -84,24 +84,51 @@ internal sealed class PalletStartCycleCommandExecutor(
             var material = await materialRepository.FindByCodeAsync(code, cancellationToken).ConfigureAwait(false)
                 ?? throw new DomainRuleException("FinishedMaterialNotFound", $"未找到成品「{code}」，请选择有效物料。");
             var published = await RecipeRepository.ReadPublishedByPackagingMaterialAsync(bom.PackagingMaterialId, cancellationToken).ConfigureAwait(false);
-            var selected = AdaptiveRecipeResolver.SelectBestRecipe(published, bom.PackagingLengthMm, bom.PackagingWidthMm, bom.PackagingHeightMm)
-                ?? throw new DomainRuleException("PublishedRecipeRequiredForProduction", $"成品「{code}」缺少已发布的包装配方，请先检查配方管理。");
-            var recipe = RecipeProductionSnapshot.Capture(selected);
-            if (recipe.PackagingMaterialId != bom.PackagingMaterialId ||
-                recipe.PackagingMaterialLengthMm != bom.PackagingLengthMm || recipe.PackagingMaterialWidthMm != bom.PackagingWidthMm ||
-                recipe.PackagingMaterialHeightMm != bom.PackagingHeightMm)
-                throw new DomainRuleException("PublishedRecipeRequiredForProduction", $"成品「{code}」缺少箱规相符的已发布配方，请先核对包装清单与配方。");
+            // 与可开单成品候选查询共用同一套准入判定，保证「列出的必然能开工」。
+            var recipe = ProductionRecipeGate.TryResolve(
+                published,
+                bom.PackagingMaterialId,
+                bom.PackagingLengthMm,
+                bom.PackagingWidthMm,
+                bom.PackagingHeightMm,
+                out var recipeFailureCode,
+                out var recipeFailureReason);
+            if (recipe is null)
+            {
+                // 失败码原样透传：例如 RecipeRuleSetRevalidationRequired 会让操作员知道
+                // 需要重新发布配方，而不是误以为成品没有配方。
+                throw new DomainRuleException(
+                    recipeFailureCode,
+                    $"成品「{code}」无法开工：{recipeFailureReason}");
+            }
             var inFlight = await inspectionRepository.ReadInFlightBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false);
             if (inFlight.Any(label => label.ReservedPalletStationId == station.Id &&
                 (!string.Equals(label.FinishedMaterialCode, code, StringComparison.OrdinalIgnoreCase) ||
                     label.Recipe?.ContentHash != recipe.ContentHash)))
                 throw new DomainRuleException("PalletStationReserved", "工位已预占给其他来料，请等待在途纸箱完成码放。");
-            var resolvedPalletId = payload.PalletId is { } explicitId && explicitId != Guid.Empty
-                ? explicitId
-                : station.Configuration.PalletId;
+            // 路线 A（工位即托盘）：工位绑定的托盘是唯一权威来源，客户端提交的 palletId
+            // 仅作为一致性校验输入，不得用于指定其他托盘。
+            //
+            // 为何必须拒绝而不是静默忽略：若操作员在界面上看到的托盘与实际采用的托盘不同，
+            // 会直接造成「单据记在 A01、实物在 A02」的追溯断裂，且 MES 上报的托盘编码也是错的。
+            var boundPalletId = station.Configuration.PalletId;
+            if (boundPalletId is null || boundPalletId == Guid.Empty)
+            {
+                throw new DomainRuleException(
+                    "PalletStationPalletBindingRequired",
+                    $"工位「{station.Id}」尚未绑定托盘，无法开工。请在托盘管理中为工位绑定启用状态的托盘。");
+            }
+
+            if (payload.PalletId is { } explicitId && explicitId != Guid.Empty && explicitId != boundPalletId.Value)
+            {
+                throw new DomainRuleException(
+                    "PalletStationPalletBindingMismatch",
+                    $"工位「{station.Id}」已绑定托盘，不能改用其他托盘开工。请刷新工位后重试。");
+            }
+
             var palletSnapshot = palletRepository is not null
                 ? await PalletBindingHelper.RequireActivePalletSnapshotAsync(
-                    palletRepository, resolvedPalletId, cancellationToken).ConfigureAwait(false)
+                    palletRepository, boundPalletId, cancellationToken).ConfigureAwait(false)
                 : null;
             var now = TimeProvider.GetUtcNow();
             var businessDate = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

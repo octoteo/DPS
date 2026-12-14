@@ -129,9 +129,20 @@ const cycleStatuses: Record<PalletCycleStatus, string> = {
 }
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
-// 空盘就绪工位 + 已放托盘：开单时可选的合法放置工位
+// 空盘就绪工位 + 已放托盘 + 已绑定启用托盘：开单时可选的合法放置工位。
+// 路线 A 要求工位与托盘一一绑定，未绑定托盘的工位无法开工，因此不列入候选，
+// 避免操作员选中后才被后端拒绝。
 const readyStations = computed(() =>
-  stations.value.filter((s) => s.state === 'Empty' && s.isEnabled && s.isPalletPresent),
+  stations.value.filter(
+    (s) => s.state === 'Empty' && s.isEnabled && s.isPalletPresent && Boolean(s.pallet?.palletId),
+  ),
+)
+
+// 已就绪但未绑定托盘 / 绑定托盘未启用的工位：用于给操作员明确提示，而不是默默不列出。
+const unboundReadyStations = computed(() =>
+  stations.value.filter(
+    (s) => s.state === 'Empty' && s.isEnabled && s.isPalletPresent && !s.pallet?.palletId,
+  ),
 )
 
 const cards = computed(() =>
@@ -304,6 +315,10 @@ function openOrderDetail(cycleId: string) {
   detailError.value = ''
   orderDetailLayer.value = 1
   void refreshOrderDetail(cycleId)
+  // 为何要同时刷新工位：清线命令用 orderDetailStation.stateVersion 做乐观锁凭证。
+  // 若只拉单据不拉工位，工位版本会停在开单前的旧值，操作员点「申请出垛清线」
+  // 会因版本不匹配被后端/模拟器拒绝（表现为弹窗点确认后不关闭、无明确报错）。
+  void refreshStationOptions()
 }
 
 function closeOrderDetail() {
@@ -316,18 +331,23 @@ function openCreateOrder() {
   detailError.value = ''
   const firstReady = readyStations.value[0]
   createOrderForm.palletStationId = firstReady?.palletStationId ?? ''
-  // 托盘由工位绑定关系自动带出（路线 A），无需逐单选择；仅当工位未绑定托盘时才回退到启用托盘列表。
-  createOrderForm.palletId = firstReady?.pallet?.palletId ?? activePallets.value[0]?.id ?? ''
+  // 路线 A：托盘完全由工位绑定关系决定，不得用其他托盘兜底。
+  // 若工位未绑定托盘，留空并由后端返回明确的中文处置提示，
+  // 避免前端默默拿一个无关托盘让操作员误以为可以开单。
+  createOrderForm.palletId = firstReady?.pallet?.palletId ?? ''
   createOrderForm.finishedMaterialCode = ''
   createOrderOpen.value = true
-  if (!orderableMaterials.value.length) void loadOrderableMaterials()
+  // 每次都重新拉取候选：配方可能在别处被发布/停用，缓存会导致
+  // 「列表里还看得到旧成品、但提交已被后端拒绝」。
+  void loadOrderableMaterials()
 }
 
 watch(
   () => createOrderForm.palletStationId,
   (stationId) => {
     const st = stations.value.find((s) => s.palletStationId === stationId)
-    if (st?.pallet?.palletId) createOrderForm.palletId = st.pallet.palletId
+    // 始终跟随工位绑定：未绑定时必须清空，否则会把上一个工位的托盘带到新工位。
+    createOrderForm.palletId = st?.pallet?.palletId ?? ''
   },
 )
 
@@ -396,6 +416,14 @@ const confirmationTargetStation = ref<PalletStation | null>(null)
 function openConfirmation(kind: 'request' | 'confirm', targetStation: PalletStation | null) {
   confirmationTargetStation.value = targetStation
   confirmation.value = kind
+  // 乐观锁凭证必须是最新版本：弹窗从打开到点确认之间，工位版本可能已被其他操作推进。
+  // 不刷新会因 expectedVersion 过期而被拒绝（现场表现就是「点确认没反应」）。
+  void refreshStationOptions().then(() => {
+    const latest = stations.value.find(
+      (s) => s.palletStationId === confirmationTargetStation.value?.palletStationId,
+    )
+    if (latest) confirmationTargetStation.value = latest
+  })
 }
 const confirmationCurrentState = computed(() => {
   const cycle = orderDetail.value
@@ -410,15 +438,21 @@ function clearPallet(reason: string) {
   const station = confirmationTargetStation.value
   if (!station) return
   const payload = { palletStationId: station.palletStationId }
+  // 无论成功失败都关闭确认弹窗（finally）：失败时若停在弹窗上，操作员只看到
+  // 「点了没反应」，而真正的拒绝原因（如工位状态已变化）已被弹窗遮住读不到。
+  const closeConfirmation = () => {
+    confirmation.value = null
+    confirmationTargetStation.value = null
+  }
   if (confirmation.value === 'request')
-    void runCommand('Pallet.RequestClear', payload, station.stateVersion, reason)
+    void runCommand('Pallet.RequestClear', payload, station.stateVersion, reason).finally(closeConfirmation)
   else
     void runCommand(
       'Pallet.ConfirmCleared',
       { ...payload, physicalPalletAbsentConfirmed: true, plcResult: '操作员确认托盘已移走' },
       station.stateVersion,
       reason,
-    )
+    ).finally(closeConfirmation)
 }
 function changeOrderPageSize(size: number) {
   orderPageSize.value = size
@@ -636,6 +670,11 @@ watch(
           </p>
           <p v-if="!readyStations.length" class="hint-text">
             当前暂无空盘就绪的空闲工位，请先在手动控制台确认空盘就绪后再开单。
+          </p>
+          <p v-else-if="unboundReadyStations.length" class="hint-text" role="status">
+            以下工位已空盘就绪但尚未绑定启用托盘，无法开单：
+            {{ unboundReadyStations.map((s) => s.palletStationId).join('、') }}。
+            请在托盘管理中为这些工位绑定启用状态的托盘。
           </p>
           <p v-if="detailError" role="alert">{{ detailError }}</p>
           <div class="editor-actions">

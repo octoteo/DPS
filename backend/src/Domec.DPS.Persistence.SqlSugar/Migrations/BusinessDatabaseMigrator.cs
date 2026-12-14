@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0050";
+    public const string CurrentVersion = "0051";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -2319,6 +2319,7 @@ internal sealed class BusinessDatabaseMigrator(
         new("0048", "Replace production batches with station scheduling", ReadEmbeddedMigration("0048_production_management_replace_batches.sql")),
         new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
         new("0050", "Add pallet stacking height limit and retire test station P01", ReadEmbeddedMigration("0050_pallet_master_constraints.sql")),
+        new("0051", "Bind the 20 pallet stations to their pallets", ReadEmbeddedMigration("0051_pallet_station_binding.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)
