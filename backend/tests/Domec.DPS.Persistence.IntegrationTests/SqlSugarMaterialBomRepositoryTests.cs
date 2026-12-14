@@ -8,6 +8,7 @@ using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -194,6 +195,89 @@ public sealed class SqlSugarMaterialBomRepositoryTests : IAsyncLifetime
         var afterDisable = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
         Assert.Contains(afterDisable.Items, item => item.Code == "FG-ORD-1");
         Assert.DoesNotContain(afterDisable.Items, item => item.Code == "FG-ORD-2");
+    }
+
+    /// <summary>
+    /// 回归保护（对应 2026-12 现场故障）：
+    /// 当发布快照里的 packagingMaterial.materialId 与 BOM 头包装物料 ID 不一致时，
+    /// 该成品必须从可开单候选中剔除。
+    ///
+    /// 为何需要这条测试：2026-11-19 的物料导入只 UPDATE 了 recipe_versions.packaging_material_id 列，
+    /// 没同步 publication_json 内的依赖快照，导致 12 个已发布配方的快照指向已停用的原型纸箱。
+    /// ProductionRecipeGate 的严格相等校验把 428 个成品全部剔除，接口返回空数组，
+    /// 现场表现正是「成品物料无法选择」。原测试只覆盖 ID 一致的正向路径，
+    /// 无法捕获这一类回归。
+    /// </summary>
+    [Fact]
+    public async Task OrderableFinishedMaterials_ExcludesRecipeWhoseSnapshotPackagingMismatchesBom()
+    {
+        await using var provider = CreateProvider();
+        await provider.GetRequiredService<IBusinessDatabaseMigrator>().MigrateAsync(CancellationToken.None);
+
+        var matRepo = provider.GetRequiredService<IMaterialRepository>();
+        var bomRepo = provider.GetRequiredService<IMaterialBomRepository>();
+        var now = DateTimeOffset.UtcNow;
+
+        // 两个同箱规的包装物料：BOM 指向 pkgBom，快照将故意指向 pkgStale。
+        var pkgBom = CreatePkg("PKG-BOM");
+        var pkgStale = CreatePkg("PKG-STALE");
+        var fg = CreateFg("FG-DRIFT");
+        await matRepo.SaveAsync(pkgBom, null, CancellationToken.None);
+        await matRepo.SaveAsync(pkgStale, null, CancellationToken.None);
+        await matRepo.SaveAsync(fg, null, CancellationToken.None);
+
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkgBom, true, null, "tester", now);
+        await bomRepo.SaveHeaderAsync(header, null, "HeaderCreated", Cursor(30), CancellationToken.None);
+        var item = header.AddItem(Guid.NewGuid(), fg, pkgBom.Status, 100, 10m, 9m, true, null, now);
+        await bomRepo.SaveItemAsync(item, null, header, null, null, "ItemAdded", Cursor(31), CancellationToken.None);
+
+        // 快照故意指向另一个（同箱规、已停用）包装物料，复现“列已改、JSON 未改”的伤口。
+        InsertPublishedRecipe(provider, pkgStale, fg);
+
+        var afterDrift = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
+        Assert.DoesNotContain(afterDrift.Items, x => x.Code == "FG-DRIFT");
+
+        // 反向验证：把快照与列钮齐到同一个包装物料后，必须重新变为可开单。
+        // 这证明剔除确实由 ID 不一致引起，而不是管道或工位等无关因素。
+        AlignRecipeSnapshotPackaging(provider, pkgBom);
+        var afterAlign = await bomRepo.ReadOrderableFinishedMaterialsAsync(null, CancellationToken.None);
+        var hit = Assert.Single(afterAlign.Items, x => x.Code == "FG-DRIFT");
+        Assert.Equal(pkgBom.Code, hit.PackagingMaterialCode);
+    }
+
+    /// <summary>
+    /// 把测试配方的快照包装物料改为指定物料，并同步列值。
+    /// 模拟修复后的自洽状态（列与 JSON 指向同一包装物料）。
+    /// </summary>
+    private static void AlignRecipeSnapshotPackaging(ServiceProvider provider, Material packaging)
+    {
+        var db = provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var row = db.Ado.GetDataTable(
+            "SELECT recipe_version_id, definition_json, publication_json FROM recipe_versions WHERE code = 'RCP-ORD' LIMIT 1");
+        Assert.Equal(1, row.Rows.Count);
+
+        var row0 = row.Rows[0];
+        var definitionJson = Convert.ToString(row0["definition_json"], CultureInfo.InvariantCulture)!;
+        var publicationJson = Convert.ToString(row0["publication_json"], CultureInfo.InvariantCulture)!;
+
+        var definition = JsonSerializer.Deserialize<RecipeDefinition>(definitionJson, RecipeJsonOptions)!;
+        var publication = JsonSerializer.Deserialize<RecipeCompilationResult>(publicationJson, RecipeJsonOptions)!;
+
+        var alignedDefinition = definition with { PackagingMaterialId = packaging.Id };
+        var alignedDependencies = publication.Dependencies with
+        {
+            PackagingMaterial = new PackagingMaterialRevisionSnapshot(
+                packaging.Id, 1, packaging.Code, packaging.Name, "Packaging", "Active",
+                packaging.LengthMm!.Value, packaging.WidthMm!.Value, packaging.HeightMm!.Value,
+                EnabledForPalletizing: true),
+        };
+        var alignedPublication = publication with { Dependencies = alignedDependencies };
+
+        db.Ado.ExecuteCommand(
+            "UPDATE recipe_versions SET packaging_material_id = $pkg, definition_json = $def, publication_json = $pub WHERE code = 'RCP-ORD'",
+            new global::SqlSugar.SugarParameter("pkg", packaging.Id.ToString("D")),
+            new global::SqlSugar.SugarParameter("def", JsonSerializer.Serialize(alignedDefinition, RecipeJsonOptions)),
+            new global::SqlSugar.SugarParameter("pub", JsonSerializer.Serialize(alignedPublication, RecipeJsonOptions)));
     }
 
     /// <summary>

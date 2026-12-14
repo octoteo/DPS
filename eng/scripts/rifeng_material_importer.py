@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 import zipfile
 import xml.etree.ElementTree as ET
 import re
@@ -21,6 +22,62 @@ def clean_float(val):
         return float(s)
     except:
         return 0.0
+
+def _align_recipe_json(cur, rv_id, def_json, pub_json, new_fg_id, new_pkg_id,
+                       material_rows, now_iso, r_name):
+    """把配方定义与发布快照内的依赖 ID 钮齐到真实物料。
+
+    存在理由（Why）：
+      2026-11-19 的首次导入只 UPDATE 了 recipe_versions 的关系列，没有同步 JSON 快照，
+      导致 publication_json.dependencies.packagingMaterial.materialId 仍然指向已停用的原型纸箱。
+      ProductionRecipeGate.TryResolve 最后一道闸要求快照包装 ID 与物料清单包装 ID 严格相等，
+      于是 428 个可开单成品被全部剔除，接口返回空数组，前端下拉被禁用。
+
+      这里只负责把依赖 ID 与快照字段钮齐；contentHash 由 Server 端 RecipeCompiler 在重新发布时
+      重算（本脚本不伪造哈希，避免与真实编译器产生分歧）。
+    """
+    if not def_json or not pub_json:
+        print(f"    WARN 配方 '{r_name}' 缺少 definition/publication JSON，已跳过 JSON 同步")
+        return
+
+    try:
+        definition = json.loads(def_json)
+        publication = json.loads(pub_json)
+    except (TypeError, ValueError):
+        print(f"    WARN 配方 '{r_name}' 的 JSON 无法解析，已跳过 JSON 同步")
+        return
+
+    fg = material_rows.get(new_fg_id)
+    pkg = material_rows.get(new_pkg_id)
+    if fg is None or pkg is None:
+        print(f"    WARN 配方 '{r_name}' 的目标物料档案缺失，已跳过 JSON 同步")
+        return
+
+    # 1. 定义内的两个依赖 ID
+    definition['finishedMaterialId'] = new_fg_id
+    definition['packagingMaterialId'] = new_pkg_id
+
+    # 2. 发布快照内的依赖快照（字段口径同 RecipeCompilationService.Snapshot）
+    deps = publication.setdefault('dependencies', {})
+    deps['finishedMaterial'] = {
+        'materialId': fg['materialId'], 'version': fg['version'], 'code': fg['code'],
+        'name': fg['name'], 'kind': fg['kind'], 'status': fg['status'],
+    }
+    deps['packagingMaterial'] = {
+        'materialId': pkg['materialId'], 'version': pkg['version'], 'code': pkg['code'],
+        'name': pkg['name'], 'kind': pkg['kind'], 'status': pkg['status'],
+        'lengthMm': pkg['lengthMm'], 'widthMm': pkg['widthMm'], 'heightMm': pkg['heightMm'],
+        'enabledForPalletizing': pkg['enabledForPalletizing'], 'labelFace': pkg['labelFace'],
+    }
+
+    cur.execute(
+        "UPDATE recipe_versions SET definition_json = ?, publication_json = ?, updated_at = ? "
+        "WHERE recipe_version_id = ?",
+        (json.dumps(definition, ensure_ascii=False),
+         json.dumps(publication, ensure_ascii=False),
+         now_iso, rv_id))
+    print(f"    JSON 依赖快照已同步：FG {fg['code']} / PKG {pkg['code']}")
+
 
 def run_import(excel_path: str, db_path: str):
     print(f"=== Starting RiFeng Material Ingestion ===")
@@ -286,7 +343,8 @@ def run_import(excel_path: str, db_path: str):
         }
 
         # Check existing recipes and update them
-        cur.execute("SELECT recipe_version_id, packaging_material_id, finished_material_id, name FROM recipe_versions")
+        cur.execute("SELECT recipe_version_id, packaging_material_id, finished_material_id, name, "
+                    "definition_json, publication_json FROM recipe_versions")
         recipes = cur.fetchall()
         updated_recipe_count = 0
 
@@ -294,7 +352,23 @@ def run_import(excel_path: str, db_path: str):
         cur.execute("SELECT material_id, code FROM materials")
         id_to_code = {r[0]: r[1] for r in cur.fetchall()}
 
-        for rv_id, p_id, f_id, r_name in recipes:
+        # 物料完整档案，用于重建依赖快照（与 RecipeCompilationService.Snapshot 同口）。
+        cur.execute("""
+            SELECT material_id, code, name, kind, status, version,
+                   length_mm, width_mm, height_mm, enabled_for_palletizing, label_face
+            FROM materials
+        """)
+        material_rows = {
+            row[0]: {
+                'materialId': row[0], 'code': row[1], 'name': row[2], 'kind': row[3],
+                'status': row[4], 'version': row[5],
+                'lengthMm': row[6], 'widthMm': row[7], 'heightMm': row[8],
+                'enabledForPalletizing': bool(row[9]), 'labelFace': row[10],
+            }
+            for row in cur.fetchall()
+        }
+
+        for rv_id, p_id, f_id, r_name, def_json, pub_json in recipes:
             p_code = id_to_code.get(p_id, '')
             real_pkg_code = old_pkg_to_real.get(p_code)
             if real_pkg_code and real_pkg_code in pkg_guid_map:
@@ -313,6 +387,14 @@ def run_import(excel_path: str, db_path: str):
                 cur.execute(update_sql, params)
                 updated_recipe_count += 1
                 print(f"  Updated Recipe '{r_name}': Pkg {p_code} -> {real_pkg_code}, FG -> {real_fg_code}")
+
+                # 关键修复（Why）：仅在关系列上改 packaging_material_id 会把发布快照与列扯成
+                # 不一致：definition_json / publication_json 内部仍然指向旧的原型物料。
+                # ProductionRecipeGate 最后一道严格相等校验会把所有成品从可开单候选里剔除，
+                # 现场表现为「成品物料无法选择」。因此必须同步重写 JSON 内的依赖快照。
+                _align_recipe_json(
+                    cur, rv_id, def_json, pub_json,
+                    new_fg_id or f_id, new_pkg_id, material_rows, now_iso, r_name)
 
         print(f"Total recipe versions upgraded: {updated_recipe_count}")
 
