@@ -342,6 +342,48 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
+  // 单据编辑：不改堆型、不删数据，风险与开单同级，不要求近期重认证。
+  'Pallet.UpdateOrder': command(
+    PERMISSIONS.palletChange,
+    'Elevated',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  // 单据删除：不可逆，必须近期重认证 + 填写原因。
+  'Pallet.DeleteOrder': command(
+    PERMISSIONS.palletChange,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresRecentReauthentication: true,
+      requiresReason: true,
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  // 批量删除：每条自带 expectedVersion，故不要求顶层版本号。
+  'Pallet.BatchDeleteOrders': command(
+    PERMISSIONS.palletChange,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresRecentReauthentication: true,
+      requiresReason: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'Device.TestConnection': command(
     PERMISSIONS.deviceDebug,
     'Elevated',

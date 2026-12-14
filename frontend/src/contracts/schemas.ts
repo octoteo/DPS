@@ -588,6 +588,12 @@ export const PalletCycleSchema = z
     palletWidthMm: z.number().nullable().default(null),
     palletHeightMm: z.number().nullable().default(null),
     palletMaxLoadKg: z.number().nullable().default(null),
+    // 编辑与软删除相关字段。必须同步声明，否则 .strict() 校验会因
+    // 后端多出字段而整体拒绝响应（与 P1-01 托盘限高同类缺陷）。
+    remark: z.string().nullable().default(null),
+    deletedAt: timestamp.nullable().default(null),
+    deletedBy: z.string().nullable().default(null),
+    deleteReason: z.string().nullable().default(null),
   })
   .strict()
 

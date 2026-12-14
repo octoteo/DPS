@@ -77,6 +77,10 @@ internal sealed class PalletCycleEntity
     [SugarColumn(ColumnName = "clear_reason", IsNullable = true)] public string? ClearReason { get; set; }
     [SugarColumn(ColumnName = "cleared_by", IsNullable = true)] public string? ClearedBy { get; set; }
     [SugarColumn(ColumnName = "clear_device_result", IsNullable = true)] public string? ClearDeviceResult { get; set; }
+    [SugarColumn(ColumnName = "remark", IsNullable = true)] public string? Remark { get; set; }
+    [SugarColumn(ColumnName = "deleted_by", IsNullable = true)] public string? DeletedBy { get; set; }
+    [SugarColumn(ColumnName = "delete_reason", IsNullable = true)] public string? DeleteReason { get; set; }
+    [SugarColumn(ColumnName = "deleted_at", IsNullable = true)] public string? DeletedAt { get; set; }
     [SugarColumn(ColumnName = "version")] public long Version { get; set; }
     [SugarColumn(ColumnName = "started_at")] public string StartedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
@@ -113,6 +117,10 @@ internal sealed class PalletCycleEntity
         ClearReason = cycle.ClearReason,
         ClearedBy = cycle.ClearedBy,
         ClearDeviceResult = cycle.ClearDeviceResult,
+        Remark = cycle.Remark,
+        DeletedBy = cycle.DeletedBy,
+        DeleteReason = cycle.DeleteReason,
+        DeletedAt = cycle.DeletedAt?.ToString("O"),
         Version = cycle.Version,
         StartedAt = cycle.StartedAt.ToString("O"),
         UpdatedAt = cycle.UpdatedAt.ToString("O"),
@@ -175,7 +183,11 @@ internal sealed class PalletCycleEntity
             BarcodeLabelEntity.ParseNullable(ClearedAt),
             DocumentNo,
             BusinessDate,
-            palletSnapshot);
+            palletSnapshot,
+            Remark,
+            DeletedBy,
+            DeleteReason,
+            BarcodeLabelEntity.ParseNullable(DeletedAt));
     }
 }
 

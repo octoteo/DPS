@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0051";
+    public const string CurrentVersion = "0052";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -147,9 +147,10 @@ internal sealed class BusinessDatabaseMigrator(
                 "pallet_cycle_id", "pallet_station_id", "recipe_version_id",
                 "finished_material_id", "finished_material_code", "finished_material_name", "packaging_material_code",
                 "packaging_dimensions", "recipe_snapshot_json", "status", "started_by", "clear_reason",
-                "cleared_by", "clear_device_result", "version", "started_at", "updated_at", "ended_at",
-                "cleared_at", "document_no", "business_date", "pallet_id", "pallet_code", "pallet_name",
-                "pallet_dimensions", "pallet_max_load_kg",
+                "cleared_by", "clear_device_result", "remark", "deleted_by", "delete_reason", "deleted_at",
+                "version", "started_at", "updated_at", "ended_at",
+                "cleared_at", "document_no", "business_date", "pallet_id",
+                "pallet_code", "pallet_name", "pallet_dimensions", "pallet_max_load_kg",
             ],
             ["document_number_sequences"] =
             [
@@ -2320,6 +2321,7 @@ internal sealed class BusinessDatabaseMigrator(
         new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
         new("0050", "Add pallet stacking height limit and retire test station P01", ReadEmbeddedMigration("0050_pallet_master_constraints.sql")),
         new("0051", "Bind the 20 pallet stations to their pallets", ReadEmbeddedMigration("0051_pallet_station_binding.sql")),
+        new("0052", "Add production order edit and soft delete support", ReadEmbeddedMigration("0052_production_order_edit_and_delete.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

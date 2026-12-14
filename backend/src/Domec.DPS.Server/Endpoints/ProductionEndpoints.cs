@@ -146,6 +146,7 @@ internal static class ProductionEndpoints
         Guid? palletId,
         string? palletStationId,
         string? search,
+        bool? includeDeleted,
         IProductionRepository repository,
         CancellationToken cancellationToken)
     {
@@ -163,7 +164,7 @@ internal static class ProductionEndpoints
             ? Enum.Parse<DomainProduction.PalletCycleStatus>(status.Value.ToString(), ignoreCase: false)
             : null;
         var result = await repository.ReadProductionOrdersAsync(
-            new ProductionOrderQuery(number, size, businessDate, domainStatus, palletId, palletStationId, search),
+            new ProductionOrderQuery(number, size, businessDate, domainStatus, palletId, palletStationId, search, includeDeleted ?? false),
             cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(new ProductionOrderPageResponse(
@@ -485,7 +486,11 @@ internal static class ProductionContractMapper
         cycle.Pallet?.LengthMm,
         cycle.Pallet?.WidthMm,
         cycle.Pallet?.HeightMm,
-        cycle.Pallet?.MaxLoadKg);
+        cycle.Pallet?.MaxLoadKg,
+        cycle.Remark,
+        cycle.DeletedAt,
+        cycle.DeletedBy,
+        cycle.DeleteReason);
 
     private static RecipeProductionSnapshotResponse Recipe(DomainProduction.RecipeProductionSnapshot recipe, bool includeLayout = true) => new(
         recipe.RecipeVersionId,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Production;
@@ -17,7 +18,23 @@ internal sealed class SqlSugarProductionRepository(
     DatabasePalletStationTopologyProvider topology,
     IDocumentNumberGenerator? documentNumberGenerator = null) : IProductionRepository
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    /// <summary>
+    /// 与 PalletCycleEntity / RecipeVersionEntity 的序列化配置保持一致。
+    ///
+    /// 为何必须加 JsonStringEnumConverter：
+    /// recipe_snapshot_json 里的 rotation 等字段存的是枚举名字符串（如 "Deg0"）。
+    /// 若读取时没有该转换器，ToDomain 会在反序列化阶段直接抛 JsonException。
+    /// 此前的写路径都用实体自带的 options（含转换器），读路径却用这份裸 options，
+    /// 导致“写得进读不出”的不对称缺陷。
+    /// </summary>
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        return options;
+    }
 
     public ValueTask<PalletStation?> FindPalletStationAsync(
         string palletStationId,
@@ -122,6 +139,13 @@ internal sealed class SqlSugarProductionRepository(
             var statusStr = status.ToString();
             source = source.Where(entity => entity.Status == statusStr);
         }
+        else if (!query.IncludeDeleted)
+        {
+            // 未显式指定状态且不要求包含已删除 → 台账默认视图排除软删除单据。
+            // 为何放在 else 分支：若调用方显式查询 status=Deleted，必须能查到，
+            // 无条件排除会让追溯查询永远返回空。
+            source = source.Where(entity => entity.Status != "Deleted");
+        }
         if (query.PalletId is { } palletId && palletId != Guid.Empty)
         {
             var palletIdStr = palletId.ToString("D");
@@ -159,6 +183,11 @@ internal sealed class SqlSugarProductionRepository(
         {
             conditions.Add("c.status = @status");
             parameters.Add(new SugarParameter("@status", status.ToString()));
+        }
+        else if (!query.IncludeDeleted)
+        {
+            // 与 ApplyOrderFilters 保持完全一致的口径，否则箱数合计会与列表条目对不上。
+            conditions.Add("c.status <> 'Deleted'");
         }
         if (query.PalletId is { } palletId && palletId != Guid.Empty)
         {
@@ -387,6 +416,162 @@ internal sealed class SqlSugarProductionRepository(
             .OrderBy(item => item.GlobalSequence, OrderByType.Asc)
             .ToList();
         return cycle.ToDomain(placements, JsonOptions);
+    }
+
+    /// <summary>
+    /// 保存单据编辑结果（托盘改绑 / 成品变更 / 备注）。
+    ///
+    /// 为何不直接复用 PersistCycle：PersistCycle 面向「码放过程中随工位一起保存」的场景，
+    /// 需要一个已存在的工位聚合根来构造 Outbox 事件。单据编辑不涉及工位状态变更，
+    /// 但必须受 expectedVersion 乐观锁保护，否则并发编辑会覆盖对方的修改。
+    /// </summary>
+    public ValueTask UpdatePalletCycleAsync(
+        PalletCycle cycle,
+        long expectedVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = PalletCycleEntity.FromDomain(cycle, JsonOptions);
+        var updated = database.Updateable(entity)
+            .Where(current => current.PalletCycleId == entity.PalletCycleId && current.Version == expectedVersion)
+            .ExecuteCommand();
+        if (updated != 1)
+        {
+            throw new DomainRuleException(
+                "PalletCycleVersionConflict",
+                "该单据已被其他操作员修改，请刷新台账后重试。");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// 批量软删除/物理删除单据。
+    ///
+    /// 两个不可省略的步骤（Why）：
+    /// 1. 物理删除前必须先清 pallet_placements——该表对 pallet_cycles 的外键是
+    ///    onDelete=NO ACTION，先删主行会直接触发外键报错。
+    /// 2. 删除后必须复位引用该单据的工位——pallet_stations.current_cycle_id 指向单据，
+    ///    只删单据会让工位永久卡在 Active，再也无法开新单。这是最隐蔽且后果最严重的陷阱。
+    /// </summary>
+    public ValueTask BatchDeletePalletCyclesAsync(
+        IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toSoftDelete,
+        IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toPhysicalDelete,
+        string actorUserId,
+        string reason,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (toSoftDelete.Count == 0 && toPhysicalDelete.Count == 0)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var result = database.Ado.UseTran(() =>
+        {
+            foreach (var (cycle, expectedVersion) in toSoftDelete)
+            {
+                var cycleId = cycle.Id.ToString("D");
+                var updated = database.Ado.ExecuteCommand(
+                    """
+                    UPDATE pallet_cycles
+                    SET status = 'Deleted',
+                        deleted_by = @deletedBy,
+                        delete_reason = @reason,
+                        deleted_at = @now,
+                        updated_at = @now,
+                        version = version + 1
+                    WHERE pallet_cycle_id = @id AND version = @expectedVersion;
+                    """,
+                    new SugarParameter("@id", cycleId),
+                    new SugarParameter("@expectedVersion", expectedVersion),
+                    new SugarParameter("@deletedBy", actorUserId),
+                    new SugarParameter("@reason", reason),
+                    new SugarParameter("@now", now));
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleVersionConflict",
+                        $"单据「{cycle.DocumentNo}」已被其他操作员修改，请刷新台账后重试。");
+                }
+
+                // 软删除后工位不再持有有效作业，同样需要复位，否则工位无法开新单。
+                ResetStationsReferencing(cycleId, now);
+            }
+
+            foreach (var (cycle, expectedVersion) in toPhysicalDelete)
+            {
+                var cycleId = cycle.Id.ToString("D");
+
+                // 先校验版本，避免删掉别人刚改过的单据。
+                // 为何用 SELECT 而不是 GetLong：GetLong 走的是非事务连接，
+                // 在 UseTran 内部会拿到事务外的快照，导致版本判定与实际删除不一致。
+                var currentVersion = Convert.ToInt64(
+                    database.Ado.GetScalar(
+                        "SELECT version FROM pallet_cycles WHERE pallet_cycle_id = @id;",
+                        new SugarParameter("@id", cycleId)),
+                    CultureInfo.InvariantCulture);
+                if (currentVersion != expectedVersion)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleVersionConflict",
+                        $"单据「{cycle.DocumentNo}」已被其他操作员修改，请刷新台账后重试。");
+                }
+
+                // 顺序不可颠倒：先清子表，再删主表，否则触发外键约束。
+                database.Ado.ExecuteCommand(
+                    "DELETE FROM pallet_placements WHERE pallet_cycle_id = @id;",
+                    new SugarParameter("@id", cycleId));
+                var deleted = database.Ado.ExecuteCommand(
+                    "DELETE FROM pallet_cycles WHERE pallet_cycle_id = @id AND version = @expectedVersion;",
+                    new SugarParameter("@id", cycleId),
+                    new SugarParameter("@expectedVersion", expectedVersion));
+                if (deleted != 1)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleVersionConflict",
+                        $"单据「{cycle.DocumentNo}」删除时已被其他操作员修改，请刷新台账后重试。");
+                }
+
+                ResetStationsReferencing(cycleId, now);
+            }
+        });
+
+        if (result.IsSuccess)
+        {
+            topology.Invalidate();
+            return ValueTask.CompletedTask;
+        }
+        if (result.ErrorException is DomainRuleException domain)
+        {
+            throw domain;
+        }
+        throw new InvalidOperationException("单据删除事务失败，已回滚。", result.ErrorException);
+    }
+
+    /// <summary>
+    /// 将引用指定单据的工位复位为空闲。
+    ///
+    /// 保留 is_pallet_present 与 pallet_id：托盘物理上仍在工位上，
+    /// 只是不再承载任何作业。若一并清掉，操作员会看到“托盘消失”的假象。
+    /// </summary>
+    private void ResetStationsReferencing(string palletCycleId, string now)
+    {
+        database.Ado.ExecuteCommand(
+            """
+            UPDATE pallet_stations
+            SET state = 'Empty',
+                current_cycle_id = NULL,
+                blocked_reason = NULL,
+                state_version = state_version + 1,
+                updated_at = @now
+            WHERE current_cycle_id = @id;
+            """,
+            new SugarParameter("@id", palletCycleId),
+            new SugarParameter("@now", now));
     }
 
     private void PersistCycle(PalletCycle cycle)

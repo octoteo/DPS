@@ -26,6 +26,19 @@ public sealed class PalletCycle
     public string? ClearReason { get; private set; }
     public string? ClearedBy { get; private set; }
     public string? ClearDeviceResult { get; private set; }
+
+    /// <summary>操作员备注（改产原因、特殊说明等）。</summary>
+    public string? Remark { get; private set; }
+
+    /// <summary>软删除执行人；未删除时为 null。</summary>
+    public string? DeletedBy { get; private set; }
+
+    /// <summary>软删除原因；未删除时为 null。</summary>
+    public string? DeleteReason { get; private set; }
+
+    /// <summary>软删除时间；未删除时为 null。</summary>
+    public DateTimeOffset? DeletedAt { get; private set; }
+
     public long Version { get; private set; }
     public DateTimeOffset StartedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -142,6 +155,129 @@ public sealed class PalletCycle
         Version++;
     }
 
+    /// <summary>
+    /// 改绑托盘。
+    ///
+    /// 为何限制在未码放时：已放箱后改托盘会让实物所在托盘与单据记录的托盘编码不一致，
+    /// 直接造成溯洏断裂（MES 上报的托盘编码也是错的）。
+    /// </summary>
+    public void RebindPallet(PalletCyclePalletSnapshot? pallet, DateTimeOffset now)
+    {
+        if (Status == PalletCycleStatus.Deleted)
+        {
+            throw new DomainRuleException("PalletCycleDeleted",
+                "该单据已被删除，不可编辑。请刷新台账后重新选择。");
+        }
+        if (Status is not (PalletCycleStatus.Active or PalletCycleStatus.Clearing))
+        {
+            throw new DomainRuleException("PalletCycleNotEditable",
+                $"单据当前状态为「{DescribeStatus(Status)}」，不可变更托盘。仅码放中或清线中的单据可编辑。");
+        }
+        if (_placements.Count > 0)
+        {
+            throw new DomainRuleException("PalletCycleHasPlacements",
+                $"该单据已码放 {_placements.Count} 箱，无法变更托盘。如需改托请先删除本单并重新开单。");
+        }
+
+        Pallet = pallet;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 变更成品物料与配方快照。
+    ///
+    /// 为何限制在未码放时：已放箱后改配方会让已存在的箱位与新垛型冲突，
+    /// 后续机器人按新坐标码放会与实物堆叠不一致。
+    /// </summary>
+    public void ChangeMaterial(
+        PalletCycleMaterial material,
+        RecipeProductionSnapshot recipe,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (Status == PalletCycleStatus.Deleted)
+        {
+            throw new DomainRuleException("PalletCycleDeleted",
+                "该单据已被删除，不可编辑。请刷新台账后重新选择。");
+        }
+        if (Status is not (PalletCycleStatus.Active or PalletCycleStatus.Clearing))
+        {
+            throw new DomainRuleException("PalletCycleNotEditable",
+                $"单据当前状态为「{DescribeStatus(Status)}」，不可变更成品。仅码放中或清线中的单据可编辑。");
+        }
+        if (_placements.Count > 0)
+        {
+            throw new DomainRuleException("PalletCycleHasPlacements",
+                $"该单据已码放 {_placements.Count} 箱，无法变更成品。如需改产请先删除本单并重新开单。");
+        }
+
+        Material = material;
+        Recipe = recipe;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 更新操作员备注。
+    ///
+    /// 为何不限状态：备注是描述性信息，不影响垛型与追溯标识，
+    /// 即使单据已完工也允许补充说明（例如事后记录异常情况）。但已删除单据仍拒绝修改。
+    /// </summary>
+    public void UpdateRemark(string? remark, DateTimeOffset now)
+    {
+        if (Status == PalletCycleStatus.Deleted)
+        {
+            throw new DomainRuleException("PalletCycleDeleted",
+                "该单据已被删除，不可编辑。请刷新台账后重新选择。");
+        }
+
+        var normalized = string.IsNullOrWhiteSpace(remark) ? null : remark.Trim();
+        if (normalized is { Length: > 512 })
+        {
+            throw new DomainRuleException("RemarkTooLong",
+                $"备注长度不能超过 512 个字符（当前 {normalized.Length} 个）。");
+        }
+
+        Remark = normalized;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 软删除：标记为 Deleted 并记录删除人与原因，业务行保留。
+    ///
+    /// 幂等设计：已删除的单据重复调用不报错也不自增版本，
+    /// 避免批量删除时才出现的“已删除”条目引发整批回滚。
+    /// </summary>
+    public void MarkDeleted(string actorUserId, string reason, DateTimeOffset now)
+    {
+        if (Status == PalletCycleStatus.Deleted)
+        {
+            return;
+        }
+
+        DeletedBy = Required(actorUserId, "DeletedBy", 128);
+        DeleteReason = Required(reason, "DeleteReason", 512);
+        DeletedAt = now;
+        Status = PalletCycleStatus.Deleted;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>状态的中文展示名，用于拼装面向操作员的处置提示。</summary>
+    public static string DescribeStatus(PalletCycleStatus status) => status switch
+    {
+        PalletCycleStatus.Active => "码放中",
+        PalletCycleStatus.Clearing => "清线中",
+        PalletCycleStatus.Completed => "满垛完成",
+        PalletCycleStatus.ForceEnded => "提前结垛",
+        PalletCycleStatus.Terminated => "已终止",
+        PalletCycleStatus.Deleted => "已删除",
+        _ => status.ToString(),
+    };
+
     public static PalletCycle Rehydrate(
         Guid id,
         string palletStationId,
@@ -160,7 +296,11 @@ public sealed class PalletCycle
         DateTimeOffset? clearedAt,
         string? documentNo = null,
         string? businessDate = null,
-        PalletCyclePalletSnapshot? pallet = null)
+        PalletCyclePalletSnapshot? pallet = null,
+        string? remark = null,
+        string? deletedBy = null,
+        string? deleteReason = null,
+        DateTimeOffset? deletedAt = null)
     {
         var localStart = startedAt.ToLocalTime();
         var cycle = new PalletCycle
@@ -186,6 +326,10 @@ public sealed class PalletCycle
             UpdatedAt = updatedAt,
             EndedAt = endedAt,
             ClearedAt = clearedAt,
+            Remark = remark,
+            DeletedBy = deletedBy,
+            DeleteReason = deleteReason,
+            DeletedAt = deletedAt,
         };
         cycle._placements.AddRange(placements.OrderBy(item => item.GlobalSequence));
         return cycle;

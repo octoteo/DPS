@@ -44,6 +44,32 @@ public interface IProductionRepository
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken) =>
         UpdatePalletStationAsync(station, expectedStateVersion, cursor, cancellationToken);
+
+    /// <summary>
+    /// 保存单据的编辑结果（托盘改绑 / 成品变更 / 备注）。
+    ///
+    /// 提供默认实现（Why）：该接口被大量测试桩实现。若声明为抽象成员，
+    /// 每个不涉及单据编辑的测试都要补一个空方法，会制造大量与本次改动无关的噪音。
+    /// 默认抛异常而不是默默成功：真正调用到它时立即暴露“未实现”，而不是假成功。
+    /// </summary>
+    ValueTask UpdatePalletCycleAsync(
+        PalletCycle cycle,
+        long expectedVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前仓储未实现单据编辑。");
+
+    /// <summary>
+    /// 批量软删除/物理删除单据。同样提供会显式报错的默认实现。
+    /// </summary>
+    ValueTask BatchDeletePalletCyclesAsync(
+        IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toSoftDelete,
+        IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toPhysicalDelete,
+        string actorUserId,
+        string reason,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前仓储未实现单据删除。");
 }
 
 public sealed record PalletCyclePage(IReadOnlyList<PalletCycle> Items, int Page, int PageSize, int Total,
@@ -58,7 +84,15 @@ public sealed record ProductionOrderQuery(
     PalletCycleStatus? Status = null,
     Guid? PalletId = null,
     string? PalletStationId = null,
-    string? Search = null);
+    string? Search = null,
+
+    /// <summary>
+    /// 是否包含已软删除的单据。
+    ///
+    /// 默认 false：台账是操作员日常作业视图，误删的废弃单不应干扰新单识别。
+    /// 追溯场景可显式传 true 查看全部（含已删除）。
+    /// </summary>
+    bool IncludeDeleted = false);
 
 public sealed record ProductionOrderSummary(
     int TotalOrders,

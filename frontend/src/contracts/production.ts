@@ -1,7 +1,13 @@
 import type { BoxRotation } from './domain'
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
-export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+export type PalletCycleStatus =
+  | 'Active'
+  | 'Clearing'
+  | 'Completed'
+  | 'ForceEnded'
+  | 'Terminated'
+  | 'Deleted'
 
 export interface PalletPositionSnapshot {
   globalSequence: number
@@ -88,6 +94,14 @@ export interface PalletCycle {
   palletWidthMm?: number | null
   palletHeightMm?: number | null
   palletMaxLoadKg?: number | null
+  /** 操作员备注 */
+  remark?: string | null
+  /** 软删除时间；未删除为 null */
+  deletedAt?: string | null
+  /** 软删除执行人 */
+  deletedBy?: string | null
+  /** 软删除原因 */
+  deleteReason?: string | null
 }
 
 export interface ProductionOrderSummary {
@@ -113,6 +127,8 @@ export interface ProductionOrderQueryRequest {
   palletId?: string | undefined
   palletStationId?: string | undefined
   search?: string | undefined
+  /** 是否包含已软删除的单据；默认 false，台账默认视图不显示。 */
+  includeDeleted?: boolean | undefined
 }
 
 export interface CompletedMaterialTotal {

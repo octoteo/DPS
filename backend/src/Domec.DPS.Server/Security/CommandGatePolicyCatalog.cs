@@ -490,6 +490,52 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: true,
                 new HashSet<string>(["Manual"], StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+            // 单据编辑：不改堆型、不删数据，风险与开单同级。
+            // 为何不要求近期重认证：现场录错托盘/成品是高频操作，
+            // 每次都强制重认证会让操作员为了改一个备注反复输密码，反而诱发绕过行为。
+            [CommandTypes.PalletUpdateOrder] = new(
+                CommandTypes.PalletUpdateOrder,
+                Permissions.PalletChange,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
+                RequiresReason: false,
+                RequiresExpectedVersion: true,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+            // 单据删除：不可逆操作，必须近期重认证 + 填写原因。
+            // 即使软删除也要重认证：它可以被当作“逻辑删掉”的手段来掩盖误操作。
+            [CommandTypes.PalletDeleteOrder] = new(
+                CommandTypes.PalletDeleteOrder,
+                Permissions.PalletChange,
+                CommandRiskLevel.High,
+                RequiresRecentReauthentication: true,
+                RequiresReason: true,
+                RequiresExpectedVersion: true,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+            // 批量删除：每条自带 expectedVersion，故不要求顶层版本号，
+            // 否则前端需要额外拼一个无意义的聚合版本。
+            [CommandTypes.PalletBatchDeleteOrders] = new(
+                CommandTypes.PalletBatchDeleteOrders,
+                Permissions.PalletChange,
+                CommandRiskLevel.High,
+                RequiresRecentReauthentication: true,
+                RequiresReason: true,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
             // Inspection.ProcessSignal 不注册到 HTTP 门禁目录：它只允许系统编排 Worker 经
             // Runtime Coordinator 提交；HTTP 通道收到该类型直接返回 UnsupportedCommandType，
             // 这比"授予不可获得的权限"更严格地 fail-closed。

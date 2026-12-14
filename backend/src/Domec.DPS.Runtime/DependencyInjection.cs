@@ -259,6 +259,9 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, PalletStartCycleCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletRequestClearCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletUpdateOrderCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletDeleteOrderCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletBatchDeleteOrdersCommandExecutor>();
         services.AddSingleton<ICommandExecutor, InspectionProcessSignalCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RecoveryResolveTaskCommandExecutor>();
         services.AddSingleton<ICommandExecutor, ControlLeaseAcquireCommandExecutor>();

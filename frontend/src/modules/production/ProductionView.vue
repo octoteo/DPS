@@ -22,6 +22,7 @@ import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
 import { createUuid } from '@/utils/uuid'
+import { useRowSelection } from '@/composables/use-row-selection'
 
 const services = useServices()
 const runtime = useRuntimeStore()
@@ -126,6 +127,7 @@ const cycleStatuses: Record<PalletCycleStatus, string> = {
   Completed: '满垛完成',
   ForceEnded: '提前结垛',
   Terminated: '已终止',
+  Deleted: '已删除',
 }
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
@@ -172,6 +174,7 @@ const orderRows = computed(() =>
     stationId: cycle.palletStationId,
     startedAt: timeFormat.format(new Date(cycle.startedAt)),
     endedAt: cycle.endedAt ? timeFormat.format(new Date(cycle.endedAt)) : '—',
+    actions: '',
   })),
 )
 
@@ -185,7 +188,162 @@ const orderColumns: { key: keyof (typeof orderRows.value)[number]; label: string
   { key: 'stationId', label: '工位' },
   { key: 'startedAt', label: '开始时间' },
   { key: 'endedAt', label: '完工时间' },
+  { key: 'actions', label: '操作' },
 ]
+
+// ---- 台账多选与编辑/删除 ----
+// 多选状态集中由 useRowSelection 管理，翻页后旧页选中项仍保留。
+const orderSelection = useRowSelection(
+  () => orders.value,
+  (cycle) => cycle.palletCycleId,
+)
+const selectedOrderIds = orderSelection.selectedIds
+const allOrdersSelected = orderSelection.allSelected
+const someOrdersSelected = orderSelection.someSelected
+
+// 编辑弹窗
+const editOrderOpen = ref(false)
+const editOrderTarget = ref<PalletCycle | null>(null)
+const editOrderError = ref('')
+const editForm = reactive({
+  documentNo: '',
+  palletId: '',
+  finishedMaterialCode: '',
+  remark: '',
+})
+
+/** 目标单据是否已码放。已码放时仅允许改备注，否则物理垛型会与记录脱节。 */
+const editOrderHasPlacements = computed(
+  () => (editOrderTarget.value?.totalPlacedCount ?? 0) > 0,
+)
+
+// 删除确认弹窗（单条与批量共用）
+const deleteOrdersOpen = ref(false)
+const deleteOrderTargets = ref<PalletCycle[]>([])
+const deletePhysical = ref(false)
+const deleteOrdersError = ref('')
+
+const editGate = useCommandGate('Pallet.UpdateOrder', { targetStateEvidence: true })
+const deleteOrderGate = useCommandGate('Pallet.DeleteOrder', {
+  targetStateEvidence: true,
+  reason: '删除生产单据',
+})
+const batchDeleteOrdersGate = useCommandGate('Pallet.BatchDeleteOrders', {
+  targetStateEvidence: true,
+  reason: '批量删除生产单据',
+})
+
+function openEditOrder(id: string): void {
+  const cycle = orders.value.find((item) => item.palletCycleId === id)
+  if (!cycle) return
+  editOrderTarget.value = cycle
+  editOrderError.value = ''
+  editForm.documentNo = cycle.documentNo ?? ''
+  editForm.palletId = cycle.palletId ?? ''
+  editForm.finishedMaterialCode = cycle.finishedMaterialCode
+  editForm.remark = cycle.remark ?? ''
+  editOrderOpen.value = true
+  // 成品候选每次重拉：配方可能刚被发布或停用。
+  void loadOrderableMaterials()
+}
+
+async function submitEditOrder(): Promise<void> {
+  const target = editOrderTarget.value
+  if (!target) return
+  editOrderError.value = ''
+
+  const payload: Record<string, unknown> = { palletCycleId: target.palletCycleId }
+  // 仅在真正变化时携带字段，避免无意义地推到新的版本。
+  if (editForm.palletId && editForm.palletId !== (target.palletId ?? '')) {
+    payload.palletId = editForm.palletId
+  }
+  if (editForm.finishedMaterialCode.trim() !== target.finishedMaterialCode) {
+    payload.finishedMaterialCode = editForm.finishedMaterialCode.trim()
+  }
+  const nextRemark = editForm.remark.trim()
+  if (nextRemark !== (target.remark ?? '')) {
+    if (nextRemark) {
+      payload.remark = nextRemark
+    } else {
+      payload.clearRemark = true
+    }
+  }
+
+  if (Object.keys(payload).length === 1) {
+    editOrderOpen.value = false
+    return
+  }
+
+  try {
+    await submitAndReconcile(services, 'Pallet.UpdateOrder', {
+      commandId: createUuid(),
+      expectedVersion: target.version,
+      clientTimestamp: new Date().toISOString(),
+      payload,
+    })
+    editOrderOpen.value = false
+    await refreshOrders()
+    await refreshStationOptions()
+  } catch (cause) {
+    editOrderError.value = formatCommandError(cause, '保存单据修改失败，请重试。')
+  }
+}
+
+function openDeleteOrders(targets: PalletCycle[]): void {
+  if (!targets.length) return
+  deleteOrderTargets.value = targets
+  deleteOrdersError.value = ''
+  // 默认软删除：物理删除不可恢复，需操作员主动勾选。
+  deletePhysical.value = false
+  deleteOrdersOpen.value = true
+}
+
+async function submitDeleteOrders(reason: string): Promise<void> {
+  const targets = deleteOrderTargets.value
+  if (!targets.length) return
+  deleteOrdersError.value = ''
+
+  try {
+    const single = targets.length === 1 ? targets[0] : undefined
+    if (single) {
+      // 单条删除：expectedVersion 必填（RequiresExpectedVersion: true），
+      // 所以这里显式收窄为 number，而不是传 number | undefined。
+      await submitAndReconcile(services, 'Pallet.DeleteOrder', {
+        commandId: createUuid(),
+        expectedVersion: single.version,
+        clientTimestamp: new Date().toISOString(),
+        reason,
+        payload: {
+          palletCycleId: single.palletCycleId,
+          physicalDelete: deletePhysical.value,
+          reason,
+        },
+      })
+    } else {
+      await submitAndReconcile(services, 'Pallet.BatchDeleteOrders', {
+        commandId: createUuid(),
+        clientTimestamp: new Date().toISOString(),
+        reason,
+        payload: {
+          orders: targets.map((cycle) => ({
+            palletCycleId: cycle.palletCycleId,
+            expectedVersion: cycle.version,
+          })),
+          physicalDelete: deletePhysical.value,
+          reason,
+        },
+      })
+    }
+
+    deleteOrdersOpen.value = false
+    orderSelection.clear()
+    await refreshOrders()
+    // 删除在产单据会复位工位，必须重拉工位投影才能反映「可重新开单」。
+    await refreshStationOptions()
+  } catch (cause) {
+    deleteOrdersError.value = formatCommandError(cause, '删除单据失败，请重试。')
+  }
+}
 
 const orderDetailPositions = computed(
   () => orderDetail.value?.recipe.positions.filter((pos) => pos.layerNumber === orderDetailLayer.value) ?? [],
@@ -250,7 +408,7 @@ type StatusTone = 'success' | 'warning' | 'danger' | 'neutral'
  * 非正常收尾（警示色）；人为终止属于异常终结，必须使用危险色引起追溯关注。
  */
 function cycleTone(status: PalletCycleStatus): StatusTone {
-  if (status === 'Terminated') return 'danger'
+  if (status === 'Terminated' || status === 'Deleted') return 'danger'
   if (status === 'Active' || status === 'Completed') return 'success'
   return 'warning'
 }
@@ -611,6 +769,20 @@ watch(
       <p v-if="orderError" class="production-message" role="alert">
         {{ orderError }} <IndustrialButton size="compact" @click="refreshOrders">重试</IndustrialButton>
       </p>
+      <!-- 批量操作条：仅在有选中项时出现，避免常态占用垂直空间。 -->
+      <div v-if="selectedOrderIds.length" class="bulk-bar" role="status">
+        <span>已选 {{ selectedOrderIds.length }} 张单据</span>
+        <IndustrialButton
+          size="compact"
+          variant="danger"
+          :disabled="!batchDeleteOrdersGate.allowed"
+          :disabled-reason="batchDeleteOrdersGate.disabledReason"
+          @click="openDeleteOrders(orderSelection.selectedRows())"
+        >
+          批量删除
+        </IndustrialButton>
+        <IndustrialButton size="compact" @click="orderSelection.clear()">取消选择</IndustrialButton>
+      </div>
       <div v-if="!orderRows.length" class="empty-state" role="status">
         {{ loadingOrders ? '正在加载生产单据…' : '暂无数据' }}
       </div>
@@ -619,9 +791,15 @@ watch(
         class="station-table"
         label="托盘码垛单据台账"
         wrap-cells
+        selectable
+        :selected-ids="selectedOrderIds"
+        :all-selected="allOrdersSelected"
+        :some-selected="someOrdersSelected"
         :columns="orderColumns"
         :rows="orderRows"
         row-key="id"
+        @toggle-row="orderSelection.toggle"
+        @toggle-all="orderSelection.toggleAll"
       >
         <template #cell-documentNo="{ row }">
           <IndustrialButton size="dense" class="mono" @click="openOrderDetail(row.id)">
@@ -648,6 +826,22 @@ watch(
         </template>
         <template #cell-endedAt="{ row }">
           <span class="mono">{{ row.endedAt }}</span>
+        </template>
+        <template #cell-actions="{ row }">
+          <div class="row-actions">
+            <IndustrialButton size="dense" :disabled="!editGate.allowed" @click="openEditOrder(row.id)">
+              编辑
+            </IndustrialButton>
+            <IndustrialButton
+              size="dense"
+              variant="danger"
+              :disabled="!deleteOrderGate.allowed"
+              :disabled-reason="deleteOrderGate.disabledReason"
+              @click="openDeleteOrders([orders.find((c) => c.palletCycleId === row.id)!])"
+            >
+              删除
+            </IndustrialButton>
+          </div>
         </template>
       </DataTable>
       <footer class="data-card__footer">
@@ -743,6 +937,96 @@ watch(
           </div>
         </form>
       </div>
+
+      <!-- 编辑生产单据弹窗 -->
+      <div
+        v-if="editOrderOpen"
+        class="panel-backdrop"
+        :style="panelStyle"
+        data-keyboard-dismiss-on-click
+        @click.self="editOrderOpen = false"
+      >
+        <form
+          class="station-editor"
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑生产单据"
+          @submit.prevent="submitEditOrder"
+        >
+          <h2>编辑生产单据</h2>
+          <div class="station-form">
+            <label>
+              单据编号（不可修改）
+              <input :value="editForm.documentNo" disabled />
+            </label>
+            <label>
+              托盘
+              <select v-model="editForm.palletId" :disabled="editOrderHasPlacements">
+                <option value="" disabled>请选择已启用托盘</option>
+                <option v-for="p in activePallets" :key="p.id" :value="p.id">
+                  {{ p.code }} · {{ p.name }}
+                </option>
+              </select>
+            </label>
+            <label>
+              成品物料
+              <SearchableSelect
+                v-model="editForm.finishedMaterialCode"
+                :options="orderableOptions"
+                :disabled="orderableLoading || editOrderHasPlacements"
+                :empty-text="orderableLoading ? '正在加载可开单成品…' : '没有匹配的成品'"
+                :selected-label="selectedFinishedMaterialLabel"
+                aria-label="成品物料"
+              />
+            </label>
+            <label>
+              备注
+              <input v-model="editForm.remark" maxlength="512" placeholder="可填写改产原因等说明" />
+            </label>
+          </div>
+          <p v-if="editOrderHasPlacements" class="hint-text" role="status">
+            该单据已码放 {{ editOrderTarget?.totalPlacedCount }} 箱，仅可修改备注。
+            如需变更托盘或成品，请先删除本单并重新开单。
+          </p>
+          <p v-if="editOrderError" role="alert">{{ editOrderError }}</p>
+          <div class="editor-actions">
+            <IndustrialButton size="compact" :disabled="busy" @click="editOrderOpen = false">
+              取消
+            </IndustrialButton>
+            <IndustrialButton type="submit" size="compact" variant="primary" :busy="busy">
+              保存修改
+            </IndustrialButton>
+          </div>
+        </form>
+      </div>
+
+      <!-- 删除生产单据确认弹窗（单条/批量共用） -->
+      <HighRiskConfirmDialog
+        :open="deleteOrdersOpen"
+        :title="deletePhysical ? '彻底物理删除生产单据' : '软删除生产单据'"
+        :target="deleteOrderTargets.map((c) => c.documentNo || c.palletCycleId).join('、')"
+        :current-state="`${String(deleteOrderTargets.length)} 张单据`"
+        :impact="deletePhysical
+          ? '永久移除单据及其码放记录，此操作不可撤销；引用该单据的工位将被复位为空闲。'
+          : '将单据标记为已删除并保留业务行以维持追溯；引用该单据的工位将被复位为空闲。'"
+        :requires-reason="true"
+        default-reason="删除生产单据"
+        :external-error="deleteOrdersError"
+        @close="deleteOrdersOpen = false"
+        @confirm="submitDeleteOrders"
+      >
+        <label class="physical-toggle">
+          <input v-model="deletePhysical" type="checkbox" />
+          <strong>彻底物理删除（不可恢复）</strong>
+        </label>
+        <p class="hint-text">
+          {{
+            deletePhysical
+              ? '将永久移除单据及全部码放记录；若工位仍在引用该单据，将一并复位为空闲。'
+              : '仅标记为已删除，业务行保留；台账默认不再显示。'
+          }}
+        </p>
+      </HighRiskConfirmDialog>
 
       <!-- 单据详情抽屉 -->
       <div
@@ -1128,6 +1412,42 @@ dd {
 
 .editor-actions {
   justify-content: end;
+}
+
+/* 行内操作按钮组：紧凑排列，不撑宽表格列。 */
+.row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 批量操作条：与表格卡片内边距对齐。 */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  font-size: 13px;
+}
+
+/* 物理删除开关：醒目但不抢主按钮视觉。 */
+.physical-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.physical-toggle input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
 }
 
 .layout-table {

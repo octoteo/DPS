@@ -103,7 +103,11 @@ public sealed record PalletCycleResponse(
     decimal? PalletLengthMm = null,
     decimal? PalletWidthMm = null,
     decimal? PalletHeightMm = null,
-    decimal? PalletMaxLoadKg = null);
+    decimal? PalletMaxLoadKg = null,
+    string? Remark = null,
+    DateTimeOffset? DeletedAt = null,
+    string? DeletedBy = null,
+    string? DeleteReason = null);
 
 public sealed record PalletStationResponse(
     string PalletStationId,
@@ -159,6 +163,28 @@ public sealed record PalletConfirmClearedPayload(
     string PalletStationId,
     bool PhysicalPalletAbsentConfirmed,
     string PlcResult);
+
+/// <summary>
+/// 单据编辑载荷。null 表示不修改；备注用 ClearRemark 显式区分「不改」与「清空」。
+/// </summary>
+public sealed record PalletUpdateOrderPayload(
+    Guid PalletCycleId,
+    Guid? PalletId,
+    string? FinishedMaterialCode,
+    string? Remark,
+    bool ClearRemark);
+
+public sealed record PalletDeleteOrderPayload(
+    Guid PalletCycleId,
+    bool PhysicalDelete,
+    string? Reason);
+
+public sealed record PalletBatchDeleteOrderEntryPayload(Guid PalletCycleId, long ExpectedVersion);
+
+public sealed record PalletBatchDeleteOrdersPayload(
+    IReadOnlyList<PalletBatchDeleteOrderEntryPayload> Orders,
+    bool PhysicalDelete,
+    string? Reason);
 
 public sealed record PalletStationChanged(
     string PalletStationId,

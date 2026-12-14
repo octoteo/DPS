@@ -20,6 +20,14 @@ public enum PalletCycleStatus
     Completed,
     ForceEnded,
     Terminated,
+
+    /// <summary>
+    /// 软删除：业务行保留以维持追溯，但不再参与生产统计与台账默认视图。
+    ///
+    /// 存在理由（Why）：生产单据是追溯链条上的事实，物理删除会丢失“曾有这笔作业”的证据。
+    /// 软删除让操作员能清理误开的废弃单，同时保住被删除人/时间/原因的可审计事实。
+    /// </summary>
+    Deleted,
 }
 
 public enum LabelSource

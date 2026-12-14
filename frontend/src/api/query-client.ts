@@ -494,6 +494,8 @@ export class QueryClient implements QueryPort {
     if (request.palletId?.trim()) params.set('palletId', request.palletId.trim())
     if (request.palletStationId?.trim()) params.set('palletStationId', request.palletStationId.trim())
     if (request.search?.trim()) params.set('search', request.search.trim())
+    // 仅当显式要求时才传，避免默认视图多带一个无意义参数。
+    if (request.includeDeleted) params.set('includeDeleted', 'true')
     return await this.http.request(
       `/api/v1/production-orders?${params.toString()}`,
       ProductionOrderPageSchema,

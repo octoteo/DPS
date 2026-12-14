@@ -20,6 +20,15 @@ public static partial class CommandTypes
     public const string PalletStartCycle = "Pallet.StartCycle";
     public const string PalletRequestClear = "Pallet.RequestClear";
     public const string PalletConfirmCleared = "Pallet.ConfirmCleared";
+
+    /// <summary>生产单据编辑（托客改绑 / 成品变更 / 备注）。</summary>
+    public const string PalletUpdateOrder = "Pallet.UpdateOrder";
+
+    /// <summary>单条删除生产单据（软删除或物理删除）。</summary>
+    public const string PalletDeleteOrder = "Pallet.DeleteOrder";
+
+    /// <summary>批量删除生产单据（软删除或物理删除）。</summary>
+    public const string PalletBatchDeleteOrders = "Pallet.BatchDeleteOrders";
     public const string InspectionProcessSignal = "Inspection.ProcessSignal";
     public const string RecoveryResolveTask = "Recovery.ResolveTask";
     public const string ControlLeaseAcquire = "ControlLease.Acquire";

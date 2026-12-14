@@ -27,3 +27,29 @@ public sealed record PalletConfirmClearedIntent(
     bool PhysicalPalletAbsentConfirmed,
     string PlcResult);
 
+/// <summary>
+/// 单据编辑意图。
+///
+/// 为何用 null 表示「不修改」：前端表单允许只改其中一项（例如只改备注），
+/// 若用空字符串表示不改，就无法表达「显式清空备注」这个合法诉求。
+/// 因此备注用 ClearRemark 显式区分。
+/// </summary>
+public sealed record PalletUpdateOrderIntent(
+    Guid PalletCycleId,
+    Guid? PalletId,
+    string? FinishedMaterialCode,
+    string? Remark,
+    bool ClearRemark);
+
+public sealed record PalletDeleteOrderIntent(
+    Guid PalletCycleId,
+    bool PhysicalDelete,
+    string? Reason);
+
+public sealed record PalletBatchDeleteOrderEntry(Guid PalletCycleId, long ExpectedVersion);
+
+public sealed record PalletBatchDeleteOrdersIntent(
+    IReadOnlyList<PalletBatchDeleteOrderEntry> Orders,
+    bool PhysicalDelete,
+    string? Reason);
+
