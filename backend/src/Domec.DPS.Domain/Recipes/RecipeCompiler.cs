@@ -293,8 +293,11 @@ public static class RecipeCompiler
             NotEvaluated(issues, "SITE-022", "siteConstraints.minimumBoxGapMm", "最小箱间间隙及抓具释放、退出空间尚未确认。");
         if (siteConstraints.PalletSpecification is null)
         {
+            // 中文 + 明确处置指引：此前的英文泛化文案无法告诉现场操作员该改什么。
+            // 触发原因通常有两类：未启用任何托盘，或启用托盘规格不一致（方案 C）。
             NotEvaluated(issues, "SITE-009", "siteConstraints.palletSpecification",
-                "Usable pallet area, maximum height and load are not frozen.");
+                "托盘基准规格未确定：请在「托盘管理」中至少启用一个托盘，并确保全部启用托盘的" +
+                "长、宽、码垛限高与最大载重完全一致。");
         }
     }
 

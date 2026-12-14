@@ -6,7 +6,10 @@ using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
+using Domec.DPS.Domain.Production;
+using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Persistence.SqlSugar.Commands;
+using Domec.DPS.Persistence.SqlSugar.Recipes;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Materials;
@@ -365,9 +368,15 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // 判定口径必须与 PalletStartCycleCommandExecutor 完全同源：
-        // 成品 → 生效 BOM（头/明细均启用、双方物料未停用）→ BOM 包装物料 → 已发布配方。
-        // 多配方共享同一包装物料时只保留一条（MIN 确定性取码），避免同一成品在下列中出现多次。
+        // 两阶段判定，保证与开工命令完全同源（单一事实来源 = ProductionRecipeGate）：
+        //   阶段 1（SQL 粗筛）：成品 → 生效 BOM → 包装物料未停用 → 存在已发布配方，
+        //                        并带出 BOM 包装三维尺寸供阶段 2 使用。
+        //   阶段 2（内存精判）：用 ProductionRecipeGate.TryResolve 做几何匹配、
+        //                        多候选优选、箱规严格一致校验，并取得实际采用的配方编码。
+        //
+        // 为何必须做阶段 2：几何匹配（±5mm 容差、允许 90° 旋转）与「最优配方」选择
+        // 是 C# 领域逻辑，SQL 无法等价表达。只靠 SQL JOIN 会把箱规不匹配的成品也列出来，
+        // 造成「下拉选得到、提交被拒」。
         const string sql =
             """
             SELECT
@@ -376,20 +385,26 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 fg.name                   AS name,
                 fg.spec                   AS spec,
                 pkg.code                  AS packaging_material_code,
-                MIN(r.code)               AS recipe_code
+                h.packaging_material_id   AS packaging_material_id,
+                pkg.length_mm             AS packaging_length_mm,
+                pkg.width_mm              AS packaging_width_mm,
+                pkg.height_mm             AS packaging_height_mm
             FROM material_bom_items i
             INNER JOIN material_bom_headers h ON h.bom_id = i.bom_id
             INNER JOIN materials pkg ON pkg.material_id = h.packaging_material_id
             INNER JOIN materials fg  ON fg.material_id  = i.finished_material_id
-            INNER JOIN recipe_versions r ON r.packaging_material_id = h.packaging_material_id
-                                        AND r.lifecycle = 'Published'
             WHERE i.is_enabled = 1
               AND h.is_enabled = 1
               AND pkg.status <> 'Inactive'
               AND fg.status  <> 'Inactive'
               AND fg.kind = 'FinishedGoods'
               AND (@keyword IS NULL OR UPPER(fg.code) LIKE @keyword OR UPPER(fg.name) LIKE @keyword)
-            GROUP BY fg.material_id, fg.code, fg.name, fg.spec, pkg.code
+              AND EXISTS (
+                  SELECT 1 FROM recipe_versions r
+                  WHERE r.packaging_material_id = h.packaging_material_id
+                    AND r.lifecycle = 'Published')
+            GROUP BY fg.material_id, fg.code, fg.name, fg.spec,
+                     pkg.code, h.packaging_material_id, pkg.length_mm, pkg.width_mm, pkg.height_mm
             ORDER BY fg.code COLLATE NOCASE;
             """;
 
@@ -398,19 +413,119 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             : "%" + keyword.Trim().ToUpperInvariant() + "%";
 
         var table = database.Ado.GetDataTable(sql, new SugarParameter("@keyword", normalizedKeyword));
+        if (table.Rows.Count == 0)
+        {
+            return ValueTask.FromResult(new OrderableFinishedMaterialPage([], 0));
+        }
+
+        // 一次性载入涉及的已发布配方，避免逐行查询。
+        var packagingIds = table.Rows
+            .Cast<DataRow>()
+            .Select(row => Convert.ToString(row["packaging_material_id"], CultureInfo.InvariantCulture) ?? string.Empty)
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var recipesByPackaging = LoadPublishedRecipes(packagingIds);
+
         var items = new List<OrderableFinishedMaterialView>(table.Rows.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (DataRow row in table.Rows)
         {
+            var packagingIdText = Convert.ToString(row["packaging_material_id"], CultureInfo.InvariantCulture);
+            if (!Guid.TryParse(packagingIdText, out var packagingId) ||
+                !recipesByPackaging.TryGetValue(packagingId.ToString("D"), out var published))
+            {
+                continue;
+            }
+
+            var snapshot = ProductionRecipeGate.TryResolve(
+                published,
+                packagingId,
+                GetNullableDecimal(row, "packaging_length_mm"),
+                GetNullableDecimal(row, "packaging_width_mm"),
+                GetNullableDecimal(row, "packaging_height_mm"),
+                out _,
+                out _);
+            if (snapshot is null)
+            {
+                // 箱规不匹配或无可用配方：不列入候选，保证「列出的必然能开工」。
+                continue;
+            }
+
+            var code = Convert.ToString(row["code"], CultureInfo.InvariantCulture)!;
+            if (!seen.Add(code))
+            {
+                continue;
+            }
+
             items.Add(new OrderableFinishedMaterialView(
                 Guid.Parse(Convert.ToString(row["material_id"], CultureInfo.InvariantCulture)!),
-                Convert.ToString(row["code"], CultureInfo.InvariantCulture)!,
+                code,
                 Convert.ToString(row["name"], CultureInfo.InvariantCulture)!,
                 row["spec"] is DBNull ? null : Convert.ToString(row["spec"], CultureInfo.InvariantCulture),
                 Convert.ToString(row["packaging_material_code"], CultureInfo.InvariantCulture)!,
-                Convert.ToString(row["recipe_code"], CultureInfo.InvariantCulture)!));
+                snapshot.RecipeCode));
         }
 
         return ValueTask.FromResult(new OrderableFinishedMaterialPage(items, items.Count));
+    }
+
+    /// <summary>
+    /// 批量载入指定包装物料下的已发布配方，按包装物料 ID 分组。
+    ///
+    /// 为何用 Ado 而不是 Queryable：SqlSugar 的 <c>In</c> 存在重载二义性，
+    /// 且此处只需取最小字段集构造领域对象，原生 SQL 更直接、可读且无歧义。
+    /// </summary>
+    private Dictionary<string, IReadOnlyList<RecipeVersion>> LoadPublishedRecipes(string[] packagingMaterialIds)
+    {
+        var result = new Dictionary<string, IReadOnlyList<RecipeVersion>>(StringComparer.OrdinalIgnoreCase);
+        if (packagingMaterialIds.Length == 0)
+        {
+            return result;
+        }
+
+        // 参数化 IN 子句，避免拼接字符串带来的注入风险。
+        var placeholders = string.Join(", ", packagingMaterialIds.Select((_, index) => "@p" + index.ToString(CultureInfo.InvariantCulture)));
+        var sql =
+            $"""
+            SELECT recipe_version_id
+            FROM recipe_versions
+            WHERE lifecycle = 'Published'
+              AND packaging_material_id IN ({placeholders});
+            """;
+        var parameters = packagingMaterialIds
+            .Select((id, index) => (SugarParameter)new SugarParameter("@p" + index.ToString(CultureInfo.InvariantCulture), id))
+            .ToArray();
+
+        var ids = database.Ado
+            .GetDataTable(sql, parameters)
+            .Rows
+            .Cast<DataRow>()
+            .Select(row => Convert.ToString(row["recipe_version_id"], CultureInfo.InvariantCulture) ?? string.Empty)
+            .Where(id => id.Length > 0)
+            .ToArray();
+
+        // 复用既有实体的完整反序列化逻辑（definition_json / publication_json）。
+        foreach (var id in ids)
+        {
+            var entity = database.Queryable<RecipeVersionEntity>().InSingle(id);
+            if (entity is null)
+            {
+                continue;
+            }
+
+            var recipe = entity.ToDomain();
+            var key = entity.PackagingMaterialId;
+            if (!result.TryGetValue(key, out var list))
+            {
+                list = new List<RecipeVersion>();
+                result[key] = list;
+            }
+
+            ((List<RecipeVersion>)list).Add(recipe);
+        }
+
+        return result;
     }
 
     public ValueTask<BomActiveConflict?> FindActiveConflictAsync(
