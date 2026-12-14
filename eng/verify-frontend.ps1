@@ -58,6 +58,14 @@ try {
         }
     }
     Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'build')
+
+    # 为何必须同步：仅执行 build 只会产出 frontend/dist，
+    # 后端仍会继续服务 wwwroot 里的旧产物，导致新前端逻辑（例如可开单成品下拉）
+    # 在本地运行时完全不生效，且排查时容易被误判为业务数据问题。
+    Invoke-DpsNative 'powershell' @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $PSScriptRoot 'sync-frontend-to-wwwroot.ps1')
+    )
 }
 finally {
     Clear-DpsE2EPort
