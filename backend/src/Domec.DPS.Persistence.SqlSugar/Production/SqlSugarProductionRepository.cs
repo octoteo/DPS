@@ -3,6 +3,7 @@ using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Domain.Pallets;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Common;
@@ -318,7 +319,11 @@ internal sealed class SqlSugarProductionRepository(
         var palletMap = palletIds.Length == 0
             ? new Dictionary<string, PalletStationPalletBinding>(StringComparer.OrdinalIgnoreCase)
             : database.Queryable<PalletEntity>()
-                .Where(p => palletIds.Contains(p.PalletId))
+                // 仅装配启用托盘：工位绑定的托盘停用后，binding 必须为空，
+                // 否则前端会把该工位列为可开单候选（Boolean(s.pallet?.palletId) 成立），
+                // 操作员选中后才被后端 RequireActivePalletSnapshotAsync 拒绝。
+                // 这与后端开单校验保持同一语义，避免两处判定漂移。
+                .Where(p => palletIds.Contains(p.PalletId) && p.Status == nameof(PalletStatus.Active))
                 .ToList()
                 .ToDictionary(
                     p => p.PalletId,
@@ -355,7 +360,10 @@ internal sealed class SqlSugarProductionRepository(
         PalletStationPalletBinding? binding = null;
         if (!string.IsNullOrWhiteSpace(station.PalletId))
         {
-            var pallet = database.Queryable<PalletEntity>().InSingle(station.PalletId);
+            // 同上：停用托盘不装配 binding，让前端与后端对「该工位能否开单」得出同一结论。
+            var pallet = database.Queryable<PalletEntity>()
+                .Where(p => p.PalletId == station.PalletId && p.Status == nameof(PalletStatus.Active))
+                .First();
             if (pallet is not null)
             {
                 binding = new PalletStationPalletBinding(

@@ -198,6 +198,29 @@ const orderDetailStation = computed(() => {
   return cycle ? (stations.value.find((s) => s.palletStationId === cycle.palletStationId) ?? null) : null
 })
 
+/**
+ * 当前查看的单据是否仍是该工位正在承载的托盘周期。
+ *
+ * 存在理由（Why）：工位编号在时间上会被多个托盘周期复用（A101 完成单据 001 →
+ * 换托盘 → A101 生产单据 002）。若只按工位编号匹配，查看历史单据 001 时
+ * orderDetailStation 会解析到工位当前状态（属于 002），并展示「申请出垛清线」；
+ * 操作员点击后会以工位最新 stateVersion 对单据 002 发起清线——
+ * 这是对另一张正在生产单据的误操作，会造成现场实物与单据错位。
+ *
+ * 因此清线/离位操作必须以「工位当前周期 === 正在查看的单据」为前提。
+ */
+const orderDetailStationIsCurrentCycle = computed(() => {
+  const cycle = orderDetail.value
+  const station = orderDetailStation.value
+  if (!cycle || !station) return false
+  return station.currentCycle?.palletCycleId === cycle.palletCycleId
+})
+
+/** 历史单据（工位已被后续周期占用）：只允许查看，不得清线。 */
+const orderDetailIsHistorical = computed(
+  () => orderDetail.value !== null && !orderDetailStationIsCurrentCycle.value,
+)
+
 const expectedVersion = () => confirmationTargetStation.value?.stateVersion ?? null
 const target = { targetStateEvidence: true, expectedVersion }
 const startGate = useCommandGate('Pallet.StartCycle', { targetStateEvidence: true })
@@ -422,7 +445,16 @@ function openConfirmation(kind: 'request' | 'confirm', targetStation: PalletStat
     const latest = stations.value.find(
       (s) => s.palletStationId === confirmationTargetStation.value?.palletStationId,
     )
-    if (latest) confirmationTargetStation.value = latest
+    if (!latest) return
+    confirmationTargetStation.value = latest
+    // 刷新后必须再校验一次周期归属：弹窗停留期间工位可能已换托盘并开始新单据。
+    // 若此时仍允许提交，就会以最新版本清掉别的托盘周期（与 P1-04 同一类误操作）。
+    const cycle = orderDetail.value
+    if (cycle && latest.currentCycle?.palletCycleId !== cycle.palletCycleId) {
+      confirmation.value = null
+      confirmationTargetStation.value = null
+      detailError.value = '该单据所属托盘周期已结束，工位当前承载其他单据，已取消清线操作。'
+    }
   })
 }
 const confirmationCurrentState = computed(() => {
@@ -437,6 +469,16 @@ const confirmationImpact = computed(() =>
 function clearPallet(reason: string) {
   const station = confirmationTargetStation.value
   if (!station) return
+  // 最后一道防线（提交前）：即便弹窗已打开，也必须确认工位当前周期仍是正在查看的单据。
+  // 工位版本会在弹窗停留期间被其他操作推进，仅靠 stateVersion 无法区分「同一周期的新版本」
+  // 与「已换成另一个托盘周期」，因此必须显式比对 palletCycleId。
+  const cycle = orderDetail.value
+  if (!cycle || station.currentCycle?.palletCycleId !== cycle.palletCycleId) {
+    confirmation.value = null
+    confirmationTargetStation.value = null
+    detailError.value = '该单据所属托盘周期已结束，工位当前承载其他单据，已拒绝清线操作。'
+    return
+  }
   const payload = { palletStationId: station.palletStationId }
   // 无论成功失败都关闭确认弹窗（finally）：失败时若停在弹窗上，操作员只看到
   // 「点了没反应」，而真正的拒绝原因（如工位状态已变化）已被弹窗遮住读不到。
@@ -668,13 +710,16 @@ watch(
           <p v-else-if="!orderableLoading && !orderableOptions.length" class="hint-text">
             当前没有可开单的成品，请先在配方管理中发布配方并配置生效的物料清单。
           </p>
-          <p v-if="!readyStations.length" class="hint-text">
-            当前暂无空盘就绪的空闲工位，请先在手动控制台确认空盘就绪后再开单。
-          </p>
-          <p v-else-if="unboundReadyStations.length" class="hint-text" role="status">
-            以下工位已空盘就绪但尚未绑定启用托盘，无法开单：
+          <!-- 提示优先级：未绑定 > 无就绪。若先报「暂无空盘就绪」，会把真正的
+               阻断原因（工位未绑定启用托盘）完全掩盖，操作员去手动控制台反复确认
+               空盘就绪也无法开单。 -->
+          <p v-if="unboundReadyStations.length" class="hint-text" role="status">
+            以下工位已空盘就绪但未绑定启用托盘，无法开单：
             {{ unboundReadyStations.map((s) => s.palletStationId).join('、') }}。
-            请在托盘管理中为这些工位绑定启用状态的托盘。
+            请联系系统管理员在设备台账中为这些工位绑定启用状态的托盘后刷新页面。
+          </p>
+          <p v-else-if="!readyStations.length" class="hint-text">
+            当前暂无空盘就绪的空闲工位，请先在手动控制台确认空盘就绪后再开单。
           </p>
           <p v-if="detailError" role="alert">{{ detailError }}</p>
           <div class="editor-actions">
@@ -756,6 +801,7 @@ watch(
             </dl>
             <div
               v-if="
+                orderDetailStationIsCurrentCycle &&
                 orderDetailStation &&
                 (orderDetailStation.state === 'Active' ||
                   orderDetailStation.state === 'Full' ||
@@ -780,6 +826,10 @@ watch(
                 >确认托盘离位</IndustrialButton
               >
             </div>
+            <p v-else-if="orderDetailIsHistorical" class="hint-text" role="status">
+              该单据所属托盘周期已结束，工位当前承载其他单据，仅可查看、不可清线。
+              如需处理当前生产，请打开该工位正在进行的单据。
+            </p>
             <h3>层排布</h3>
             <label
               >层号

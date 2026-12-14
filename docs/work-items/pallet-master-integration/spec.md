@@ -120,6 +120,20 @@ flowchart TD
 - 前端：取消「取第一个启用托盘」兜底；切换工位时无条件跟随绑定（未绑定即清空）；未绑定但已就绪的工位不在候选中，并明确列出工位号提示操作员。
 - 迁移：20 组绑定纳入 `0051` 迁移，不再依赖手工脚本（否则其他环境仅跑迁移会出现「20 个工位全部无法开工」）。
 
+### 决策 9（第二轮审查后新增）：清线操作必须以「工位当前周期 = 查看的单据」为前提
+
+审查指出（P1-04）：工位编号在时间上会被多个托盘周期复用（A101 完成单据 001 → 换托盘 → A101 生产单据 002）。
+原实现仅按 `palletStationId` 匹配工位，查看历史单据 001 时会解析到工位当前状态（属于 002）并展示「申请出垛清线」；
+操作员点击后就会以工位最新 `stateVersion` 对单据 002 发起清线，造成现场实物与单据错位。
+
+**修复（三道防线）：**
+1. 显示层：新增 `orderDetailStationIsCurrentCycle`，仅当 `station.currentCycle.palletCycleId === orderDetail.palletCycleId` 时展示清线按钮。
+2. 提示层：历史单据展示「该单据所属托盘周期已结束，仅可查看」中文原因，而非静默隐藏按钮。
+3. 提交层：`openConfirmation` 刷新工位后、`clearPallet` 提交前，均再次比对 `palletCycleId`；不一致则直接取消并报错。
+
+为何不能只依赖 `stateVersion`：版本号只能区分「同一对象的旧版本」，无法区分「已换成另一个托盘周期」，
+两者都会表现为版本不匹配或（刷新后）版本匹配，因此必须显式比对周期身份。
+
 ---
 
 ## 4. 验收条件
@@ -133,14 +147,17 @@ flowchart TD
 | AC-5 | `RCP-BASE-C`(1250, 1012.5) 在 1400×1200 内通过几何校验 | 配方编译结果 | 随 AC-4 一同 BLOCKED（几何校验逻辑本身由 Domain 测试覆盖） |
 | AC-6 | 修改任一托盘规格不一致时，配方编译 fail-closed | 手工改库验证 | 已由 `PalletBaselineRuleTests` 5 项覆盖（无直改库，避免污染现场数据） |
 | AC-7 | PLC 置位后对应工位 `is_pallet_present` 变 1 | 真实硬件 | **BLOCKED_ENVIRONMENT**（无真实 PLC，未以模拟器宣称完成） |
-| AC-8 | 成品下拉返回 **428 项**（口径与 `Pallet.StartCycle` 同源） | SQL 交叉核对 | PASS（428） |
+| AC-8 | 成品下拉返回 **428 项**（口径与 `Pallet.StartCycle` 同源） | SQL 交叉核对 | **PASS（口径已同源）**。候选查询现与开工共用 `ProductionRecipeGate`（几何匹配 + 多候选优选 + 箱规严格相等），不再用 `MIN(r.code)` 粗判；428 为同源改造前在现场库上的实测值，该值本身依赖现场数据，需在升级后的现场库上用 `GET /api/v1/materials/orderable-finished-materials` 复核；`SqlSugarMaterialBomRepositoryTests` 已覆盖「几何不匹配 / 多候选 / 箱规不一致」被排除的规则 |
 | AC-9 | 新建单据不再出现托盘下拉，选工位自动带出托盘 | UI 实测 | PASS（4 视口 E2E） |
 | AC-10 | 成品下拉支持输入编码或名称模糊过滤 | UI 实测 | PASS（组件测 7 项 + E2E） |
 | AC-11 | `./eng/verify.ps1 -Profile Build` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`） |
 | AC-12 | 审查 P1-01：托盘限高前后端契约闭合 | 真实 `PalletSchema` 校验 + 单测 | PASS（`pallet-contract.spec.ts` 4 项） |
 | AC-13 | 审查 P1-02：工位绑定托盘为开单唯一权威来源 | 后端拒绝 + 前端无兜底 + 迁移 0051 | PASS（`PalletStationPalletBindingRequired` / `PalletStationPalletBindingMismatch`） |
 | AC-14 | 审查 P1-03：候选查询与开单共用 `ProductionRecipeGate` | 同源类型调用 | PASS（单测 + Server 集成测试） |
-| AC-15 | `./eng/verify.ps1 -Profile Full` 通过 | 命令执行 | 待重跑确认 |
+| AC-15 | `./eng/verify.ps1 -Profile Full` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`，13m24s，10 条 lane 全绿） |
+| AC-16 | 审查 P1-04：历史单据不得操作当前生产托盘周期 | 组件测 + 提交前二次校验 | PASS（`production-cycle-ownership.spec.ts` 2 项：历史单据不显示清线按钮并给出只读原因；当前单据保留清线） |
+| AC-17 | 审查 P2-01：停用托盘不进入开单候选 | 仓储集成测 | PASS（`InactivePalletBoundToStationIsNotExposedAsActiveBinding`：binding 置空但 `PalletId` 绑定保留） |
+| AC-18 | 审查 P2-02：未绑定提示优先于「无就绪工位」 | 组件渲染 | PASS（提示顺序调整，指引改为「联系系统管理员在设备台账中绑定」） |
 
 ---
 

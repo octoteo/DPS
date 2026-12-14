@@ -1,5 +1,6 @@
 using Domec.DPS.Application.Dicts;
 using Domec.DPS.Application.Pallets;
+using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Pallets;
@@ -158,6 +159,53 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
             expectedVersion: savedAreaC.Version,
             cursor: new RuntimeEventCursor("test-epoch", 3, 3),
             cancellationToken: CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InactivePalletBoundToStationIsNotExposedAsActiveBinding()
+    {
+        // 为何必须如此（Why）：前端用「工位是否带 pallet.palletId」判断该工位能否开单。
+        // 若停用托盘仍被装配成 binding，工位会显示为可开单，操作员选中后才被后端
+        // RequireActivePalletSnapshotAsync 拒绝，属于典型的「先允许后报错」体验缺陷。
+        // 因此仓储层在装配 binding 时就只认启用托盘，与后端开单校验同源。
+        await using var provider = CreateProvider();
+        var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        var pallets = provider.GetRequiredService<IPalletRepository>();
+        var production = provider.GetRequiredService<IProductionRepository>();
+
+        // 1. A01 先启用（规格齐备），确认此时能作为 binding 暴露
+        var a01 = await pallets.FindByCodeAsync("A01", CancellationToken.None);
+        Assert.NotNull(a01);
+        // Update 会自行递增 Version，CAS 必须传递增前的版本号
+        var activeExpectedVersion = a01.Version;
+        a01.Update("A01", "A区01号标准托盘", "A", PalletStatus.Active,
+            1400m, 1200m, 150m, 3000m, 2000m, null, DateTimeOffset.UtcNow);
+        await pallets.SaveAsync(a01, activeExpectedVersion, CancellationToken.None);
+
+        var activeStation = await production.FindPalletStationAsync("A101", CancellationToken.None);
+        Assert.NotNull(activeStation);
+        Assert.NotNull(activeStation.Configuration.PalletId);
+
+        var withActive = await production.ReadPalletStationsAsync(CancellationToken.None);
+        var a101 = withActive.Single(station => station.Id == "A101");
+        Assert.NotNull(a101.BoundPallet);
+        Assert.Equal(a01.Id, a101.BoundPallet!.PalletId);
+
+        // 2. 将 A01 停用后，同一工位的 binding 必须为空（但 PalletId 绑定关系仍保留，
+        //    以便重新启用托盘后无需重新绑定工位）。
+        a01 = await pallets.FindByCodeAsync("A01", CancellationToken.None);
+        Assert.NotNull(a01);
+        var inactiveExpectedVersion = a01.Version;
+        a01.Update("A01", "A区01号标准托盘", "A", PalletStatus.Inactive,
+            1400m, 1200m, 150m, 3000m, 2000m, null, DateTimeOffset.UtcNow);
+        await pallets.SaveAsync(a01, inactiveExpectedVersion, CancellationToken.None);
+
+        var afterDeactivate = await production.ReadPalletStationsAsync(CancellationToken.None);
+        var a101After = afterDeactivate.Single(station => station.Id == "A101");
+        Assert.Equal(a01.Id, a101After.Configuration.PalletId);
+        Assert.Null(a101After.BoundPallet);
     }
 
     private ServiceProvider CreateProvider()
