@@ -226,7 +226,7 @@ describe('Production and Pallet views', () => {
     expect(enableButtons.length).toBeGreaterThan(0)
     await enableButtons[0]?.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('启用托盘前必须补齐完整的正数尺寸与最大载重')
+    expect(wrapper.text()).toContain('启用托盘前必须补齐完整的正数尺寸、码垛限高与最大载重')
 
     // 打开新建弹窗，提交后后端返回 Rejected(DuplicatePalletCode)，前端映射为纯正简体中文且不关闭弹窗、不暴露英文详情
     const createButton = wrapper.findAll('button').find((button) => button.text().includes('新建托盘'))
@@ -240,6 +240,8 @@ describe('Production and Pallet views', () => {
     await dialog.find('input[aria-label="长 (毫米)"]').setValue('1200')
     await dialog.find('input[aria-label="宽 (毫米)"]').setValue('1000')
     await dialog.find('input[aria-label="高 (毫米)"]').setValue('150')
+    // 码垛限高是启用托盘的必填项，与长宽高/载重同级；不填会被领域校验拒绝。
+    await dialog.findAll('input[aria-label="毫米 (mm)"]')[0]?.setValue('2000')
     await dialog.find('input[aria-label="千克 (kg)"]').setValue('1500')
     const saveButton = dialog.findAll('button').find((button) => button.text().includes('保存托盘资料'))
     await saveButton?.trigger('click')
@@ -253,6 +255,7 @@ describe('Production and Pallet views', () => {
             lengthMm: number | null
             widthMm: number | null
             heightMm: number | null
+            maxStackHeightMm: number | null
             maxLoadKg: number | null
           }
         }
@@ -262,6 +265,7 @@ describe('Production and Pallet views', () => {
       lengthMm: 1200,
       widthMm: 1000,
       heightMm: 150,
+      maxStackHeightMm: 2000,
       maxLoadKg: 1500,
     })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
@@ -321,6 +325,7 @@ function palletItem(number: number): Pallet {
     widthMm: null,
     heightMm: null,
     dimensionsMm: null,
+    maxStackHeightMm: null,
     maxLoadKg: null,
     notes: null,
     version: 4,

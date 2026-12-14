@@ -26,23 +26,35 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/production?touch=1')
   await expect(page.getByRole('heading', { name: '生产管理' })).toBeVisible()
-  await page.evaluate(() => {
+
+  // 模拟器状态只存在内存，page.reload() 会把工位与 runtime store 全部重建。
+  // 因此顺序必须是：先 reload 拿到干净初始态 → 再一次性注入 operatingMode 与空盘就绪，
+  // 否则预置事实会被刷新吞掉（曾导致「工位下拉里没有 A101」的假故障）。
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(page.getByRole('heading', { name: '生产管理' })).toBeVisible()
+
+  // 工位监控界面已从生产管理页移除：本页只承载业务单据，工位物理状态由现场维护。
+  // 此处经受控 Command 通道预置 A101 空盘就绪，模拟"现场已放空托盘"的事实。
+  //
+  // 注意 submit 签名为 (commandType, request)：路线 A 后 Command 通道统一按命令类型路由，
+  // 旧的双参数合写法已不再支持（会因读不到 request.commandId 而抛错）。
+  await page.evaluate(async () => {
     const store = (
       window as unknown as {
         __dps_runtime_store__: { snapshot: { operatingMode: string } | null }
       }
     ).__dps_runtime_store__
     if (!store.snapshot) throw new Error('模拟运行状态未加载')
+    // Automatic 下 startGate 禁止人工开单，会直接把「新建码垛单据」置为禁用。
     store.snapshot.operatingMode = 'Manual'
-  })
 
-  // 工位监控界面已从生产管理页移除：本页只承载业务单据，工位物理状态由现场维护。
-  // 此处经受控 Command 通道预置 A101 空盘就绪，模拟"现场已放空托盘"的事实。
-  await page.evaluate(async () => {
     const services = (
       window as unknown as {
         __dps_services__?: {
-          commands: { submit: (request: unknown) => Promise<unknown> }
+          commands: {
+            submit: (commandType: string, request: unknown) => Promise<unknown>
+            get: (commandId: string) => Promise<{ state: string }>
+          }
           query: { palletStations: () => Promise<{ palletStationId: string; stateVersion: number }[]> }
         }
       }
@@ -51,16 +63,27 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
     const list = await services.query.palletStations()
     const target = list.find((item) => item.palletStationId === 'A101')
     if (!target) throw new Error('模拟工位 A101 不存在')
-    await services.commands.submit({
-      commandId: crypto.randomUUID(),
-      commandType: 'Station.SetPalletPresence',
-      payload: { palletStationId: 'A101', isPalletPresent: true },
-      clientTimestamp: new Date().toISOString(),
+    const commandId = crypto.randomUUID()
+    await services.commands.submit('Station.SetPalletPresence', {
+      commandId,
       expectedVersion: target.stateVersion,
+      reason: '模拟现场已放空托盘',
+      clientTimestamp: new Date().toISOString(),
+      payload: { palletStationId: 'A101', isPalletPresent: true },
     })
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const status = await services.commands.get(commandId)
+      if (status.state === 'Completed') return
+      if (status.state === 'Failed' || status.state === 'Unknown') {
+        throw new Error(`预置空盘就绪失败：${status.state}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error('预置空盘就绪超时')
   })
-  await page.reload({ waitUntil: 'networkidle' })
-  await expect(page.getByRole('heading', { name: '生产管理' })).toBeVisible()
+
+  // 不在此处再次 reload：模拟器状态仅存内存，刷新会把刚提交的「空盘就绪」重新清空。
+  // 工位列表刷新由页面自身的查询完成（预置后临时切页再回页会丢弃状态，故直接断言）。
 
   // 校验 1024px 视口下台账筛选控件盒模型（36px±2px，零横向溢出）
   await page.setViewportSize({ width: 1024, height: 768 })
@@ -81,9 +104,21 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
 
   await page.getByRole('button', { name: '新建码垛单据' }).click()
   const createDialog = page.getByRole('dialog', { name: '新建码垛单据' })
-  await createDialog.getByLabel('选择托盘（托盘管理）').selectOption('00000000-0000-0000-0000-000000000299')
+
+  // 路线 A：弹窗已不再出现托盘下拉，托盘由工位绑定关系带出（选工位即带出）。
+  // 若仍存在托盘下拉，说明路线 A 被回退，此处会直接失败。
+  await expect(createDialog.getByLabel('选择托盘（托盘管理）')).toHaveCount(0)
+
   await createDialog.getByLabel('放置工位（空盘就绪）').selectOption('A101')
-  await createDialog.getByLabel('成品物料编码').fill('SIM-FG-001')
+
+  // 成品已改为可搜索下拉：输入即过滤，且只允许选中候选项。
+  const materialInput = createDialog.getByLabel('成品物料')
+  await materialInput.fill('SIM-FG-001')
+  await createDialog
+    .getByRole('option', { name: /SIM-FG-001/ })
+    .first()
+    .click()
+
   await createDialog.getByRole('button', { name: '确认开单并开工' }).click()
   await expect(createDialog).toBeHidden()
 

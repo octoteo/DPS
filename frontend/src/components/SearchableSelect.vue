@@ -145,7 +145,11 @@ watch(open, (isOpen) => {
   else document.removeEventListener('pointerdown', onDocumentPointerDown, true)
 })
 
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true))
+// 显式加花括号：简写箭头函数返回 void 表达式会被 lint 判为易误解，
+// 也容易让人误以为在用返回值（此处 releasePointerCapture 只产生副作用）。
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+})
 </script>
 
 <template>
@@ -221,16 +225,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 }
 
 .searchable-select__input:focus,
-.searchable-select__field.is-open .searchable-select__input {
-  border-color: var(--dps-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 25%, transparent);
-}
-
+/* 先声明低优先级状态，再声明 .is-open 复合选择器：
+   stylelint 的 no-descending-specificity 要求特指度递增，
+   否则靠后者会覆盖靠前者造成隐式失效。 */
 .searchable-select__input:disabled {
   background-color: var(--dps-surface-2);
   color: var(--dps-muted);
   cursor: not-allowed;
   opacity: 0.75;
+}
+
+.searchable-select__field.is-open .searchable-select__input {
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 25%, transparent);
 }
 
 .searchable-select__caret {
