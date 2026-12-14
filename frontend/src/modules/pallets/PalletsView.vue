@@ -147,6 +147,10 @@ function hasCompletePositiveSpec(pallet: Pallet): boolean {
     pallet.widthMm > 0 &&
     pallet.heightMm !== null &&
     pallet.heightMm > 0 &&
+    // 码垛限高与尺寸/载重同为启用必要条件：后端 Pallet 领域校验已强制，
+    // 前端提前拦截可避免操作员提交后才看到拒绝。
+    pallet.maxStackHeightMm !== null &&
+    pallet.maxStackHeightMm > 0 &&
     pallet.maxLoadKg !== null &&
     pallet.maxLoadKg > 0
   )
@@ -160,7 +164,7 @@ async function toggleStatus(target: Pallet): Promise<void> {
   }
   const targetStatus: Pallet['status'] = target.status === 'Active' ? 'Inactive' : 'Active'
   if (targetStatus === 'Active' && !hasCompletePositiveSpec(target)) {
-    error.value = '启用托盘前必须补齐完整的正数尺寸与最大载重，请先点击“编辑”完善资料。'
+    error.value = '启用托盘前必须补齐完整的正数尺寸、码垛限高与最大载重，请先点击“编辑”完善资料。'
     return
   }
 
@@ -174,6 +178,7 @@ async function toggleStatus(target: Pallet): Promise<void> {
     lengthMm: target.lengthMm,
     widthMm: target.widthMm,
     heightMm: target.heightMm,
+    maxStackHeightMm: target.maxStackHeightMm,
     maxLoadKg: target.maxLoadKg,
     status: targetStatus,
     notes: target.notes,

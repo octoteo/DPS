@@ -198,6 +198,8 @@ export const PalletSchema = z
     lengthMm: z.number().positive().nullable(),
     widthMm: z.number().positive().nullable(),
     heightMm: z.number().positive().nullable(),
+    // 码垛总高上限：后端 PalletResponse.MaxStackHeightMm 已返回，缺失会导致 .strict() 解析失败。
+    maxStackHeightMm: z.number().positive().nullable(),
     maxLoadKg: z.number().positive().nullable(),
     notes: z.string().nullable(),
     createdAt: timestamp,

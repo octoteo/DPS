@@ -90,6 +90,8 @@ export interface Pallet extends VersionedEntity {
   lengthMm: number | null
   widthMm: number | null
   heightMm: number | null
+  /** 码垛总高上限（托盘 + 全部箱体），区别于 heightMm（托盘本体厚度）。 */
+  maxStackHeightMm: number | null
   maxLoadKg: number | null
   notes: string | null
   createdAt: string
@@ -105,6 +107,8 @@ export interface PalletSavePayload {
   lengthMm: number | null
   widthMm: number | null
   heightMm: number | null
+  /** 码垛总高上限（mm）；启用托盘必填，停用可空。 */
+  maxStackHeightMm: number | null
   maxLoadKg: number | null
   notes: string | null
 }

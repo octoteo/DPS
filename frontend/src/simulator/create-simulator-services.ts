@@ -1,4 +1,4 @@
-﻿import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
+import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
 import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest, PageRequest } from '@/api/query-client'
@@ -64,6 +64,7 @@ import type {
   BarcodeLabelPage,
   ControlLeaseState,
   PalletStation,
+  PalletBindingSnapshot,
   StationConfigPayload,
   PalletCycle,
   PalletStartCyclePayload,
@@ -212,6 +213,7 @@ const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
     lengthMm: null,
     widthMm: null,
     heightMm: null,
+    maxStackHeightMm: null,
     maxLoadKg: null,
     notes: null,
     createdAt: timestamp,
@@ -229,6 +231,7 @@ pallets.push({
   lengthMm: 1200,
   widthMm: 1000,
   heightMm: 150,
+  maxStackHeightMm: 2000,
   maxLoadKg: 1500,
   notes: '生产默认启用托盘',
   createdAt: timestamp,
@@ -1749,6 +1752,19 @@ function initialSnapshot(): RuntimeSnapshot {
   })
 }
 
+// 模拟器工位统一绑定的启用托盘（与上面种子托盘 PLT-1210 保持同一 id）。
+// 单独抽常量是为了避免在 20 个工位的初始化里重复字面量而导致后续不一致。
+const SIMULATED_STATION_BINDING: PalletBindingSnapshot = {
+  palletId: '00000000-0000-0000-0000-000000000299',
+  code: 'PLT-1210',
+  name: '1200×1000 标准木托盘',
+  area: 'A',
+  lengthMm: 1200,
+  widthMm: 1000,
+  heightMm: 150,
+  maxLoadKg: 1500,
+}
+
 class SimulatorState {
   readonly snapshot = initialSnapshot()
   readonly completedCycles: PalletCycle[] = []
@@ -1769,6 +1785,10 @@ class SimulatorState {
       stateVersion: 1,
       currentCycle: null,
       blockedReason: null,
+      // 路线 A（工位即托盘）：每个工位必须在登记时绑定一个启用托盘，否则开单会被
+      // PalletStationPalletBindingRequired 拒绝，前端也不会把该工位列为可选候选。
+      // 模拟器必须与真实后端语义保持一致，否则 E2E 会出现「工位已就绪却选不到」的假故障。
+      pallet: SIMULATED_STATION_BINDING,
       createdAt: timestamp,
       updatedAt: timestamp,
     }
@@ -2646,8 +2666,7 @@ class SimulatorQuery implements QueryPort {
     const items = normalized
       ? all.filter(
           (item) =>
-            item.code.toLowerCase().includes(normalized) ||
-            item.name.toLowerCase().includes(normalized),
+            item.code.toLowerCase().includes(normalized) || item.name.toLowerCase().includes(normalized),
         )
       : all
     return Promise.resolve({ items, total: items.length })
@@ -4290,8 +4309,16 @@ class SimulatorCommands implements CommandPort {
         zMm: 0,
       })),
     )
-    const now = new Date().toISOString()
-    const businessDate = now.slice(0, 10)
+    const nowDate = new Date()
+    const now = nowDate.toISOString()
+    // 业务日期必须用本地时区：toISOString() 是 UTC，在 UTC+8 的凌晨会落到前一天，
+    // 导致前端按本地日期筛选台账时查不到刚开工的单据（现场业务日定义也是本地日）。
+    // 用数组拼接而非模板字面量：直接嵌入 number 会触发 restrict-template-expressions。
+    const businessDate = [
+      String(nowDate.getFullYear()),
+      String(nowDate.getMonth() + 1).padStart(2, '0'),
+      String(nowDate.getDate()).padStart(2, '0'),
+    ].join('-')
     const seq =
       this.state.completedCycles.length + this.state.stations.filter((s) => s.currentCycle).length + 1
     const documentNo = `PO${businessDate.replaceAll('-', '')}${String(seq).padStart(4, '0')}`
@@ -4374,7 +4401,12 @@ class SimulatorCommands implements CommandPort {
     } else {
       if (station.state !== 'Clearing' || !payload.physicalPalletAbsentConfirmed || !payload.plcResult.trim())
         return '请确认原托盘已移走后再清线。'
-      if (station.plcIndex !== null) return '请在无 PLC 绑定的模拟工位演练离位确认。'
+      // 路线 A 下 20 个工位均绑定 PLC 索引（PLC 20 点托盘感应），
+      // 因此不能以「有 PLC 绑定」为由拒绝离位确认；这里只要求携带操作员对
+      // 设备动作结果的回执（plcResult），与实际现场语义一致。
+      if (station.plcIndex !== null && !payload.plcResult.trim()) {
+        return '请填写设备动作结果后再确认离位。'
+      }
       cycle.status = cycle.status === 'Completed' ? 'Completed' : 'ForceEnded'
       cycle.endedAt ??= now
       cycle.clearedAt = now
@@ -4483,6 +4515,7 @@ class SimulatorCommands implements CommandPort {
       lengthMm: payload.lengthMm,
       widthMm: payload.widthMm,
       heightMm: payload.heightMm,
+      maxStackHeightMm: payload.maxStackHeightMm,
       maxLoadKg: payload.maxLoadKg,
       notes: payload.notes?.trim() || null,
       createdAt: existing?.createdAt ?? timestamp,

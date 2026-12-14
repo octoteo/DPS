@@ -65,6 +65,9 @@ const validationError = computed<string | null>(() => {
   if (form.heightMm !== null && (form.heightMm < 10 || form.heightMm > 1000)) {
     return '托盘高度必须在 10～1000 毫米之间。'
   }
+  if (form.maxStackHeightMm !== null && (form.maxStackHeightMm < 500 || form.maxStackHeightMm > 5000)) {
+    return '码垛限高必须在 500～5000 毫米之间。'
+  }
   if (form.maxLoadKg !== null && (form.maxLoadKg < 1 || form.maxLoadKg > 10000)) {
     return '托盘最大载重必须在 1～10000 千克之间。'
   }
@@ -72,6 +75,10 @@ const validationError = computed<string | null>(() => {
   if (form.status === 'Active') {
     if (anyDimNull) {
       return '启用托盘前必须补齐完整的正数长、宽、高尺寸。'
+    }
+    // 码垛限高与尺寸/载重同等重要：启用态必须齐备，否则配方编译将 fail-closed。
+    if (form.maxStackHeightMm === null || form.maxStackHeightMm <= 0) {
+      return '启用托盘前必须补齐正数码垛限高。'
     }
     if (form.maxLoadKg === null || form.maxLoadKg <= 0) {
       return '启用托盘前必须补齐正数最大载重。'
@@ -104,6 +111,7 @@ function submit(): void {
       lengthMm: form.lengthMm,
       widthMm: form.widthMm,
       heightMm: form.heightMm,
+      maxStackHeightMm: form.maxStackHeightMm,
       maxLoadKg: form.maxLoadKg,
       notes: form.notes?.trim() || null,
     },
@@ -121,6 +129,7 @@ function empty(): PalletSavePayload {
     lengthMm: null,
     widthMm: null,
     heightMm: null,
+    maxStackHeightMm: null,
     maxLoadKg: null,
     notes: null,
   }
@@ -136,6 +145,7 @@ function fromPallet(pallet: Pallet): PalletSavePayload {
     lengthMm: pallet.lengthMm,
     widthMm: pallet.widthMm,
     heightMm: pallet.heightMm,
+    maxStackHeightMm: pallet.maxStackHeightMm,
     maxLoadKg: pallet.maxLoadKg,
     notes: pallet.notes,
   }
@@ -215,6 +225,18 @@ function fromPallet(pallet: Pallet): PalletSavePayload {
             />
           </div>
           <small>停用状态下允许留空待现场补齐；启用状态下必须录入完整正数长、宽、高。</small>
+        </div>
+
+        <div class="field-block full">
+          <span>码垛限高</span>
+          <NumericKeypadInput
+            v-model="form.maxStackHeightMm"
+            :min="500"
+            :max="5000"
+            unit="毫米 (mm)"
+            placeholder="500～5000"
+          />
+          <small>托盘与全部箱体的总高上限，用于配方编译校验；与上方「高」（托盘本体厚度）语义不同。</small>
         </div>
 
         <div class="field-block full">
