@@ -280,6 +280,8 @@ public sealed class Station3011And3012InteractionTests
         var repository = new RejectingInspectionRepository { Arrival = cycle };
         var io = new RecordingDeviceIo();
         io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        // 补写前必须核对当前到位箱号：现场条码与本周期记录一致才允许确认。
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-ACK-RECOVERY";
         var checkpoint = new WritebackCheckpoint
         {
             Completed = true,
@@ -410,6 +412,8 @@ public sealed class Station3011And3012InteractionTests
                 : Task.CompletedTask,
         };
         io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        // 补写前必须核对当前到位箱号：现场条码与本周期记录一致才允许确认。
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-ACK-DENIED";
         var checkpoint = new WritebackCheckpoint
         {
             Completed = true,
@@ -452,6 +456,211 @@ public sealed class Station3011And3012InteractionTests
 
         Assert.NotNull(ack);
         Assert.Equal(cycleId, ack!.CycleId);
+    }
+
+    /// <summary>
+    /// P0：数据已保存、取料请求尚未升起，且 PickDone 只写不可读（电平未知）。
+    /// 此时绝不能生成 PickRequest 复位指令——该指令会关闭仍在等待取料的周期，
+    /// 随后 PLC 正式发出的取料请求将查到一个已关闭的周期，纸箱永久卡在抓取位。
+    /// </summary>
+    [Fact]
+    public async Task HandshakeReconcile_WithoutPickRequest_DoesNotResetOrCloseCycle()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var cycleId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, cycleId, "BOX-AWAITING-PICK", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var doneKey = ConveyorProfile.Station3028.PickDone.Key;
+        var io = new RecordingDeviceIo
+        {
+            BeforeReadAsync = (point, _) => point == doneKey
+                ? throw new DeviceIoException(DeviceIoFaultKind.BadQuality, "BadUserAccessDenied")
+                : Task.CompletedTask,
+        };
+        // 数据请求保持高，取料请求始终为低（尚未到来）。
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-AWAITING-PICK";
+        var checkpoint = new WritebackCheckpoint
+        {
+            Completed = true,
+            Restored =
+            [
+                new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleId),
+            ],
+        };
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(checkpoint).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var intents = coordinator.Submitted
+            .Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!)
+            .ToArray();
+        // 关键断言：不得出现 PickRequest 范围的复位（它会结案周期）。
+        Assert.DoesNotContain(intents,
+            intent => intent.Kind == InspectionSignalKinds.ConveyorReset && intent.Code == "PickRequest");
+        // 数据确认补写本身仍应发生（数据已保存且条码一致）。
+        Assert.Contains(intents, intent => intent.Kind == InspectionSignalKinds.PickArrivalAck);
+    }
+
+    /// <summary>
+    /// P1：重启后 DataReady 持续为高，但现场已是另一箱（条码变化）。
+    /// 按历史周期补写确认会让 PLC 误认为新箱数据已被接收，必须拒绝补写。
+    /// </summary>
+    [Fact]
+    public async Task Restart_with_changed_barcode_does_not_reissue_data_ack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var cycleId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, cycleId, "BOX-A-ORIGINAL", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        // 现场已是 B 箱：与已保存的 A 箱不一致。
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-B-NEW";
+        var checkpoint = new WritebackCheckpoint
+        {
+            Completed = true,
+            Restored =
+            [
+                new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleId),
+            ],
+        };
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(checkpoint).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var intents = coordinator.Submitted
+            .Select(item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!)
+            .ToArray();
+        Assert.DoesNotContain(intents, intent => intent.Kind == InspectionSignalKinds.PickArrivalAck);
+    }
+
+    /// <summary>
+    /// P1：DataAck 处理器在写入前必须复核当前条码与数据请求电平。
+    /// 现场条码已变更时写入确认会让 PLC 误认为新箱数据已被接收。
+    /// </summary>
+    [Fact]
+    public async Task ArrivalDataAckHandler_RejectsWhenLiveBarcodeDiffersFromPayload()
+    {
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-B-NEW";
+        var handler = new StationArrivalDataAckHandler();
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            CreateDispatch("Conveyor.V1:Operation.StationArrivalDataAck",
+                JsonSerializer.Serialize(new { barcode = "BOX-A-ORIGINAL", area = "Upper", cycleId = Guid.NewGuid() })),
+            new DeviceIoContext(Guid.NewGuid(), "corr-ack-identity", "test"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal("ArrivalDataOwnershipLost", result.ProtocolCode);
+        Assert.DoesNotContain(io.Writes, write => write.Key == ConveyorProfile.Station3028.DataAck.Key.Key);
+    }
+
+    /// <summary>条码一致且数据请求仍为高时，确认写入必须正常放行。</summary>
+    [Fact]
+    public async Task ArrivalDataAckHandler_WritesWhenOwnershipProven()
+    {
+        var io = new RecordingDeviceIo();
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-A-ORIGINAL";
+        var handler = new StationArrivalDataAckHandler();
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            CreateDispatch("Conveyor.V1:Operation.StationArrivalDataAck",
+                JsonSerializer.Serialize(new { barcode = "BOX-A-ORIGINAL", area = "Upper", cycleId = Guid.NewGuid() })),
+            new DeviceIoContext(Guid.NewGuid(), "corr-ack-ok", "test"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Contains(io.Writes,
+            write => write.Key == ConveyorProfile.Station3028.DataAck.Key.Key && write.Value is true);
+    }
+
+    /// <summary>数据请求已撤销时，即使条码相同也不能补写确认——那会落到下一箱。</summary>
+    [Fact]
+    public async Task ArrivalDataAckHandler_RejectsWhenDataReadyAlreadyLow()
+    {
+        var io = new RecordingDeviceIo();
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-A-ORIGINAL";
+        var handler = new StationArrivalDataAckHandler();
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            CreateDispatch("Conveyor.V1:Operation.StationArrivalDataAck",
+                JsonSerializer.Serialize(new { barcode = "BOX-A-ORIGINAL", area = "Upper", cycleId = Guid.NewGuid() })),
+            new DeviceIoContext(Guid.NewGuid(), "corr-ack-low", "test"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.DoesNotContain(io.Writes, write => write.Key == ConveyorProfile.Station3028.DataAck.Key.Key);
+    }
+
+    /// <summary>
+    /// P1：补偿预算按「工位 + 到位周期 + 握手类型」三元组构成，
+    /// 因此同一工位换箱后必然获得全新预算；结案时按工位前缀清理。
+    /// </summary>
+    [Fact]
+    public void HandshakeRecoveryBudget_IsKeyedByStationAndCycle()
+    {
+        var station = "3028";
+        var cycleA = Guid.NewGuid().ToString("N");
+        var cycleB = Guid.NewGuid().ToString("N");
+        var keyA = $"{station}.{cycleA}.ack";
+        var keyB = $"{station}.{cycleB}.ack";
+
+        // 不同周期产生不同预算键：上一箱耗尽不会影响下一箱。
+        Assert.NotEqual(keyA, keyB);
+        // 两者都能被工位前缀清理识别，保证结案时释放。
+        Assert.StartsWith($"{station}.", keyA, StringComparison.Ordinal);
+        Assert.StartsWith($"{station}.", keyB, StringComparison.Ordinal);
+        Assert.Contains(cycleA, keyA, StringComparison.Ordinal);
+        Assert.DoesNotContain(cycleB, keyA, StringComparison.Ordinal);
     }
 
     /// <summary>

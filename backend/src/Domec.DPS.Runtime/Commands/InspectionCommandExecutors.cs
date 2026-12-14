@@ -1530,13 +1530,19 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         // DataReady 与 PickRequest 是两套独立握手：分别收尾，不能任一路下降沿就结案整个周期。
         // 输送线确认接收后会撤销 DataReady，此时若关闭周期，取料请求将查到已关闭的周期。
         var scope = intent.Code;
-        var closesCycle = !string.Equals(scope, "DataReady", StringComparison.OrdinalIgnoreCase);
-
-        if (cycle is not null && closesCycle)
+        // 业务结案与物理复位必须分开：只有「已完成取料」的周期才具备结案证据。
+        // 收到 PickRequest 撤销并不等于本轮取料真的发生过——PLC 可能先送数据、
+        // 请求尚未到来，或请求被机械手忙拒后撤销；这些情况下关闭周期会让随后真正的
+        // 取料请求查到一个已关闭的周期，纸箱永久卡在抓取位。
+        var isPickScope = !string.Equals(scope, "DataReady", StringComparison.OrdinalIgnoreCase);
+        if (cycle is not null && isPickScope)
         {
             var expected = cycle.Version;
-            cycle.Close(UtcNow());
-            await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+            if (cycle.TryCloseAfterPickHandshake(UtcNow()))
+            {
+                await inspectionRepository.UpdateArrivalCycleAsync(cycle, expected, cancellationToken).ConfigureAwait(false);
+            }
+            // 阶段不足以结案：保留周期等待后续请求，物理复位仍照常下发（幂等）。
         }
 
         return CommandExecutionResult.RequiresDispatch(Plan(

@@ -1361,7 +1361,12 @@ internal sealed class InspectionOrchestrationWorker(
         var now = DateTimeOffset.UtcNow;
         var retryInterval = TimeSpan.FromSeconds(5);
         const int maxAttempts = 3;
-        // 输入侧（DataReady / PickRequest）必须严格可读：读不到就不动作，让 PLC 保持请求。
+        // 补偿预算按「工位 + 到位周期 + 握手类型」隔离：同一个工位连续跑多箱时，
+        // 上一箱的失败不得吃掉下一箱的预算，否则工位跑一段时间后会永久失去补偿能力。
+        var cycleKey = (cycle?.CycleId ?? fallbackCycleId)?.ToString("N") ?? "no-cycle";
+        var ackKey = $"{station}.{cycleKey}.ack";
+        var resetDataKey = $"{station}.{cycleKey}.reset-data";
+        var resetPickKey = $"{station}.{cycleKey}.reset-pick";        // 输入侧（DataReady / PickRequest）必须严格可读：读不到就不动作，让 PLC 保持请求。
         var readyLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, dataReady, cancellationToken).ConfigureAwait(false);
         var requestLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, pickRequest, cancellationToken).ConfigureAwait(false);
         // 输出侧（DataAck / PickDone）在设备台账中被声明为只写。现场 OPC UA 服务器可能对
@@ -1369,6 +1374,8 @@ internal sealed class InspectionOrchestrationWorker(
         // 依据可读的输入侧电平与已保存事实决定是否补写；写入本身是幂等的置位/复位。
         var ackLevel = await TryReadWriteOnlyLevelAsync(deviceIo, conveyor, dataAck, cancellationToken).ConfigureAwait(false);
         var doneLevel = await TryReadWriteOnlyLevelAsync(deviceIo, conveyor, pickDone, cancellationToken).ConfigureAwait(false);
+        var pickCompleted = cycle?.Status is Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
+            or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased;
 
         // 1. DataAck 补写：数据已保存、DataReady 仍高、确认位未被证明为高。
         if (cycle is { HasData: true } &&
@@ -1377,7 +1384,8 @@ internal sealed class InspectionOrchestrationWorker(
                 or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
                 or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased) &&
             readyLevel == true && ackLevel != true &&
-            TryBeginHandshakeRecovery($"{station}.ack", maxAttempts, retryInterval, due, attempts, now))
+            await ArrivalDataStillOwnedByCycleAsync(deviceIo, conveyor, area, station, cycle, cancellationToken).ConfigureAwait(false) &&
+            TryBeginHandshakeRecovery(ackKey, maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.PickArrivalAck,
@@ -1385,7 +1393,7 @@ internal sealed class InspectionOrchestrationWorker(
                 ObservedAt: now,
                 ConveyorPoint: dataReady.Key.Key,
                 CycleId: cycle.CycleId,
-                RetryAttempt: attempts[$"{station}.ack"]), cancellationToken).ConfigureAwait(false);
+                RetryAttempt: attempts[ackKey]), cancellationToken).ConfigureAwait(false);
         }
 
         var resetCycleId = fallbackCycleId ?? cycle?.CycleId;
@@ -1395,7 +1403,7 @@ internal sealed class InspectionOrchestrationWorker(
         }
         // 2. DataAck 复位：DataReady 已撤销但确认位未被证明为低。
         if (readyLevel == false && ackLevel != false &&
-            TryBeginHandshakeRecovery($"{station}.reset-data", maxAttempts, retryInterval, due, attempts, now))
+            TryBeginHandshakeRecovery(resetDataKey, maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.ConveyorReset,
@@ -1404,11 +1412,15 @@ internal sealed class InspectionOrchestrationWorker(
                 ObservedAt: now,
                 ConveyorPoint: dataReady.Key.Key,
                 CycleId: closingCycleId,
-                RetryAttempt: attempts[$"{station}.reset-data"]), cancellationToken).ConfigureAwait(false);
+                RetryAttempt: attempts[resetDataKey]), cancellationToken).ConfigureAwait(false);
         }
-        // 3. PickDone 复位：PickRequest 已撤销但完成位未被证明为低。
-        if (requestLevel == false && doneLevel != false &&
-            TryBeginHandshakeRecovery($"{station}.reset-pick", maxAttempts, retryInterval, due, attempts, now))
+        // 3. PickDone 复位：仅在“本轮已确证完成取料”且请求已撤销时才补写复位。
+        // PickDone 是只写点位，读取被拒时 doneLevel 为 null（电平未知）。若此处仍按
+        // “未证明为低”补写，会在取料请求尚未到来时发出 PickRequest 复位指令，
+        // 而该指令会尝试结案周期，直接造成正常纸箱无法取料。因此必须先用
+        // 已保存的业务状态（PickDone / PickChannelReleased）作为确证前提。
+        if (pickCompleted && requestLevel == false && doneLevel != false &&
+            TryBeginHandshakeRecovery(resetPickKey, maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
                 InspectionSignalKinds.ConveyorReset,
@@ -1417,7 +1429,27 @@ internal sealed class InspectionOrchestrationWorker(
                 ObservedAt: now,
                 ConveyorPoint: pickRequest.Key.Key,
                 CycleId: closingCycleId,
-                RetryAttempt: attempts[$"{station}.reset-pick"]), cancellationToken).ConfigureAwait(false);
+                RetryAttempt: attempts[resetPickKey]), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// 释放某工位全部握手补偿预算（键形如 <c>{station}.{cycle}.{handshake}</c>）。
+    /// 周期结案后必须调用，否则同一工位连续生产会共用一份预算并很快耗尽。
+    /// </summary>
+    private static void ReleaseHandshakeBudget(
+        string station,
+        Dictionary<string, int> attempts,
+        Dictionary<string, DateTimeOffset> due)
+    {
+        var prefix = $"{station}.";
+        foreach (var key in attempts.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+        {
+            attempts.Remove(key);
+        }
+        foreach (var key in due.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+        {
+            due.Remove(key);
         }
     }
 
@@ -1441,6 +1473,31 @@ internal sealed class InspectionOrchestrationWorker(
         attempts[key] = used + 1;
         due[key] = now + retryInterval;
         return true;
+    }
+
+    /// <summary>
+    /// 补写数据接收确认前核对「当前到位箱」是否仍是本周期记录的那一箱。
+    /// 补写按已保存的历史周期执行，而断线/重启期间现场可能已经换箱：
+    /// 此时写入 DataAck 会让 PLC 误认为新箱数据已被接收，而新箱数据尚未保存。
+    /// 条码读取失败或与周期记录不一致时一律不补写。
+    /// </summary>
+    private static async ValueTask<bool> ArrivalDataStillOwnedByCycleAsync(
+        IDeviceIo deviceIo,
+        DeviceId conveyor,
+        string area,
+        string station,
+        ConveyorArrivalCycle cycle,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(cycle.Barcode))
+        {
+            return false;
+        }
+        var isAreaB = string.Equals(station, "3032", StringComparison.Ordinal);
+        var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var live = await ReadPickStationBarcodeAsync(deviceIo, conveyor, barcodePoint, null, cancellationToken)
+            .ConfigureAwait(false);
+        return live is not null && string.Equals(live, cycle.Barcode, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async ValueTask<bool?> ReadConveyorLevelAsync(
@@ -1919,6 +1976,9 @@ internal sealed class InspectionOrchestrationWorker(
                                     stoppingToken).ConfigureAwait(false);
                                 pickStationCycles.Remove(station);
                                 pickRetryAttempts.Remove(station);
+                                // 补偿预算按周期隔离：本箱结案后释放该工位的全部握手预算，
+                                // 否则连续运行会把 3 次预算用光，后续纸箱永久失去补偿能力。
+                                ReleaseHandshakeBudget(station, handshakeRecoveryAttempts, handshakeRecoveryDue);
                             }
                             break;
                         }

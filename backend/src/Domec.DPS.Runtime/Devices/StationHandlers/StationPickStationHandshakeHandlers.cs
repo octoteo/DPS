@@ -66,6 +66,34 @@ internal static class PickStationChannelHandshake
                 is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: true };
     }
 
+    /// <summary>
+    /// 补写前核对「当前到位箱」是否就是本条确认要确认的那一箱。
+    /// 补写路径按历史周期取库，而现场箱号可能已更换（断线期间换箱、上一箱提前撤走）：
+    /// 此时写入 DataAck=true 会让 PLC 误认为新箱数据已被接收，而新箱数据尚未保存。
+    /// 返回 false 表示无法证明归属，必须拒绝补写并保留人工恢复入口。
+    /// </summary>
+    public static async ValueTask<bool> OwnsCurrentArrivalDataAsync(
+        IDeviceIo deviceIo, DeviceId device, bool isAreaB,
+        string? expectedBarcode, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(expectedBarcode))
+        {
+            return false;
+        }
+        var fresh = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+        var barcodePoint = isAreaB ? ConveyorProfile.Station3032.Barcode : ConveyorProfile.Station3028.Barcode;
+        var readyPoint = isAreaB ? ConveyorProfile.Station3032.DataReady : ConveyorProfile.Station3028.DataReady;
+        var liveBarcode = await deviceIo.ReadAsync(device, barcodePoint, fresh, cancellationToken).ConfigureAwait(false);
+        if (liveBarcode is not { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string current } ||
+            !string.Equals(current.Trim(), expectedBarcode.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        // 数据请求仍必须为高：PLC 已撤销说明本轮已结束，再置位会落到下一箱。
+        return await deviceIo.ReadAsync(device, readyPoint, fresh, cancellationToken).ConfigureAwait(false)
+            is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: true };
+    }
+
     public static async ValueTask<DeviceWriteResult> WriteQualityAsync(
         IDeviceIo deviceIo,
         DeviceId conveyor,
@@ -455,7 +483,8 @@ internal sealed class StationPickChannelAdmissionHandler(
 /// 抓取位（3028 / 3032）到位数据接收确认：写入 DataAck=true。
 /// 该步骤必须与 DataReady 读取解耦：先落库本轮数据，再确认接收。
 /// </summary>
-internal sealed class StationArrivalDataAckHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
+internal sealed class StationArrivalDataAckHandler(
+    IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -470,12 +499,23 @@ internal sealed class StationArrivalDataAckHandler(IDeviceInteractionLogger? log
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<ArrivalAckWriteback>(dispatch.PayloadJson, JsonOptions)
-            ?? new ArrivalAckWriteback(null, null);
+            ?? new ArrivalAckWriteback(null, null, null);
         var isAreaB = string.Equals(payload.Area, "Lower", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(payload.Area, "B", StringComparison.OrdinalIgnoreCase);
         var stationId = isAreaB ? "3032" : "3028";
         var conveyorDevice = new DeviceId(device.Value);
         var ackPoint = isAreaB ? ConveyorProfile.Station3032.DataAck : ConveyorProfile.Station3028.DataAck;
+
+        // 补写路径按历史周期取库，现场箱号可能已更换。身份对不上时写入确认会让 PLC
+        // 误认为新箱数据已被接收，而新箱数据可能尚未保存，因此必须先核对归属。
+        if (!await PickStationChannelHandshake.OwnsCurrentArrivalDataAsync(
+            deviceIo, conveyorDevice, isAreaB, payload.Barcode, cancellationToken).ConfigureAwait(false))
+        {
+            return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
+                $"抓取位 {stationId} 当前到位箱号与本轮数据接收确认不一致（或数据请求已撤销），已停止补写确认。" +
+                "请核对现场纸箱与输送线数据后重新处置。",
+                "ArrivalDataOwnershipLost");
+        }
 
         var ackWrite = await deviceIo.WriteAsync(conveyorDevice, ackPoint, true, context, cancellationToken).ConfigureAwait(false);
         evidence.Observe(ackWrite.TransportStatus);
@@ -499,7 +539,7 @@ internal sealed class StationArrivalDataAckHandler(IDeviceInteractionLogger? log
                 $"{stationId} 数据接收确认写入失败，请检查设备通信。", ackWrite.ProtocolStatus, ackWrite.FaultKind);
     }
 
-    private sealed record ArrivalAckWriteback(string? Barcode, string? Area);
+    private sealed record ArrivalAckWriteback(string? Barcode, string? Area, Guid? CycleId);
 }
 
 /// <summary>

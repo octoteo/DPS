@@ -382,6 +382,29 @@ public sealed class ConveyorArrivalCycle
         Version++;
     }
 
+    /// <summary>
+    /// 取料侧握手收尾结案：只允许在「已完成取料」之后结案。
+    /// <para>
+    /// 为什么需要它：<see cref="Close"/> 无条件结案，任何收到 PickRequest 撤销的一方都能关掉
+    /// 一个仍在等待取料的周期——PLC 先送数据、请求尚未到来（或请求被机械手忙拒后撤销），
+    /// 周期就会被提前关闭，随后真正的取料请求只能查到一个已关闭的周期，纸箱永久卡在抓取位。
+    /// </para>
+    /// 返回 false 表示当前阶段不足以结案，调用方只做物理复位、保留周期。
+    /// </summary>
+    public bool TryCloseAfterPickHandshake(DateTimeOffset now)
+    {
+        if (Status == ArrivalCycleStatus.Closed)
+        {
+            return true;
+        }
+        if (Status is not (ArrivalCycleStatus.PickDone or ArrivalCycleStatus.PickChannelReleased))
+        {
+            return false;
+        }
+        Close(now);
+        return true;
+    }
+
     /// <summary>本轮结案；下一箱必须关联新的到位周期。</summary>
     public void Close(DateTimeOffset now)
     {
