@@ -1390,6 +1390,118 @@ public sealed class MilestoneM3RobustnessTests
         Assert.Equal(RecoveryReason.HeldByRobotStalled, followUp.Reason);
     }
 
+    /// <summary>
+    /// P1：人工恢复路径复用已提交放料任务前，必须先复核原托盘周期与箱位；
+    /// 原目标已失效时必须终止旧任务并同区重新规划，不能把纸箱按旧坐标发出去。
+    /// </summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeldByRobot_InvalidOriginalTarget_AbandonsTaskAndReplans()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-INVALID-TARGET");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-INVALID-TARGET", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var oldPlace = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        // 原工位换托：旧工位消失，同区另有可用工位。
+        production.Stations.TryRemove(station.Id, out _);
+        _ = production.SeedActiveUpperStation(flow, "A102");
+        var recoveryCase = RecoveryCase.Open(
+            Guid.NewGuid(), RecoveryTargetKind.PlaceTask, oldPlace.Id.ToString("D"),
+            flow.Id, RecoveryReason.RobotTaskUnknown, "放料结果未知，人工确认仍持箱。", Now);
+        recoveryRepo.CreatedCases.Add(recoveryCase);
+        var executor = CreateRecoveryExecutor(
+            recoveryRepo, inspection, production, calibrations: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        // 旧任务被终止，新任务落在同区仍可用的 A102，绝不按已失效的原坐标派发。
+        Assert.Equal(RobotTaskStatus.Failed, inspection.PlaceTasks[oldPlace.Id].Status);
+        var replanned = Assert.Single(
+            inspection.PlaceTasks.Values, task => task.Status == RobotTaskStatus.Submitted);
+        Assert.NotEqual(oldPlace.Id, replanned.Id);
+        Assert.Equal("A102", replanned.PalletStationId);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+    }
+
+    /// <summary>
+    /// P1：放料任务已有派发记录时，即使人工确认仍持箱，也不得新建第二条放料任务；
+    /// 必须由通道准入按派发记录阻断，并保留原任务供人工对账。
+    /// </summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeldByRobot_DispatchedButConfirmedHeld_BlocksSecondPlaceTask()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository { PlaceDispatchRecorded = true };
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-DISPATCHED-TARGET");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-DISPATCHED-TARGET", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var oldPlace = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        var recoveryCase = RecoveryCase.Open(
+            Guid.NewGuid(), RecoveryTargetKind.PlaceTask, oldPlace.Id.ToString("D"),
+            flow.Id, RecoveryReason.RobotTaskUnknown, "放料结果未知，人工确认仍持箱。", Now);
+        recoveryRepo.CreatedCases.Add(recoveryCase);
+        var executor = CreateRecoveryExecutor(
+            recoveryRepo, inspection, production, calibrations: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        // 恰好一条放料任务：复用原任务被派发记录阻断，绝不累积第二条放料指令。
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("PlaceTaskAlreadyDispatched", result.FailureCode);
+        Assert.Null(result.SideEffectPlan);
+        Assert.Single(inspection.PlaceTasks);
+        Assert.Equal(oldPlace.Id, inspection.PlaceTasks.Keys.Single());
+    }
+
+    /// <summary>
+    /// P1：放料任务受理回执缺失（仍为 Submitted）时，人工确认仍持箱必须能继续推进：
+    /// 复用原任务补做通道准入，不得要求操作员重启服务，也不得重复建第二张放料单。
+    /// </summary>
+    [Fact]
+    public async Task RecoveryConfirmedHeldByRobot_AcceptsSubmittedPlaceTaskWithoutRestart()
+    {
+        var recoveryRepo = new M3MemoryRecoveryRepository();
+        var inspection = new M3MemoryInspectionRepository();
+        var production = new M3MemoryProductionRepository();
+        var recipe = CreatePublishedRecipe("RCP-RECOVERY-SUBMITTED-PLACE");
+        var flow = SeedRoutedUpperFlow(inspection, "BOX-RECOVERY-SUBMITTED-PLACE", recipe);
+        flow.BeginPicking(Now);
+        flow.MarkHeldByRobot(Now);
+        var station = production.SeedActiveUpperStation(flow);
+        var pick = SeedProvenDonePick(inspection, flow.Id);
+        var place = SeedSubmittedPlaceTask(inspection, flow, station, pick);
+        flow.BeginPlacing(Now, station.Id, station.CurrentCycle!.Id);
+        var recoveryCase = RecoveryCase.Open(
+            Guid.NewGuid(), RecoveryTargetKind.PlaceTask, place.Id.ToString("D"),
+            flow.Id, RecoveryReason.RobotTaskUnknown, "放料受理回执缺失。", Now);
+        recoveryRepo.CreatedCases.Add(recoveryCase);
+        var executor = CreateRecoveryExecutor(
+            recoveryRepo, inspection, production, calibrations: LocatingFrameCalibrations());
+
+        var result = await executor.ExecuteAsync(
+            CreateRecoveryCommand(recoveryCase, RecoveryVerdict.ConfirmedHeldByRobot), CancellationToken.None);
+
+        // 原任务仍为 Submitted 并被复用：只补做通道准入，不新建第二条放料任务。
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.Equal("Conveyor.V1:Operation.PickChannelAdmission", result.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Single(inspection.PlaceTasks);
+        Assert.Equal(place.Id, inspection.PlaceTasks.Keys.Single());
+        Assert.Equal(RobotTaskStatus.Submitted, inspection.PlaceTasks[place.Id].Status);
+    }
+
     /// <summary>驱动一张标签到 S2 复扫结果处理所需的 Routing 阶段。</summary>
     private static BarcodeLabel SeedRoutingFlow(M3MemoryInspectionRepository repo, string barcode)
     {

@@ -386,6 +386,75 @@ public sealed class Station3011And3012InteractionTests
     }
 
     /// <summary>
+    /// P2：设备台账把 DataAck 声明为只写，现场 OPC UA 服务器可能拒绝对它读取
+    /// （BadUserAccessDenied）。此时重启对账不得因读取异常而放弃补写：
+    /// 已保存数据 + DataReady 仍高就必须照常生成接收确认。
+    /// </summary>
+    [Fact]
+    public async Task Restart_with_unreadable_write_only_ack_still_reissues_data_ack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var cycleId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var cycle = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, cycleId, "BOX-ACK-DENIED", 12m, 11m, 600m, 400m, 300m, null, now);
+        var repository = new RejectingInspectionRepository { Arrival = cycle };
+        var ackKey = ConveyorProfile.Station3028.DataAck.Key;
+        var io = new RecordingDeviceIo
+        {
+            // 真机拒绝读取只写握手标志：模拟 BadUserAccessDenied。
+            BeforeReadAsync = (point, _) => point == ackKey
+                ? throw new DeviceIoException(DeviceIoFaultKind.BadQuality, "BadUserAccessDenied")
+                : Task.CompletedTask,
+        };
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        var checkpoint = new WritebackCheckpoint
+        {
+            Completed = true,
+            Restored =
+            [
+                new ConveyorCheckpoint(ConveyorProfile.Station3028.DataReady.Key.Key, true, cycleId),
+            ],
+        };
+        InspectionSignalIntent? ack = null;
+        var submitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingProductionCoordinator
+        {
+            BeforeSubmitAsync = (submission, _) =>
+            {
+                var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submission.PayloadJson, JsonOptions)!;
+                if (intent.Kind == InspectionSignalKinds.PickArrivalAck)
+                {
+                    ack = intent;
+                    submitted.TrySetResult();
+                }
+                return ValueTask.CompletedTask;
+            },
+        };
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io)
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(checkpoint).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(provider, coordinator,
+            Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await submitted.Task.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        Assert.NotNull(ack);
+        Assert.Equal(cycleId, ack!.CycleId);
+    }
+
+    /// <summary>
     /// P1：机器人与 PLC 任务指令派发结果未知时，运行期必须立即建立恢复工单，
     /// 且与启动对账共用去重规则（重复通知不产生第二张工单），禁止自动重发机器人动作。
     /// </summary>

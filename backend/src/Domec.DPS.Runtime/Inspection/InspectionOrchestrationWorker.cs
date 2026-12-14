@@ -1361,18 +1361,22 @@ internal sealed class InspectionOrchestrationWorker(
         var now = DateTimeOffset.UtcNow;
         var retryInterval = TimeSpan.FromSeconds(5);
         const int maxAttempts = 3;
+        // 输入侧（DataReady / PickRequest）必须严格可读：读不到就不动作，让 PLC 保持请求。
         var readyLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, dataReady, cancellationToken).ConfigureAwait(false);
-        var ackLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, dataAck, cancellationToken).ConfigureAwait(false);
         var requestLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, pickRequest, cancellationToken).ConfigureAwait(false);
-        var doneLevel = await ReadConveyorLevelAsync(deviceIo, conveyor, pickDone, cancellationToken).ConfigureAwait(false);
+        // 输出侧（DataAck / PickDone）在设备台账中被声明为只写。现场 OPC UA 服务器可能对
+        // 这类握手标志返回 BadUserAccessDenied，绝不能因此阻断补写：读取失败按「未知」处理，
+        // 依据可读的输入侧电平与已保存事实决定是否补写；写入本身是幂等的置位/复位。
+        var ackLevel = await TryReadWriteOnlyLevelAsync(deviceIo, conveyor, dataAck, cancellationToken).ConfigureAwait(false);
+        var doneLevel = await TryReadWriteOnlyLevelAsync(deviceIo, conveyor, pickDone, cancellationToken).ConfigureAwait(false);
 
-        // 1. DataAck 补写：数据已保存、DataReady 仍高、确认位为低。
+        // 1. DataAck 补写：数据已保存、DataReady 仍高、确认位未被证明为高。
         if (cycle is { HasData: true } &&
             cycle.Status is not (Domec.DPS.Domain.Production.ArrivalCycleStatus.Closed
                 or Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked
                 or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickDone
                 or Domec.DPS.Domain.Production.ArrivalCycleStatus.PickChannelReleased) &&
-            readyLevel == true && ackLevel == false &&
+            readyLevel == true && ackLevel != true &&
             TryBeginHandshakeRecovery($"{station}.ack", maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
@@ -1389,8 +1393,8 @@ internal sealed class InspectionOrchestrationWorker(
         {
             return;
         }
-        // 2. DataAck 复位：DataReady 已撤销但确认位残留。
-        if (readyLevel == false && ackLevel == true &&
+        // 2. DataAck 复位：DataReady 已撤销但确认位未被证明为低。
+        if (readyLevel == false && ackLevel != false &&
             TryBeginHandshakeRecovery($"{station}.reset-data", maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
@@ -1402,8 +1406,8 @@ internal sealed class InspectionOrchestrationWorker(
                 CycleId: closingCycleId,
                 RetryAttempt: attempts[$"{station}.reset-data"]), cancellationToken).ConfigureAwait(false);
         }
-        // 3. PickDone 复位：PickRequest 已撤销但完成位残留。
-        if (requestLevel == false && doneLevel == true &&
+        // 3. PickDone 复位：PickRequest 已撤销但完成位未被证明为低。
+        if (requestLevel == false && doneLevel != false &&
             TryBeginHandshakeRecovery($"{station}.reset-pick", maxAttempts, retryInterval, due, attempts, now))
         {
             await SubmitSignalAsync(new InspectionSignalIntent(
@@ -1444,6 +1448,28 @@ internal sealed class InspectionOrchestrationWorker(
     {
         var read = await deviceIo.ReadAsync(conveyor, point, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         return read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh } ? read.Value : null;
+    }
+
+    /// <summary>
+    /// 读取设备台账声明为只写的握手标志（DataAck / PickDone）。
+    /// 现场 OPC UA 服务器可能拒绝对这类标志的读取（BadUserAccessDenied），此时不得抛错中断
+    /// 整个抓取位对账：返回 null 表示「电平未知」，调用方按保守方向补写幂等的置位/复位。
+    /// </summary>
+    private static async ValueTask<bool?> TryReadWriteOnlyLevelAsync(
+        IDeviceIo deviceIo, DeviceId conveyor, DevicePoint<bool> point, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadConveyorLevelAsync(deviceIo, conveyor, point, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (DeviceIoException)
+        {
+            return null;
+        }
     }
 
     private static async ValueTask<bool> ReadConveyorHighAsync(
