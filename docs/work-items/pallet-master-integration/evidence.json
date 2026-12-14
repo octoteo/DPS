@@ -2,8 +2,8 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "pallet-master-integration",
-    "testedCommit":  "9d5a1cadefea4c90cb51e974ab35bac1649f4d22",
-    "capturedAtUtc":  "2026-12-14T01:12:04.9821549Z",
+    "testedCommit":  "66e2d13e8e63addcbdf4928ee5ec32336db3b29c",
+    "capturedAtUtc":  "2026-12-14T02:08:55.1851897Z",
     "cleanWorktree":  true,
     "profile":  "Full",
     "overallStatus":  "PASS",
@@ -14,7 +14,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "backend",
@@ -22,7 +22,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "frontend",
@@ -30,7 +30,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 2.7.0-engineering-build 4.0.0-candidate",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "documents",
@@ -38,7 +38,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "contracts",
@@ -46,7 +46,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "architecture",
@@ -54,7 +54,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "migration",
@@ -62,7 +62,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "system",
@@ -70,7 +70,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "secrets",
@@ -78,7 +78,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     },
                     {
                         "lane":  "tbc-engineering",
@@ -86,7 +86,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T005843Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-master-integration-20261214T015554Z/verify.log"
                     }
                 ]
 }
