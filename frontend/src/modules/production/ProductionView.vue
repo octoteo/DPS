@@ -1198,8 +1198,8 @@ watch(
       :requires-reauthentication="
         (confirmation === 'request' ? clearGate : clearedGate).code === 'RecentReauthenticationRequired'
       "
-      :busy="busy"
-      :error="detailError || null"
+      :external-busy="busy"
+      :external-error="detailError || null"
       @close=";((confirmation = null), (confirmationTargetStation = null))"
       @confirm="clearPallet"
     />

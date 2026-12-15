@@ -118,6 +118,10 @@ PalletBatchDeleteOrdersIntent(
     string? Reason);
 ```
 
+高风险确认弹窗的提交按钮必须阻止原生表单重复提交，一次点击只能触发一次
+`confirm` 事件；父页面必须通过 `externalBusy` / `externalError` 传入执行中状态
+与错误信息，避免首次命令仍在执行时被重复或误关闭。
+
 ---
 
 ## 4. 台账可见性
@@ -149,6 +153,7 @@ PalletBatchDeleteOrdersIntent(
 | AC-15 | 已发布配方不因物料导入被直接改写 JSON 或保留失配旧哈希；旧版导入造成的存量失配可通过受控修订重新编译发布修复 |
 | AC-16 | `verify-frontend.ps1` 默认只验证构建产物，不修改 `backend/src/Domec.DPS.Server/wwwroot`；需要同步时显式传入 `-SyncWwwroot` |
 | AC-17 | 被门禁或执行器拒绝的删除不再消耗实时事件序号；Outbox 写入失败时编辑内容与批量删除/工位复位全部回滚并保留中文错误提示 |
+| AC-18 | 高风险确认弹窗单次点击仅触发一次确认；执行中正确禁用按钮并展示外部错误，不因首次命令收尾而关闭新打开的确认弹窗 |
 
 ---
 

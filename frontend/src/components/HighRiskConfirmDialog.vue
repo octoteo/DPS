@@ -195,7 +195,7 @@ async function confirm(): Promise<void> {
           :busy="isBusy"
           :disabled="Boolean(blockedReason)"
           :disabled-reason="blockedReason"
-          @click="confirm"
+          @click.prevent="confirm"
         >
           {{ isBusy ? '正在处理…' : t('dialog.confirmSubmit') }}
         </IndustrialButton>
