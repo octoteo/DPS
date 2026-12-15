@@ -22,6 +22,7 @@ public enum PalletCycleStatus
     Completed,
     ForceEnded,
     Terminated,
+    Deleted,
 }
 
 public sealed record PalletPositionSnapshotResponse(

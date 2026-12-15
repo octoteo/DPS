@@ -13,13 +13,14 @@ internal static class PalletBindingHelper
     public static async ValueTask<PalletCyclePalletSnapshot> RequireActivePalletSnapshotAsync(
         IPalletRepository palletRepository,
         Guid? palletId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string actionLabel = "开工")
     {
         if (palletId is null || palletId == Guid.Empty)
         {
             throw new DomainRuleException(
                 "ActivePalletRequiredForStart",
-                "开工前必须从「托盘管理」中选中一个启用状态的托盘。");
+                $"{actionLabel}前必须从「托盘管理」中选中一个启用状态的托盘。");
         }
 
         var pallet = await palletRepository.FindAsync(palletId.Value, cancellationToken).ConfigureAwait(false);
@@ -27,7 +28,7 @@ internal static class PalletBindingHelper
         {
             throw new DomainRuleException(
                 "ActivePalletRequiredForStart",
-                "所选托盘不存在或未启用，请在「托盘管理」中确认后再开工。");
+                $"所选托盘不存在或未启用，请在「托盘管理」中确认后再{actionLabel}。");
         }
 
         return ToSnapshot(pallet);

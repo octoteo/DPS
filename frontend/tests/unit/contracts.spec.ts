@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   BootstrapResponseSchema,
   CommandAuditItemSchema,
+  PalletCycleSchema,
+  PalletCycleStatusSchema,
   RealtimeEnvelopeSchema,
   RuntimeSnapshotSchema,
   RuntimeObservabilitySchema,
 } from '@/contracts/schemas'
-import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
+import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
 
 describe('runtime Contract validation', () => {
   it('accepts the current Draft Bootstrap and Snapshot shapes', () => {
@@ -160,6 +162,77 @@ describe('runtime Contract validation', () => {
     expect(CommandAuditItemSchema.safeParse({ ...item, failureDetail: 'raw device response' }).success).toBe(
       false,
     )
+  })
+
+  it('accepts the Deleted PalletCycle status together with remark and deletion fields', () => {
+    expect(PalletCycleStatusSchema.parse('Deleted')).toBe('Deleted')
+    expect(PalletCycleStatusSchema.safeParse('Archived').success).toBe(false)
+
+    const deletedCycle = {
+      palletCycleId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      palletStationId: 'A101',
+      finishedMaterialCode: 'SIM-FG-001',
+      finishedMaterialName: '模拟成品',
+      recipeVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      recipe: {
+        recipeVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        recipeId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        recipeRevision: 1,
+        recipeVersion: 1,
+        recipeCode: 'SIM-RCP-001',
+        recipeName: '模拟配方',
+        finishedMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        finishedMaterialVersion: 1,
+        finishedMaterialCode: 'SIM-FG-001',
+        packagingMaterialId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+        packagingMaterialVersion: 1,
+        packagingMaterialCode: 'SIM-PKG-001',
+        layerCount: 1,
+        totalBoxes: 1,
+        nominalPackedUnitWeightKg: 10,
+        contentHash: 'a'.repeat(64),
+        ruleSetVersion: 'recipe-rules/2.0.0',
+        positions: [],
+        packagingMaterialLengthMm: 400,
+        packagingMaterialWidthMm: 300,
+        packagingMaterialHeightMm: 250,
+      },
+      status: 'Deleted',
+      totalPlacedCount: 0,
+      currentLayer: 0,
+      currentLayerCount: 1,
+      placements: [],
+      startedBy: 'operator',
+      clearReason: null,
+      clearedBy: null,
+      clearDeviceResult: null,
+      version: 2,
+      startedAt: timestamp,
+      updatedAt: timestamp,
+      endedAt: null,
+      clearedAt: null,
+      documentNo: 'PO202612140001',
+      businessDate: '2026-12-14',
+      palletId: '00000000-0000-0000-0000-000000000299',
+      palletCode: 'PLT-1210',
+      palletName: '标准木托盘',
+      palletLengthMm: 1200,
+      palletWidthMm: 1000,
+      palletHeightMm: 150,
+      palletMaxLoadKg: 1500,
+      remark: '操作员备注',
+      deletedAt: timestamp,
+      deletedBy: 'operator',
+      deleteReason: '误开单',
+    }
+
+    const parsed = PalletCycleSchema.parse(deletedCycle)
+    expect(parsed.status).toBe('Deleted')
+    expect(parsed.remark).toBe('操作员备注')
+    expect(parsed.deletedAt).toBe(timestamp)
+    expect(parsed.deletedBy).toBe('operator')
+    expect(parsed.deleteReason).toBe('误开单')
+    expect(PalletCycleSchema.safeParse({ ...deletedCycle, status: 'Archived' }).success).toBe(false)
   })
 
   it('rejects transport secrets from Runtime Observability', () => {

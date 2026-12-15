@@ -5,7 +5,8 @@ param(
     [ValidateSet('Build', 'Full')]
     [string]$Mode = 'Build',
     [string]$ReleaseId = '2.7.0-engineering-build',
-    [string]$ContractVersion = '4.0.0-candidate'
+    [string]$ContractVersion = '4.0.0-candidate',
+    [switch]$SyncWwwroot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,13 +60,15 @@ try {
     }
     Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'build')
 
-    # 为何必须同步：仅执行 build 只会产出 frontend/dist，
-    # 后端仍会继续服务 wwwroot 里的旧产物，导致新前端逻辑（例如可开单成品下拉）
-    # 在本地运行时完全不生效，且排查时容易被误判为业务数据问题。
-    Invoke-DpsNative 'powershell' @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', (Join-Path $PSScriptRoot 'sync-frontend-to-wwwroot.ps1')
-    )
+    # 普通验证只读构建产物，不得清空或改写后端 Server/wwwroot。
+    # 需要联调时显式加 -SyncWwwroot（或单独执行 sync-frontend-to-wwwroot.ps1），
+    # 让产物同步成为明确的开发/部署动作，而不是验证的副作用。
+    if ($SyncWwwroot) {
+        Invoke-DpsNative 'powershell' @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $PSScriptRoot 'sync-frontend-to-wwwroot.ps1')
+        )
+    }
 }
 finally {
     Clear-DpsE2EPort

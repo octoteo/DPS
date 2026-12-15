@@ -177,6 +177,14 @@ public interface IInspectionRepository
 
     ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// 判断指定工位是否存在未完成的放料任务（Planned/Submitted/Executing/Unknown）。
+    /// 默认实现显式失败（Why）：删除工位承载单据会复位工位，若该检查被静默当成「无任务」，
+    /// 真实仓储遗漏实现时会放行删除并打断机械手放料任务。真实持久化实现必须覆盖。
+    /// </summary>
+    ValueTask<bool> HasUnfinishedPlaceTaskForStationAsync(string palletStationId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前检验仓储未实现未完成放料任务查询，无法确认删除安全性。");
+
     ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 
     ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);

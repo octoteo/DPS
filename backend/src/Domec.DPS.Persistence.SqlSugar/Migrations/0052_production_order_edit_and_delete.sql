@@ -13,17 +13,25 @@
 --   SQLite 不支持 ALTER COLUMN 或修改 CHECK 约束。要新增枚举值只能
 --   重建表并搬运数据。这是 SQLite 的固有限制，不是设计选择。
 --
+-- 为何不能用 PRAGMA foreign_keys = OFF 包裹重建（P0-01 修复）：
+--   BusinessDatabaseMigrator 在事务内执行迁移脚本，SQLite 规定
+--   PRAGMA foreign_keys 在事务中是 no-op，关闭外键并不生效。
+--   在 pallet_placements 仍引用 pallet_cycles 时执行 DROP TABLE pallet_cycles
+--   会直接触发 FOREIGN KEY constraint failed，导致已有码放记录的库升级失败
+--   （对应本轮审查 P0-01 的复现场景）。
+--
+--   正确做法与 0048 迁移一致：先备份子表数据，再按“删子表 → 删父表 →
+--   重建父表 → 重建子表 → 回填数据”的顺序操作，全程保持外键启用也能通过。
+--
 -- 安全性：
---   - 全程使用 foreign_keys=OFF 包裹，避免 DROP TABLE 时触发 pallet_placements 外键报错；
 --   - 新表结构保留全部既有列与约束（含 pallet_id 外键、status CHECK、version CHECK）；
---   - 索引在重建后重新创建，保持查询性能不退化。
+--   - 所有索引（含 pallet_placements 的唯一索引）在重建后重新创建；
+--   - 末尾结果核验：软删除列应全部存在且为空。
 --
 -- 为何不直接删掉 CHECK：
 --   保留 CHECK 是数据完整性的最后一道防线。放开约束会让脏状态通过任何
 --   绕过领域层的写入路径进入数据库，届时台账渲染会遇到未知状态而崩溃。
 -- ============================================================================
-
-PRAGMA foreign_keys = OFF;
 
 CREATE TABLE pallet_cycles_new (
     pallet_cycle_id TEXT NOT NULL PRIMARY KEY,
@@ -78,8 +86,25 @@ SELECT
     pallet_code, pallet_name, pallet_dimensions, pallet_max_load_kg
 FROM pallet_cycles;
 
+-- 先备份并移除引用 pallet_cycles 的子表，避免 DROP TABLE 触发外键报错。
+-- 子表结构沿用 0048 重建后的定义，不做任何列变更。
+CREATE TEMP TABLE pallet_placements_0052 AS SELECT * FROM pallet_placements;
+DROP TABLE pallet_placements;
 DROP TABLE pallet_cycles;
 ALTER TABLE pallet_cycles_new RENAME TO pallet_cycles;
+
+CREATE TABLE pallet_placements (
+    pallet_cycle_id TEXT NOT NULL,
+    global_sequence INTEGER NOT NULL CHECK (global_sequence > 0),
+    layer_number INTEGER NOT NULL CHECK (layer_number > 0),
+    placement_id TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    FOREIGN KEY (pallet_cycle_id) REFERENCES pallet_cycles(pallet_cycle_id)
+);
+INSERT INTO pallet_placements SELECT * FROM pallet_placements_0052;
+DROP TABLE pallet_placements_0052;
+CREATE UNIQUE INDEX ux_pallet_placements_cycle_sequence
+    ON pallet_placements(pallet_cycle_id, global_sequence);
 
 -- 重建索引：前两个沿用 0048/0049 的定义，第三个支撑「按状态过滤台账」的新查询。
 CREATE INDEX ix_pallet_cycles_station_started ON pallet_cycles(pallet_station_id, started_at DESC);
@@ -91,8 +116,6 @@ CREATE INDEX ix_pallet_cycles_business_date ON pallet_cycles(business_date DESC,
 CREATE UNIQUE INDEX ux_pallet_cycles_document_no ON pallet_cycles(document_no);
 CREATE INDEX ix_pallet_cycles_pallet_id ON pallet_cycles(pallet_id) WHERE pallet_id IS NOT NULL;
 CREATE INDEX ix_pallet_cycles_status ON pallet_cycles(status, started_at DESC);
-
-PRAGMA foreign_keys = ON;
 
 -- 结果核验（迁移日志用）：软删除列应全部存在且为空。
 SELECT

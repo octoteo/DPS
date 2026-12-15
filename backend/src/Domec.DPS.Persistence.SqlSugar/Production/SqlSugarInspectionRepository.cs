@@ -618,6 +618,30 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(pickUnfinished || placeUnfinished);
     }
 
+    public ValueTask<bool> HasUnfinishedPlaceTaskForStationAsync(string palletStationId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(palletStationId))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        var normalized = palletStationId.Trim().ToUpperInvariant();
+        // 历史数据或手工数据可能带空白/小写，按归一化后的工位号比较；
+        // 任务状态集合与 FindActivePlaceTaskForRobotAsync 共用 UnfinishedRobotTaskStatuses，
+        // 包含 Unknown（派发结果未知仍需人工确认）与尚未派发的 Planned。
+        var statusList = string.Join(", ", UnfinishedRobotTaskStatuses.Select(status => $"'{status}'"));
+        var unfinished = database.Ado.GetInt(
+            $"""
+            SELECT COUNT(*)
+            FROM place_tasks
+            WHERE UPPER(TRIM(pallet_station_id)) = @stationId
+              AND status IN ({statusList});
+            """,
+            new SugarParameter("@stationId", normalized)) > 0;
+        return ValueTask.FromResult(unfinished);
+    }
+
     public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -5,7 +5,12 @@
 .DESCRIPTION
     本脚本安全地从最新的 BOM Excel 文件（BOM(3)(1).XLSX）解析日丰码垛产线 579 种成品物料与 29 种包装纸箱，
     精准识别黄色停用物料（42 种）并将其标记为 Inactive；将 27 种真实在役纸箱及 537 种在役成品物料写入目标数据库，
-    并自动将系统 13 套码垛活动配方的包装物料与成品物料外键无缝升级为真实日丰在役物料。
+    并生成配方依赖修复计划（<DatabasePath>.recipe-repair-plan.json）。
+
+    重要：已发布配方是不可变的生产追溯事实。本脚本不再直接改写 recipe_versions 的关系列、
+    definition_json、publication_json 或 content_hash；配方关联修复必须由
+    backend/tools/RecipeDependencyRepair 工具以“新修订 -> 真实 RecipeCompiler 重编译 -> 发布新版本”执行。
+    执行修复前请先停止后端服务，并先演练（不加 --apply），确认后再执行。
 .PARAMETER DatabasePath
     目标数据库绝对或相对路径，默认 backend\src\Domec.DPS.Server\data\production.db。
 .PARAMETER ExcelPath
@@ -67,4 +72,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "物料数据导入失败，退出码: $LASTEXITCODE"
 }
 
-Write-HostColor "✓ 日丰真实物料主数据导入与配方关联升级已成功完成！" Green
+$planPath = "$DatabasePath.recipe-repair-plan.json"
+Write-HostColor "日丰真实物料主数据导入完成。" Green
+Write-Host "配方依赖修复计划: $planPath"
+Write-Host "导入脚本未修改任何已发布配方的 JSON、关系列或 content_hash。"
+Write-Host "如生产 Server 配置了 Recipes:SiteConstraints，请给修复命令追加 --config <对应 appsettings.json>。"
+Write-Host "请停止后端服务后，使用 RecipeDependencyRepair 工具先演练、再以 --apply 执行受控修订发布："
+Write-Host "  dotnet run -c Release --project backend/tools/RecipeDependencyRepair -- --db `"$DatabasePath`" --plan `"$planPath`""
+Write-Host "  dotnet run -c Release --project backend/tools/RecipeDependencyRepair -- --db `"$DatabasePath`" --plan `"$planPath`" --apply"

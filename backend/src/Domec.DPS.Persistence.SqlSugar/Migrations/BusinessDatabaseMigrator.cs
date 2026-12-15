@@ -263,6 +263,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_pallet_cycles_business_date",
         "ux_pallet_cycles_document_no",
         "ix_pallet_cycles_pallet_id",
+        "ix_pallet_cycles_status",
         "ux_pallet_stations_plc_index",
         "ix_pallet_stations_pallet_id",
         "ux_pallet_placements_cycle_sequence",
@@ -2321,7 +2322,15 @@ internal sealed class BusinessDatabaseMigrator(
         new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
         new("0050", "Add pallet stacking height limit and retire test station P01", ReadEmbeddedMigration("0050_pallet_master_constraints.sql")),
         new("0051", "Bind the 20 pallet stations to their pallets", ReadEmbeddedMigration("0051_pallet_station_binding.sql")),
-        new("0052", "Add production order edit and soft delete support", ReadEmbeddedMigration("0052_production_order_edit_and_delete.sql")),
+        new("0052", "Add production order edit and soft delete support", ReadEmbeddedMigration("0052_production_order_edit_and_delete.sql"),
+            // 兼容旧版 0052（P0-01 修复前）已经应用过的数据库：
+            // 旧脚本在事务内 PRAGMA foreign_keys=OFF 无效，遇码放记录会失败；
+            // 修复后的脚本先备份并重建子表。已成功应用旧版（仅空码放或补录）的库
+            // 记录的是旧 SQL 哈希，必须允许其通过校验，避免启动时误报 checksum mismatch。
+            HistoricalChecksums:
+            [
+                "E90CB29AECFD6415ACE6AAEA14A349C4F59B0D16D953DBCD42FB16AE97208EDA"
+            ]),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

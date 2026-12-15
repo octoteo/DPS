@@ -134,6 +134,29 @@ flowchart TD
 为何不能只依赖 `stateVersion`：版本号只能区分「同一对象的旧版本」，无法区分「已换成另一个托盘周期」，
 两者都会表现为版本不匹配或（刷新后）版本匹配，因此必须显式比对周期身份。
 
+### 决策 10（第四轮审查后新增）：物料导入不再原地改写已发布配方
+
+审查指出（P1-04）：`rifeng_material_importer.py` 直接修改已发布配方的 `definition_json`、
+`publication_json` 及依赖快照，同时保留旧 `contentHash`，破坏已发布配方的不可变性与生产追溯一致性；
+且旧版导入已把关系列改成真实物料、但 JSON 仍指旧物料时，重跑脚本无法进入修复分支。
+
+**修复：**
+- 导入脚本只维护物料主数据并生成 `<数据库路径>.recipe-repair-plan.json`，不再对 `recipe_versions` 执行任何 UPDATE；
+- 新增离线工具 `backend/tools/RecipeDependencyRepair`：停止后端 Server 后，先演练、再显式 `--apply`；
+  工具只读取已发布源版本，通过新增修订、真实 `IRecipeCompilationService` 重编译、
+  经仓储乐观锁与 outbox 原子发布新版本，不手写 `contentHash`、不改写已发布源行；
+- 检测同时覆盖关系列、定义 JSON、发布快照、行哈希列及用真实编译器复算的哈希，
+  因此可识别“关系列已更新但 JSON 仍错误”与“JSON 已改但哈希仍是旧的”两类存量脏数据；
+- 历史已发布版本保持不可变，自动修复仅作用于每个配方族最新已发布版本；非 Published 或存在较新修订时提示人工处理。
+
+### 决策 11（第四轮审查后新增）：普通验证不修改后端静态资源
+
+审查指出（P2）：`verify-frontend.ps1` 自动同步并清理 `backend/src/Domec.DPS.Server/wwwroot`，
+导致只读验证改变工作区与运行资产。
+
+**修复：** `verify-frontend.ps1` 默认仅执行类型检查、测试与构建，不改写 `wwwroot`；
+需要本地联调同步时显式加 `-SyncWwwroot`，或单独执行 `eng/sync-frontend-to-wwwroot.ps1`。
+
 ---
 
 ## 4. 验收条件
@@ -158,6 +181,8 @@ flowchart TD
 | AC-16 | 审查 P1-04：历史单据不得操作当前生产托盘周期 | 组件测 + 提交前二次校验 | PASS（`production-cycle-ownership.spec.ts` 2 项：历史单据不显示清线按钮并给出只读原因；当前单据保留清线） |
 | AC-17 | 审查 P2-01：停用托盘不进入开单候选 | 仓储集成测 | PASS（`InactivePalletBoundToStationIsNotExposedAsActiveBinding`：binding 置空但 `PalletId` 绑定保留） |
 | AC-18 | 审查 P2-02：未绑定提示优先于「无就绪工位」 | 组件渲染 | PASS（提示顺序调整，指引改为「联系系统管理员在设备台账中绑定」） |
+| AC-19 | 审查 P1-04：导入不改写已发布配方；旧版导入造成的两类存量失配可通过受控修订、真实重编译与发布修复 | Python 导入回归 + SQLite/真实编译器/仓储回归 | PASS（导入后所有 `recipe_versions` 行逐列不变；工具 3 项新增测试与既有配方仓储测试共 6 项通过；真实现场库修复需离线维护窗口人工执行） |
+| AC-20 | 审查 P2：`verify-frontend.ps1` 默认验证不修改 `wwwroot` | 脚本参数检查与语法解析 | PASS（同步改为显式 `-SyncWwwroot`；UTF-8 BOM 与 PowerShell 语法已校验） |
 
 ---
 

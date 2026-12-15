@@ -88,6 +88,45 @@ public sealed class GeneratedOpenApiTests
         Assert.Equal(
             "#/components/schemas/PalletDeletePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.Delete").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletUpdateOrderPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.UpdateOrder").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletDeleteOrderPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.DeleteOrder").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletBatchDeleteOrdersPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.BatchDeleteOrders").GetString());
+        var updateOrderPayload = schemas.GetProperty("PalletUpdateOrderPayload").GetProperty("properties");
+        foreach (var field in new[] { "palletCycleId", "palletId", "finishedMaterialCode", "remark", "clearRemark" })
+        {
+            Assert.True(updateOrderPayload.TryGetProperty(field, out _), $"PalletUpdateOrderPayload is missing {field}.");
+        }
+        var deleteOrderPayload = schemas.GetProperty("PalletDeleteOrderPayload").GetProperty("properties");
+        foreach (var field in new[] { "palletCycleId", "physicalDelete", "reason" })
+        {
+            Assert.True(deleteOrderPayload.TryGetProperty(field, out _), $"PalletDeleteOrderPayload is missing {field}.");
+        }
+        var batchDeleteOrdersPayload = schemas.GetProperty("PalletBatchDeleteOrdersPayload").GetProperty("properties");
+        foreach (var field in new[] { "orders", "physicalDelete", "reason" })
+        {
+            Assert.True(batchDeleteOrdersPayload.TryGetProperty(field, out _), $"PalletBatchDeleteOrdersPayload is missing {field}.");
+        }
+        var batchOrders = batchDeleteOrdersPayload.GetProperty("orders");
+        Assert.Equal("array", batchOrders.GetProperty("type").GetString());
+        var batchOrderEntryProperties = batchOrders.GetProperty("items").GetProperty("properties");
+        Assert.True(batchOrderEntryProperties.TryGetProperty("palletCycleId", out _));
+        Assert.True(batchOrderEntryProperties.TryGetProperty("expectedVersion", out _));
+        var cycleStatus = schemas.GetProperty("PalletCycleStatus").GetProperty("enum")
+            .EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        Assert.Contains("Deleted", cycleStatus);
+        var cycleProperties = schemas.GetProperty("PalletCycleResponse").GetProperty("properties");
+        foreach (var field in new[] { "remark", "deletedAt", "deletedBy", "deleteReason" })
+        {
+            Assert.True(cycleProperties.TryGetProperty(field, out _), $"PalletCycleResponse is missing {field}.");
+        }
         var capabilityDraft = schemas.GetProperty("CapabilitySaveDraftPayload").GetProperty("properties");
         Assert.True(capabilityDraft.TryGetProperty("dimensionPolicy", out _));
         Assert.True(capabilityDraft.TryGetProperty("minLengthMm", out _));

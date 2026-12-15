@@ -424,6 +424,7 @@ internal sealed class SqlSugarProductionRepository(
     /// 为何不直接复用 PersistCycle：PersistCycle 面向「码放过程中随工位一起保存」的场景，
     /// 需要一个已存在的工位聚合根来构造 Outbox 事件。单据编辑不涉及工位状态变更，
     /// 但必须受 expectedVersion 乐观锁保护，否则并发编辑会覆盖对方的修改。
+    /// 同时在同一事务内写入 PalletStationChanged 实时事件，让其他终端即时刷新台账。
     /// </summary>
     public ValueTask UpdatePalletCycleAsync(
         PalletCycle cycle,
@@ -432,17 +433,34 @@ internal sealed class SqlSugarProductionRepository(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var entity = PalletCycleEntity.FromDomain(cycle, JsonOptions);
-        var updated = database.Updateable(entity)
-            .Where(current => current.PalletCycleId == entity.PalletCycleId && current.Version == expectedVersion)
-            .ExecuteCommand();
-        if (updated != 1)
+        var stationEntity = database.Queryable<PalletStationEntity>()
+            .InSingle(cycle.PalletStationId.Trim().ToUpperInvariant());
+        if (stationEntity is null)
         {
             throw new DomainRuleException(
-                "PalletCycleVersionConflict",
-                "该单据已被其他操作员修改，请刷新台账后重试。");
+                "PalletStationNotFound",
+                $"未找到单据所属工位「{cycle.PalletStationId}」，无法保存编辑。");
         }
-
+        // 事件载荷必须描述工位「当前实际承载的周期」：编辑历史单据时工位可能已运行新周期，
+        // 若把被编辑单据的箱数填进当前周期的 palletCycleId 会产生自相矛盾的投影。
+        var stationPlacedCount = CountCurrentCyclePlacements(stationEntity.CurrentCycleId);
+        var outbox = PalletChangedOutbox(stationEntity, stationPlacedCount, cycle.UpdatedAt, cursor);
+        ExecuteAtomic(
+            "单据编辑保存事务失败，已回滚。",
+            () =>
+            {
+                var entity = PalletCycleEntity.FromDomain(cycle, JsonOptions);
+                var updated = database.Updateable(entity)
+                    .Where(current => current.PalletCycleId == entity.PalletCycleId && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleVersionConflict",
+                        "该单据已被其他操作员修改，请刷新台账后重试。");
+                }
+            },
+            outbox);
         return ValueTask.CompletedTask;
     }
 
@@ -455,7 +473,7 @@ internal sealed class SqlSugarProductionRepository(
     /// 2. 删除后必须复位引用该单据的工位——pallet_stations.current_cycle_id 指向单据，
     ///    只删单据会让工位永久卡在 Active，再也无法开新单。这是最隐蔽且后果最严重的陷阱。
     /// </summary>
-    public ValueTask BatchDeletePalletCyclesAsync(
+    public ValueTask<IReadOnlyList<string>> BatchDeletePalletCyclesAsync(
         IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toSoftDelete,
         IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toPhysicalDelete,
         string actorUserId,
@@ -466,10 +484,12 @@ internal sealed class SqlSugarProductionRepository(
         cancellationToken.ThrowIfCancellationRequested();
         if (toSoftDelete.Count == 0 && toPhysicalDelete.Count == 0)
         {
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult<IReadOnlyList<string>>([]);
         }
 
-        var now = DateTimeOffset.UtcNow.ToString("O");
+        var now = DateTimeOffset.UtcNow;
+        var nowText = now.ToString("O");
+        var affectedStations = new List<string>();
         var result = database.Ado.UseTran(() =>
         {
             foreach (var (cycle, expectedVersion) in toSoftDelete)
@@ -490,7 +510,7 @@ internal sealed class SqlSugarProductionRepository(
                     new SugarParameter("@expectedVersion", expectedVersion),
                     new SugarParameter("@deletedBy", actorUserId),
                     new SugarParameter("@reason", reason),
-                    new SugarParameter("@now", now));
+                    new SugarParameter("@now", nowText));
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
@@ -499,7 +519,11 @@ internal sealed class SqlSugarProductionRepository(
                 }
 
                 // 软删除后工位不再持有有效作业，同样需要复位，否则工位无法开新单。
-                ResetStationsReferencing(cycleId, now);
+                var resetStationId = ResetStationsReferencing(cycleId, nowText);
+                if (resetStationId is not null)
+                {
+                    affectedStations.Add(resetStationId);
+                }
             }
 
             foreach (var (cycle, expectedVersion) in toPhysicalDelete)
@@ -509,11 +533,16 @@ internal sealed class SqlSugarProductionRepository(
                 // 先校验版本，避免删掉别人刚改过的单据。
                 // 为何用 SELECT 而不是 GetLong：GetLong 走的是非事务连接，
                 // 在 UseTran 内部会拿到事务外的快照，导致版本判定与实际删除不一致。
-                var currentVersion = Convert.ToInt64(
-                    database.Ado.GetScalar(
-                        "SELECT version FROM pallet_cycles WHERE pallet_cycle_id = @id;",
-                        new SugarParameter("@id", cycleId)),
-                    CultureInfo.InvariantCulture);
+                var versionScalar = database.Ado.GetScalar(
+                    "SELECT version FROM pallet_cycles WHERE pallet_cycle_id = @id;",
+                    new SugarParameter("@id", cycleId));
+                if (versionScalar is null || versionScalar == DBNull.Value)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleNotFound",
+                        $"单据「{cycle.DocumentNo}」已不存在，可能已被其他操作员删除，请刷新台账后重试。");
+                }
+                var currentVersion = Convert.ToInt64(versionScalar, CultureInfo.InvariantCulture);
                 if (currentVersion != expectedVersion)
                 {
                     throw new DomainRuleException(
@@ -536,14 +565,41 @@ internal sealed class SqlSugarProductionRepository(
                         $"单据「{cycle.DocumentNo}」删除时已被其他操作员修改，请刷新台账后重试。");
                 }
 
-                ResetStationsReferencing(cycleId, now);
+                var resetStationId = ResetStationsReferencing(cycleId, nowText);
+                if (resetStationId is not null)
+                {
+                    affectedStations.Add(resetStationId);
+                }
+            }
+
+            // 在同一事务内写入 PalletStationChanged 实时事件：
+            // 其他终端据此刷新台账/工位投影，避免只能靠手动刷新感知编辑或删除。
+            // ux_outbox_events_epoch_sequence 要求 (server_epoch, stream_sequence) 全局唯一，
+            // 批量删除只持有一个 cursor，因此按现有架构（同条码/物料清单批量）仅发一个代表事件；
+            // 前端对任意 PalletStationChanged 递增全局 palletProjectionRevision 并重拉台账/工位全量投影，
+            // 所以一个代表工位事件即可覆盖多工位变化，不能为每个工位复用同一序号。
+            // 代表工位优先取实际被复位的工位；若删除的是历史单据且没有任何工位被复位，
+            // 则取首条单据所属工位仅作为刷新脉冲（载荷读取其当前真实状态，不伪造变更）。
+            var representativeStationId = affectedStations.FirstOrDefault()
+                ?? toSoftDelete.Select(item => item.Cycle.PalletStationId).FirstOrDefault()
+                ?? toPhysicalDelete.Select(item => item.Cycle.PalletStationId).FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(representativeStationId))
+            {
+                var stationEntity = database.Queryable<PalletStationEntity>()
+                    .InSingle(representativeStationId.Trim().ToUpperInvariant());
+                if (stationEntity is not null)
+                {
+                    var totalPlaced = CountCurrentCyclePlacements(stationEntity.CurrentCycleId);
+                    database.Insertable(PalletChangedOutbox(stationEntity, totalPlaced, now, cursor)).ExecuteCommand();
+                }
             }
         });
 
         if (result.IsSuccess)
         {
             topology.Invalidate();
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult<IReadOnlyList<string>>(
+                affectedStations.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }
         if (result.ErrorException is DomainRuleException domain)
         {
@@ -558,8 +614,16 @@ internal sealed class SqlSugarProductionRepository(
     /// 保留 is_pallet_present 与 pallet_id：托盘物理上仍在工位上，
     /// 只是不再承载任何作业。若一并清掉，操作员会看到“托盘消失”的假象。
     /// </summary>
-    private void ResetStationsReferencing(string palletCycleId, string now)
+    private string? ResetStationsReferencing(string palletCycleId, string now)
     {
+        // 使用 GetScalar 而非 GetString：无行时 GetString 会返回 null 或抛异常，
+        // 而 GetScalar 明确返回 null/DBNull，便于安全处理“无工位引用”的正常场景。
+        var stationScalar = database.Ado.GetScalar(
+            "SELECT pallet_station_id FROM pallet_stations WHERE current_cycle_id = @id LIMIT 1;",
+            new SugarParameter("@id", palletCycleId));
+        var stationId = stationScalar is null || stationScalar == DBNull.Value
+            ? null
+            : Convert.ToString(stationScalar, CultureInfo.InvariantCulture);
         database.Ado.ExecuteCommand(
             """
             UPDATE pallet_stations
@@ -572,6 +636,7 @@ internal sealed class SqlSugarProductionRepository(
             """,
             new SugarParameter("@id", palletCycleId),
             new SugarParameter("@now", now));
+        return string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim().ToUpperInvariant();
     }
 
     private void PersistCycle(PalletCycle cycle)
@@ -667,6 +732,45 @@ internal sealed class SqlSugarProductionRepository(
         StreamSequence = cursor.StreamSequence,
         Attempts = 0,
     };
+
+    private static OutboxEventEntity PalletChangedOutbox(
+        PalletStationEntity station,
+        int totalPlacedCount,
+        DateTimeOffset occurredAt,
+        RuntimeEventCursor cursor) => new()
+    {
+        EventId = Guid.NewGuid().ToString("D"),
+        AggregateId = station.PalletStationId,
+        AggregateType = "PalletStation",
+        EventType = "PalletStationChanged",
+        PayloadJson = JsonSerializer.Serialize(new
+        {
+            palletStationId = station.PalletStationId,
+            StateVersion = station.StateVersion,
+            state = station.State,
+            palletCycleId = station.CurrentCycleId,
+            totalPlacedCount,
+            IsEnabled = station.IsEnabled,
+            IsPalletPresent = station.IsPalletPresent,
+        }, JsonOptions),
+        OccurredAt = occurredAt.ToString("O"),
+        ServerEpoch = cursor.ServerEpoch,
+        SnapshotVersion = cursor.SnapshotVersion,
+        StreamSequence = cursor.StreamSequence,
+        Attempts = 0,
+    };
+
+    private int CountCurrentCyclePlacements(string? currentCycleId)
+    {
+        if (string.IsNullOrWhiteSpace(currentCycleId))
+        {
+            return 0;
+        }
+
+        return database.Ado.GetInt(
+            "SELECT COUNT(*) FROM pallet_placements WHERE pallet_cycle_id = @cycleId;",
+            new SugarParameter("@cycleId", currentCycleId));
+    }
 
     private static DomainRuleException PalletVersionConflict(string stationId, long expectedVersion) => new(
         "PalletStationVersionConflict",

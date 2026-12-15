@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Production;
@@ -156,39 +157,316 @@ public sealed class PalletCycleDeletionTests : IDisposable
         Assert.Equal("已改托并补充说明", reloaded.Remark);
     }
 
+    [Fact]
+    public async Task UpdatePalletCycle_WritesPalletStationChangedOutbox_WithCursorAndStationPayload()
+    {
+        var (_, cycleId) = await SeedActiveCycleAsync(placedCount: 1);
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var outbox = _provider.GetRequiredService<IRealtimeOutboxStore>();
+        var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var cycle = (await repo.FindPalletCycleAsync(cycleId, CancellationToken.None))!;
+        var station = (await repo.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var occurredAt = new DateTimeOffset(2026, 12, 16, 1, 2, 3, TimeSpan.Zero);
+        cycle.UpdateRemark("  编辑备注  ", occurredAt);
+
+        await repo.UpdatePalletCycleAsync(cycle, 1, Cursor(71), CancellationToken.None);
+
+        var pending = await outbox.GetPendingAsync("TEST-EPOCH", 50, CancellationToken.None);
+        var notification = Assert.IsType<PalletStationNotification>(Assert.Single(pending).Notification);
+        Assert.Equal("A101", notification.PalletStationId);
+        Assert.Equal(PalletStationState.Active, notification.State);
+        Assert.Equal(station.StateVersion, notification.StateVersion);
+        Assert.Equal(cycleId, notification.PalletCycleId);
+        Assert.Equal(1, notification.TotalPlacedCount);
+        Assert.True(notification.IsEnabled);
+        Assert.True(notification.IsPalletPresent);
+        Assert.Equal(occurredAt, notification.OccurredAt);
+        Assert.Equal(71, notification.SnapshotVersion);
+        Assert.Equal(71, notification.StreamSequence);
+
+        Assert.Equal("PalletStationChanged", db.Ado.GetString("SELECT event_type FROM outbox_events WHERE stream_sequence = 71;"));
+        Assert.Equal("PalletStation", db.Ado.GetString("SELECT aggregate_type FROM outbox_events WHERE stream_sequence = 71;"));
+        Assert.Equal("A101", db.Ado.GetString("SELECT aggregate_id FROM outbox_events WHERE stream_sequence = 71;"));
+        Assert.Equal("TEST-EPOCH", db.Ado.GetString("SELECT server_epoch FROM outbox_events WHERE stream_sequence = 71;"));
+    }
+
+    [Fact]
+    public async Task UpdateHistoricalCycle_OutboxDescribesStationsCurrentCycle()
+    {
+        var (_, historyId) = await SeedCycleAsync("A102", "PO202612140201", placedCount: 1, status: "Completed");
+        var (_, currentId) = await SeedCycleAsync("A102", "PO202612140202", placedCount: 2);
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var outbox = _provider.GetRequiredService<IRealtimeOutboxStore>();
+        var history = (await repo.FindPalletCycleAsync(historyId, CancellationToken.None))!;
+        var stationBefore = (await repo.FindPalletStationAsync("A102", CancellationToken.None))!;
+        Assert.Equal(currentId, stationBefore.CurrentCycle!.Id);
+
+        history.UpdateRemark("补记历史单据", DateTimeOffset.UtcNow);
+        await repo.UpdatePalletCycleAsync(history, 1, Cursor(72), CancellationToken.None);
+
+        var pending = await outbox.GetPendingAsync("TEST-EPOCH", 50, CancellationToken.None);
+        var notification = Assert.IsType<PalletStationNotification>(Assert.Single(pending).Notification);
+        Assert.Equal("A102", notification.PalletStationId);
+        Assert.Equal(currentId, notification.PalletCycleId);
+        Assert.Equal(2, notification.TotalPlacedCount);
+        Assert.Equal(PalletStationState.Active, notification.State);
+        Assert.Equal(stationBefore.StateVersion, notification.StateVersion);
+    }
+
+    [Fact]
+    public async Task UpdatePalletCycle_WhenOutboxInsertFails_RollsBackCycleUpdate()
+    {
+        var (_, cycleId) = await SeedActiveCycleAsync();
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var cycle = (await repo.FindPalletCycleAsync(cycleId, CancellationToken.None))!;
+        cycle.UpdateRemark("第一次备注", DateTimeOffset.UtcNow);
+        await repo.UpdatePalletCycleAsync(cycle, 1, Cursor(73), CancellationToken.None);
+        cycle = (await repo.FindPalletCycleAsync(cycleId, CancellationToken.None))!;
+        Assert.Equal(2, cycle.Version);
+
+        cycle.UpdateRemark("第二次备注", DateTimeOffset.UtcNow);
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await repo.UpdatePalletCycleAsync(cycle, 2, Cursor(73), CancellationToken.None));
+        Assert.Contains("单据编辑保存事务失败", exception.Message, StringComparison.Ordinal);
+
+        var reloaded = (await repo.FindPalletCycleAsync(cycleId, CancellationToken.None))!;
+        Assert.Equal("第一次备注", reloaded.Remark);
+        Assert.Equal(2, reloaded.Version);
+        Assert.Equal(1, db.Ado.GetInt("SELECT COUNT(*) FROM outbox_events WHERE stream_sequence = 73;"));
+    }
+
+    [Fact]
+    public async Task BatchDelete_ResetsAndReturnsOnlyStationsActuallyHoldingDeletedCycles()
+    {
+        var (_, historyId) = await SeedCycleAsync("A102", "PO202612140301", placedCount: 1, status: "Completed");
+        var (_, currentId) = await SeedCycleAsync("A102", "PO202612140302", placedCount: 2);
+        var (_, activeId) = await SeedCycleAsync("A101", "PO202612140303");
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var outbox = _provider.GetRequiredService<IRealtimeOutboxStore>();
+        var history = (await repo.FindPalletCycleAsync(historyId, CancellationToken.None))!;
+        var active = (await repo.FindPalletCycleAsync(activeId, CancellationToken.None))!;
+        var stationBefore = (await repo.FindPalletStationAsync("A102", CancellationToken.None))!;
+        var stationVersionBefore = stationBefore.StateVersion;
+
+        var affected = await repo.BatchDeletePalletCyclesAsync(
+            [(history, history.Version), (active, active.Version)],
+            [],
+            "operator-1",
+            "历史测试单据清理",
+            Cursor(76),
+            CancellationToken.None);
+
+        Assert.Equal(["A101"], affected);
+        var historyAfter = (await repo.FindPalletCycleAsync(historyId, CancellationToken.None))!;
+        var currentAfter = (await repo.FindPalletCycleAsync(currentId, CancellationToken.None))!;
+        Assert.Equal(PalletCycleStatus.Deleted, historyAfter.Status);
+        Assert.Equal(PalletCycleStatus.Active, currentAfter.Status);
+
+        var unaffectedStation = (await repo.FindPalletStationAsync("A102", CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Active, unaffectedStation.State);
+        Assert.Equal(currentId, unaffectedStation.CurrentCycle!.Id);
+        Assert.Equal(stationVersionBefore, unaffectedStation.StateVersion);
+        var resetStation = (await repo.FindPalletStationAsync("A101", CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Empty, resetStation.State);
+        Assert.Null(resetStation.CurrentCycle);
+
+        var pending = await outbox.GetPendingAsync("TEST-EPOCH", 50, CancellationToken.None);
+        var notification = Assert.IsType<PalletStationNotification>(Assert.Single(pending).Notification);
+        Assert.Equal("A101", notification.PalletStationId);
+        Assert.Equal(PalletStationState.Empty, notification.State);
+        Assert.Equal(resetStation.StateVersion, notification.StateVersion);
+        Assert.Null(notification.PalletCycleId);
+        Assert.Equal(0, notification.TotalPlacedCount);
+        Assert.Equal(76, notification.SnapshotVersion);
+        Assert.Equal(76, notification.StreamSequence);
+    }
+
+    [Fact]
+    public async Task BatchDelete_WithOneStaleVersion_RollsBackWholeBatchAndConsumesNoOutbox()
+    {
+        var (_, firstId) = await SeedCycleAsync("A101", "PO202612140401");
+        var (_, secondId) = await SeedCycleAsync("A102", "PO202612140402");
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var first = (await repo.FindPalletCycleAsync(firstId, CancellationToken.None))!;
+        var second = (await repo.FindPalletCycleAsync(secondId, CancellationToken.None))!;
+
+        var exception = await Assert.ThrowsAsync<DomainRuleException>(async () =>
+            await repo.BatchDeletePalletCyclesAsync(
+                [(first, first.Version), (second, second.Version + 9)],
+                [],
+                "operator-1",
+                "整批回滚测试",
+                Cursor(77),
+                CancellationToken.None));
+        Assert.Equal("PalletCycleVersionConflict", exception.Code);
+
+        Assert.Equal(PalletCycleStatus.Active, (await repo.FindPalletCycleAsync(firstId, CancellationToken.None))!.Status);
+        Assert.Equal(PalletCycleStatus.Active, (await repo.FindPalletCycleAsync(secondId, CancellationToken.None))!.Status);
+        var firstStation = (await repo.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var secondStation = (await repo.FindPalletStationAsync("A102", CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Active, firstStation.State);
+        Assert.Equal(firstId, firstStation.CurrentCycle?.Id);
+        Assert.Equal(PalletStationState.Active, secondStation.State);
+        Assert.Equal(secondId, secondStation.CurrentCycle?.Id);
+        Assert.Equal(0, db.Ado.GetInt("SELECT COUNT(*) FROM outbox_events WHERE stream_sequence = 77;"));
+    }
+
+    [Fact]
+    public async Task BatchDelete_WhenOutboxInsertFails_RollsBackDeletesAndStationResets()
+    {
+        var (_, firstId) = await SeedCycleAsync("A101", "PO202612140501");
+        var (_, secondId) = await SeedCycleAsync("A102", "PO202612140502");
+        var repo = _provider.GetRequiredService<IProductionRepository>();
+        var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var first = (await repo.FindPalletCycleAsync(firstId, CancellationToken.None))!;
+        first.UpdateRemark("预置同序号事件", DateTimeOffset.UtcNow);
+        await repo.UpdatePalletCycleAsync(first, 1, Cursor(78), CancellationToken.None);
+        first = (await repo.FindPalletCycleAsync(firstId, CancellationToken.None))!;
+        var second = (await repo.FindPalletCycleAsync(secondId, CancellationToken.None))!;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await repo.BatchDeletePalletCyclesAsync(
+                [(first, first.Version), (second, second.Version)],
+                [],
+                "operator-1",
+                "Outbox 失败回滚测试",
+                Cursor(78),
+                CancellationToken.None));
+        Assert.Contains("单据删除事务失败", exception.Message, StringComparison.Ordinal);
+
+        var firstAfter = (await repo.FindPalletCycleAsync(firstId, CancellationToken.None))!;
+        var secondAfter = (await repo.FindPalletCycleAsync(secondId, CancellationToken.None))!;
+        Assert.Equal(PalletCycleStatus.Active, firstAfter.Status);
+        Assert.Equal("预置同序号事件", firstAfter.Remark);
+        Assert.Equal(PalletCycleStatus.Active, secondAfter.Status);
+        var firstStation = (await repo.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var secondStation = (await repo.FindPalletStationAsync("A102", CancellationToken.None))!;
+        Assert.Equal(PalletStationState.Active, firstStation.State);
+        Assert.Equal(firstId, firstStation.CurrentCycle?.Id);
+        Assert.Equal(PalletStationState.Active, secondStation.State);
+        Assert.Equal(secondId, secondStation.CurrentCycle?.Id);
+        Assert.Equal(1, db.Ado.GetInt("SELECT COUNT(*) FROM outbox_events WHERE stream_sequence = 78;"));
+    }
+
+    [Fact]
+    public async Task HasUnfinishedPlaceTaskForStation_CoversAllUnfinishedStatuses_AndNormalizesStationId()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+
+        async Task InsertTaskAsync(string status, string stationId)
+        {
+            var taskId = Guid.NewGuid().ToString("D");
+            var barcode = "BC-" + taskId[..8];
+            db.Ado.ExecuteCommand(
+                """
+                INSERT INTO barcode_labels (barcode, label_status, line_stage, created_at, updated_at, version)
+                VALUES (@barcode, 'Completed', 'Placed', @now, @now, 1);
+                """,
+                new global::SqlSugar.SugarParameter("@barcode", barcode),
+                new global::SqlSugar.SugarParameter("@now", now));
+            db.Ado.ExecuteCommand(
+                """
+                INSERT INTO place_tasks (task_id, barcode, area, robot_id, pallet_station_id, global_sequence,
+                    layer_number, placement_id, status, version, created_at, updated_at)
+                VALUES (@taskId, @barcode, 'Upper', 'Robot1', @station, 1, 1, @placement, @status, 1, @now, @now);
+                """,
+                new global::SqlSugar.SugarParameter("@taskId", taskId),
+                new global::SqlSugar.SugarParameter("@barcode", barcode),
+                new global::SqlSugar.SugarParameter("@station", stationId),
+                new global::SqlSugar.SugarParameter("@placement", Guid.NewGuid().ToString("D")),
+                new global::SqlSugar.SugarParameter("@status", status),
+                new global::SqlSugar.SugarParameter("@now", now));
+        }
+
+        async Task CleanupTasksAsync()
+        {
+            db.Ado.ExecuteCommand("DELETE FROM place_tasks WHERE barcode LIKE 'BC-%';");
+            db.Ado.ExecuteCommand("DELETE FROM barcode_labels WHERE barcode LIKE 'BC-%';");
+        }
+
+        Assert.False(await repository.HasUnfinishedPlaceTaskForStationAsync("   ", CancellationToken.None));
+        foreach (var status in new[] { "Planned", "Submitted", "Executing", "Unknown" })
+        {
+            await InsertTaskAsync(status, "A101");
+            try
+            {
+                Assert.True(await repository.HasUnfinishedPlaceTaskForStationAsync(" a101 ", CancellationToken.None), status);
+            }
+            finally
+            {
+                await CleanupTasksAsync();
+            }
+        }
+
+        foreach (var status in new[] { "Done", "Failed" })
+        {
+            await InsertTaskAsync(status, "A101");
+            try
+            {
+                Assert.False(await repository.HasUnfinishedPlaceTaskForStationAsync("A101", CancellationToken.None), status);
+            }
+            finally
+            {
+                await CleanupTasksAsync();
+            }
+        }
+
+        await InsertTaskAsync("Executing", "A102");
+        try
+        {
+            Assert.False(await repository.HasUnfinishedPlaceTaskForStationAsync("A101", CancellationToken.None));
+            Assert.True(await repository.HasUnfinishedPlaceTaskForStationAsync("A102", CancellationToken.None));
+        }
+        finally
+        {
+            await CleanupTasksAsync();
+        }
+    }
+
     // ---------- 种子与辅助 ----------
 
     private async Task<(string StationId, Guid CycleId)> SeedActiveCycleAsync(int placedCount = 0)
+        => await SeedCycleAsync("A101", "PO202612140001", placedCount).ConfigureAwait(false);
+
+    private async Task<(string StationId, Guid CycleId)> SeedCycleAsync(
+        string stationId,
+        string documentNo,
+        int placedCount = 0,
+        string status = "Active",
+        bool bindStation = true)
     {
         var db = _provider.GetRequiredService<global::SqlSugar.ISqlSugarClient>();
         var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-        var stationId = "A101";
         var cycleId = Guid.NewGuid();
-        var createPlacement = placedCount > 0;
 
-        // 托盘：0051 迁移已预置 A01~A10 并绑定工位。
-        // 这里直接复用 A01，不自己造——自造会与迁移预置数据撞 UNIQUE 约束。
-        var existingPalletId = db.Ado.GetString(
-            "SELECT pallet_id FROM pallets WHERE code_normalized = 'A01' LIMIT 1;");
-        var palletId = string.IsNullOrWhiteSpace(existingPalletId)
-            ? Guid.NewGuid().ToString("D")
-            : existingPalletId;
-        if (string.IsNullOrWhiteSpace(existingPalletId))
+        // 每个物理工位对应一个托盘编码，例如 A101→A01、A102→A02、B101→B01。
+        var palletCode = stationId[0] + (int.Parse(stationId.AsSpan(1), CultureInfo.InvariantCulture) - 100)
+            .ToString("00", CultureInfo.InvariantCulture);
+        var palletId = db.Ado.GetString(
+            "SELECT pallet_id FROM pallets WHERE code_normalized = @code LIMIT 1;",
+            new global::SqlSugar.SugarParameter("@code", palletCode));
+        if (string.IsNullOrWhiteSpace(palletId))
         {
+            palletId = Guid.NewGuid().ToString("D");
             db.Ado.ExecuteCommand(
                 """
                 INSERT INTO pallets (pallet_id, code, code_normalized, name, area, length_mm, width_mm,
                     height_mm, max_load_kg, max_stack_height_mm, status, version, created_at, updated_at)
-                VALUES ($id, 'A01', 'A01', '测试托盘', 'A区', 1400, 1200, 150, 3000, 2000, 'Active', 1, $now, $now);
+                VALUES ($id, $code, $code, $name, 'A区', 1400, 1200, 150, 3000, 2000, 'Active', 1, $now, $now);
                 """,
                 new global::SqlSugar.SugarParameter("$id", palletId),
+                new global::SqlSugar.SugarParameter("$code", palletCode),
+                new global::SqlSugar.SugarParameter("$name", $"测试托盘 {palletCode}"),
                 new global::SqlSugar.SugarParameter("$now", now));
         }
 
-        // 工位：0051 迁移已预置 A101~B110 并绑定托盘。
-        // 直接 UPDATE 复用预置行，不去 INSERT——自造会撞 plc_index 唯一约束。
         var stationExists = db.Ado.GetString(
-            "SELECT pallet_station_id FROM pallet_stations WHERE pallet_station_id = 'A101' LIMIT 1;");
+            "SELECT pallet_station_id FROM pallet_stations WHERE pallet_station_id = @station LIMIT 1;",
+            new global::SqlSugar.SugarParameter("@station", stationId));
         if (string.IsNullOrWhiteSpace(stationExists))
         {
             db.Ado.ExecuteCommand(
@@ -203,17 +481,21 @@ public sealed class PalletCycleDeletionTests : IDisposable
                 new global::SqlSugar.SugarParameter("$pallet", palletId));
         }
 
-        db.Ado.ExecuteCommand(
-            """
-            UPDATE pallet_stations
-            SET state = 'Active', state_version = state_version + 1, current_cycle_id = $cycle,
-                updated_at = $now, is_pallet_present = 1, pallet_id = $pallet
-            WHERE pallet_station_id = $id;
-            """,
-            new global::SqlSugar.SugarParameter("$id", stationId),
-            new global::SqlSugar.SugarParameter("$cycle", cycleId.ToString("D")),
-            new global::SqlSugar.SugarParameter("$now", now),
-            new global::SqlSugar.SugarParameter("$pallet", palletId));
+        if (bindStation)
+        {
+            db.Ado.ExecuteCommand(
+                """
+                UPDATE pallet_stations
+                SET state = $state, state_version = state_version + 1, current_cycle_id = $cycle,
+                    updated_at = $now, is_pallet_present = 1, pallet_id = $pallet
+                WHERE pallet_station_id = $id;
+                """,
+                new global::SqlSugar.SugarParameter("$id", stationId),
+                new global::SqlSugar.SugarParameter("$state", status == "Completed" ? "Full" : "Active"),
+                new global::SqlSugar.SugarParameter("$cycle", cycleId.ToString("D")),
+                new global::SqlSugar.SugarParameter("$now", now),
+                new global::SqlSugar.SugarParameter("$pallet", palletId));
+        }
 
         db.Ado.ExecuteCommand(
             """
@@ -222,26 +504,27 @@ public sealed class PalletCycleDeletionTests : IDisposable
                 recipe_snapshot_json, status, started_by, version, started_at, updated_at,
                 document_no, business_date, pallet_id)
             VALUES ($id, $station, $recipe, 'FG-TEST', 'PKG-TEST', '540x360x465',
-                $snapshot, 'Active', 'operator-1', 1, $now, $now,
-                'PO202612140001', '2026-12-14', $pallet);
+                $snapshot, $status, 'operator-1', 1, $now, $now,
+                $documentNo, '2026-12-14', $pallet);
             """,
             new global::SqlSugar.SugarParameter("$id", cycleId.ToString("D")),
             new global::SqlSugar.SugarParameter("$station", stationId),
             new global::SqlSugar.SugarParameter("$recipe", Guid.NewGuid().ToString("D")),
             new global::SqlSugar.SugarParameter("$snapshot", BuildRecipeSnapshotJson()),
+            new global::SqlSugar.SugarParameter("$status", status),
             new global::SqlSugar.SugarParameter("$now", now),
+            new global::SqlSugar.SugarParameter("$documentNo", documentNo),
             new global::SqlSugar.SugarParameter("$pallet", palletId));
 
-        // 码放记录：仅当用例需要验证「已码放单据”时才插入。
-        // 托盘改绑用例需要的是零码放单据，多余的 placement 会让领域层正确拒绝。
-        if (createPlacement)
+        for (var sequence = 1; sequence <= placedCount; sequence++)
         {
             db.Ado.ExecuteCommand(
                 """
                 INSERT INTO pallet_placements (pallet_cycle_id, global_sequence, layer_number, placement_id, committed_at)
-                VALUES ($id, 1, 1, $placement, $now);
+                VALUES ($id, $sequence, 1, $placement, $now);
                 """,
                 new global::SqlSugar.SugarParameter("$id", cycleId.ToString("D")),
+                new global::SqlSugar.SugarParameter("$sequence", sequence),
                 new global::SqlSugar.SugarParameter("$placement", Guid.NewGuid().ToString("D")),
                 new global::SqlSugar.SugarParameter("$now", now));
         }

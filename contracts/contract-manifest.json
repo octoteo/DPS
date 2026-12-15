@@ -87,7 +87,7 @@
     "notes": "L2 Binding Profile 草案；NodeId、寄存器地址与命令名保持 TODO_SITE_CONFIRMATION，直到版本化现场 Contract 可用。"
   },
   "databaseSchemas": {
-    "dpsDb": "0048",
+    "dpsDb": "0052",
     "identityDb": "20261206060000_ReplaceBatchPermissions"
   },
   "siteContract": {

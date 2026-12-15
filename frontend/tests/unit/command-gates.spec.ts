@@ -57,6 +57,9 @@ describe('Command gate catalog', () => {
       'Pallet.StartCycle',
       'Pallet.RequestClear',
       'Pallet.ConfirmCleared',
+      'Pallet.UpdateOrder',
+      'Pallet.DeleteOrder',
+      'Pallet.BatchDeleteOrders',
       'Device.WritePoint',
       'Device.StartJog',
       'Device.StopJog',
@@ -192,5 +195,100 @@ describe('Command gate catalog', () => {
     expect(stopJog.requiresRecentReauthentication).toBe(false)
     expect(stopJog.requiresReason).toBe(false)
     expect(stopJog.requiresLiveProjection).toBe(false)
+  })
+
+  it('defines the three production order maintenance commands with backend-aligned gates', () => {
+    expect(COMMAND_POLICIES['Pallet.UpdateOrder']).toMatchObject({
+      permission: 'Pallet.Change',
+      riskLevel: 'Elevated',
+      implementation: 'Active',
+      requiresRecentReauthentication: false,
+      requiresReason: false,
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+      allowedOperatingModes: ['Manual'],
+      allowedRuntimeStates: ['Ready', 'Paused', 'Maintenance'],
+    })
+    expect(COMMAND_POLICIES['Pallet.DeleteOrder']).toMatchObject({
+      permission: 'Pallet.Change',
+      riskLevel: 'High',
+      implementation: 'Active',
+      requiresRecentReauthentication: true,
+      requiresReason: true,
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+      allowedOperatingModes: ['Manual'],
+      allowedRuntimeStates: ['Ready', 'Paused', 'Maintenance'],
+    })
+    expect(COMMAND_POLICIES['Pallet.BatchDeleteOrders']).toMatchObject({
+      permission: 'Pallet.Change',
+      riskLevel: 'High',
+      implementation: 'Active',
+      requiresRecentReauthentication: true,
+      requiresReason: true,
+      requiresExpectedVersion: false,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+      allowedOperatingModes: ['Manual'],
+      allowedRuntimeStates: ['Ready', 'Paused', 'Maintenance'],
+    })
+  })
+
+  it('enforces target state, version, reauthentication and reason on order submissions', () => {
+    const base: CommandGateContext = {
+      ...liveContext,
+      permissions: ['Pallet.Change'],
+      operatingMode: 'Manual',
+      runtimeState: 'Maintenance',
+      targetStateEvidence: true,
+    }
+    const update = COMMAND_POLICIES['Pallet.UpdateOrder']
+    expect(
+      evaluateCommandGate(update, { ...base, targetStateEvidence: false, expectedVersion: 1 }, 'Submit').code,
+    ).toBe('TargetStateGateNotSatisfied')
+    expect(evaluateCommandGate(update, base, 'Submit').code).toBe('ExpectedVersionRequired')
+    expect(evaluateCommandGate(update, { ...base, expectedVersion: 1 }, 'Submit').allowed).toBe(true)
+
+    const single = COMMAND_POLICIES['Pallet.DeleteOrder']
+    const singleContext: CommandGateContext = {
+      ...base,
+      recentReauthenticationSatisfied: true,
+      reason: '删除测试单据',
+      expectedVersion: 1,
+    }
+    expect(evaluateCommandGate(single, { ...singleContext, targetStateEvidence: false }, 'Submit').code).toBe(
+      'TargetStateGateNotSatisfied',
+    )
+    expect(
+      evaluateCommandGate(single, { ...singleContext, recentReauthenticationSatisfied: false }, 'Submit')
+        .code,
+    ).toBe('RecentReauthenticationRequired')
+    expect(evaluateCommandGate(single, { ...singleContext, reason: '  ' }, 'Submit').code).toBe(
+      'CommandReasonRequired',
+    )
+    expect(evaluateCommandGate(single, { ...singleContext, expectedVersion: null }, 'Submit').code).toBe(
+      'ExpectedVersionRequired',
+    )
+    expect(evaluateCommandGate(single, singleContext, 'Submit').allowed).toBe(true)
+
+    const batch = COMMAND_POLICIES['Pallet.BatchDeleteOrders']
+    const batchContext: CommandGateContext = {
+      ...base,
+      recentReauthenticationSatisfied: true,
+      reason: '批量清理测试单据',
+      expectedVersion: null,
+    }
+    expect(evaluateCommandGate(batch, { ...batchContext, targetStateEvidence: false }, 'Submit').code).toBe(
+      'TargetStateGateNotSatisfied',
+    )
+    expect(
+      evaluateCommandGate(batch, { ...batchContext, recentReauthenticationSatisfied: false }, 'Submit').code,
+    ).toBe('RecentReauthenticationRequired')
+    expect(evaluateCommandGate(batch, { ...batchContext, reason: '' }, 'Submit').code).toBe(
+      'CommandReasonRequired',
+    )
+    expect(evaluateCommandGate(batch, batchContext, 'Submit').allowed).toBe(true)
   })
 })

@@ -213,9 +213,24 @@ const editForm = reactive({
 })
 
 /** 目标单据是否已码放。已码放时仅允许改备注，否则物理垛型会与记录脱节。 */
-const editOrderHasPlacements = computed(
-  () => (editOrderTarget.value?.totalPlacedCount ?? 0) > 0,
-)
+const editOrderHasPlacements = computed(() => (editOrderTarget.value?.totalPlacedCount ?? 0) > 0)
+
+/**
+ * 可改绑的托盘候选。
+ *
+ * 路线 A 规定工位绑定托盘是唯一权威来源；若允许编辑单据改绑到别的托盘，
+ * 单据记录的托盘会与工位实际使用的托盘漂移。这里仅保留目标工位当前绑定的启用托盘，
+ * 与后端 PalletStartCycle / Pallet.UpdateOrder 的校验保持同一口径。
+ */
+const editOrderPalletOptions = computed<Pallet[]>(() => {
+  const target = editOrderTarget.value
+  if (!target) return []
+  const station = stations.value.find((s) => s.palletStationId === target.palletStationId)
+  const boundId = station?.pallet?.palletId
+  if (!boundId) return []
+  const bound = activePallets.value.find((p) => p.id === boundId)
+  return bound ? [bound] : []
+})
 
 // 删除确认弹窗（单条与批量共用）
 const deleteOrdersOpen = ref(false)
@@ -275,12 +290,18 @@ async function submitEditOrder(): Promise<void> {
   }
 
   try {
-    await submitAndReconcile(services, 'Pallet.UpdateOrder', {
-      commandId: createUuid(),
-      expectedVersion: target.version,
-      clientTimestamp: new Date().toISOString(),
-      payload,
-    })
+    await services.auth.refreshAntiforgery()
+    await submitAndReconcile(
+      services,
+      'Pallet.UpdateOrder',
+      {
+        commandId: createUuid(),
+        expectedVersion: target.version,
+        clientTimestamp: new Date().toISOString(),
+        payload,
+      },
+      { prerequisites: { targetStateEvidence: true } },
+    )
     editOrderOpen.value = false
     await refreshOrders()
     await refreshStationOptions()
@@ -304,35 +325,46 @@ async function submitDeleteOrders(reason: string): Promise<void> {
   deleteOrdersError.value = ''
 
   try {
+    await services.auth.refreshAntiforgery()
     const single = targets.length === 1 ? targets[0] : undefined
     if (single) {
       // 单条删除：expectedVersion 必填（RequiresExpectedVersion: true），
       // 所以这里显式收窄为 number，而不是传 number | undefined。
-      await submitAndReconcile(services, 'Pallet.DeleteOrder', {
-        commandId: createUuid(),
-        expectedVersion: single.version,
-        clientTimestamp: new Date().toISOString(),
-        reason,
-        payload: {
-          palletCycleId: single.palletCycleId,
-          physicalDelete: deletePhysical.value,
+      await submitAndReconcile(
+        services,
+        'Pallet.DeleteOrder',
+        {
+          commandId: createUuid(),
+          expectedVersion: single.version,
+          clientTimestamp: new Date().toISOString(),
           reason,
+          payload: {
+            palletCycleId: single.palletCycleId,
+            physicalDelete: deletePhysical.value,
+            reason,
+          },
         },
-      })
+        { prerequisites: { targetStateEvidence: true } },
+      )
     } else {
-      await submitAndReconcile(services, 'Pallet.BatchDeleteOrders', {
-        commandId: createUuid(),
-        clientTimestamp: new Date().toISOString(),
-        reason,
-        payload: {
-          orders: targets.map((cycle) => ({
-            palletCycleId: cycle.palletCycleId,
-            expectedVersion: cycle.version,
-          })),
-          physicalDelete: deletePhysical.value,
+      await submitAndReconcile(
+        services,
+        'Pallet.BatchDeleteOrders',
+        {
+          commandId: createUuid(),
+          clientTimestamp: new Date().toISOString(),
           reason,
+          payload: {
+            orders: targets.map((cycle) => ({
+              palletCycleId: cycle.palletCycleId,
+              expectedVersion: cycle.version,
+            })),
+            physicalDelete: deletePhysical.value,
+            reason,
+          },
         },
-      })
+        { prerequisites: { targetStateEvidence: true } },
+      )
     }
 
     deleteOrdersOpen.value = false
@@ -961,9 +993,12 @@ watch(
             </label>
             <label>
               托盘
-              <select v-model="editForm.palletId" :disabled="editOrderHasPlacements">
+              <select
+                v-model="editForm.palletId"
+                :disabled="editOrderHasPlacements || !editOrderPalletOptions.length"
+              >
                 <option value="" disabled>请选择已启用托盘</option>
-                <option v-for="p in activePallets" :key="p.id" :value="p.id">
+                <option v-for="p in editOrderPalletOptions" :key="p.id" :value="p.id">
                   {{ p.code }} · {{ p.name }}
                 </option>
               </select>
@@ -988,6 +1023,9 @@ watch(
             该单据已码放 {{ editOrderTarget?.totalPlacedCount }} 箱，仅可修改备注。
             如需变更托盘或成品，请先删除本单并重新开单。
           </p>
+          <p v-else-if="!editOrderPalletOptions.length" class="hint-text" role="status">
+            该工位当前没有可用的已绑定启用托盘，不可变更单据托盘；仍可修改成品或备注。
+          </p>
           <p v-if="editOrderError" role="alert">{{ editOrderError }}</p>
           <div class="editor-actions">
             <IndustrialButton size="compact" :disabled="busy" @click="editOrderOpen = false">
@@ -1006,10 +1044,13 @@ watch(
         :title="deletePhysical ? '彻底物理删除生产单据' : '软删除生产单据'"
         :target="deleteOrderTargets.map((c) => c.documentNo || c.palletCycleId).join('、')"
         :current-state="`${String(deleteOrderTargets.length)} 张单据`"
-        :impact="deletePhysical
-          ? '永久移除单据及其码放记录，此操作不可撤销；引用该单据的工位将被复位为空闲。'
-          : '将单据标记为已删除并保留业务行以维持追溯；引用该单据的工位将被复位为空闲。'"
+        :impact="
+          deletePhysical
+            ? '永久移除单据及其码放记录，此操作不可撤销；引用该单据的工位将被复位为空闲。'
+            : '将单据标记为已删除并保留业务行以维持追溯；引用该单据的工位将被复位为空闲。'
+        "
         :requires-reason="true"
+        :requires-reauthentication="true"
         default-reason="删除生产单据"
         :external-error="deleteOrdersError"
         @close="deleteOrdersOpen = false"

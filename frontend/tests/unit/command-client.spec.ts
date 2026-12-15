@@ -107,6 +107,81 @@ describe('Command Client idempotency', () => {
     })
     expect(http.calls).toBe(0)
   })
+
+  it('requires explicit target-state evidence for production order edit and delete commands', async () => {
+    const http = new FakeHttp()
+    const client = new CommandClient(http, () => ({
+      ...allowedGateContext(),
+      permissions: ['Pallet.Change'],
+      operatingMode: 'Manual',
+      runtimeState: 'Maintenance',
+      recentReauthenticationSatisfied: true,
+    }))
+
+    const updateRequest = {
+      commandId: 'CMD-ORDER-UPDATE-1',
+      clientTimestamp: '2026-08-11T00:00:00.000Z',
+      expectedVersion: 1,
+      payload: { palletCycleId: 'cycle-1', remark: '更正备注' },
+    }
+    await expect(client.submit('Pallet.UpdateOrder', updateRequest)).rejects.toMatchObject({
+      problem: { code: 'TargetStateGateNotSatisfied' },
+    })
+    expect(http.calls).toBe(0)
+    await client.submit('Pallet.UpdateOrder', updateRequest, { targetStateEvidence: true })
+    expect(http.calls).toBe(1)
+
+    const deleteRequest = {
+      commandId: 'CMD-ORDER-DELETE-1',
+      clientTimestamp: '2026-08-11T00:00:00.000Z',
+      expectedVersion: 1,
+      reason: '删除测试单据',
+      payload: { palletCycleId: 'cycle-1', physicalDelete: false, reason: '删除测试单据' },
+    }
+    await expect(client.submit('Pallet.DeleteOrder', deleteRequest)).rejects.toMatchObject({
+      problem: { code: 'TargetStateGateNotSatisfied' },
+    })
+    expect(http.calls).toBe(1)
+    await client.submit('Pallet.DeleteOrder', deleteRequest, { targetStateEvidence: true })
+    expect(http.calls).toBe(2)
+  })
+
+  it('accepts batch deletion with per-entry versions without a top-level expectedVersion', async () => {
+    const http = new FakeHttp()
+    const client = new CommandClient(http, () => ({
+      ...allowedGateContext(),
+      permissions: ['Pallet.Change'],
+      operatingMode: 'Manual',
+      runtimeState: 'Maintenance',
+      recentReauthenticationSatisfied: true,
+    }))
+    const batchRequest = {
+      commandId: 'CMD-ORDER-BATCH-DELETE-1',
+      clientTimestamp: '2026-08-11T00:00:00.000Z',
+      reason: '批量清理测试单据',
+      payload: {
+        orders: [
+          { palletCycleId: 'cycle-1', expectedVersion: 3 },
+          { palletCycleId: 'cycle-2', expectedVersion: 5 },
+        ],
+        physicalDelete: false,
+        reason: '批量清理测试单据',
+      },
+    }
+    await expect(client.submit('Pallet.BatchDeleteOrders', batchRequest)).rejects.toMatchObject({
+      problem: { code: 'TargetStateGateNotSatisfied' },
+    })
+    expect(http.calls).toBe(0)
+    await client.submit('Pallet.BatchDeleteOrders', batchRequest, { targetStateEvidence: true })
+    expect(http.calls).toBe(1)
+
+    await expect(
+      client.submit('Pallet.BatchDeleteOrders', {
+        ...batchRequest,
+        commandId: 'CMD-ORDER-BATCH-DELETE-2',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'TargetStateGateNotSatisfied' } })
+  })
 })
 
 function createClient(http: HttpPort): CommandClient {

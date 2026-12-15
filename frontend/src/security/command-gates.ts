@@ -380,6 +380,7 @@ const COMMAND_POLICY_DEFINITIONS = {
     {
       requiresRecentReauthentication: true,
       requiresReason: true,
+      requiresExpectedVersion: false,
       requiresOperationalReady: false,
       requiresTargetStateEvidence: true,
     },

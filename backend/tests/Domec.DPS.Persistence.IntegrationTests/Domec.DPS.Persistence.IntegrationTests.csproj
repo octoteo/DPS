@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Domec.DPS.Persistence.SqlSugar\Domec.DPS.Persistence.SqlSugar.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Application\Domec.DPS.Application.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
+    <ProjectReference Include="..\..\tools\RecipeDependencyRepair\RecipeDependencyRepair.csproj" />
   </ItemGroup>
 
 </Project>

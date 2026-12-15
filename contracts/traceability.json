@@ -67,7 +67,9 @@
         "contracts/generated/realtime/recipe-version-changed.schema.json",
         "backend/src/Domec.DPS.Domain/Recipes/RecipeGeometry.cs",
         "frontend/src/modules/recipes/layout-analysis.ts",
-        "docs/work-items/recipe-layout-physical-correction/spec.md"
+        "docs/work-items/recipe-layout-physical-correction/spec.md",
+        "backend/tools/RecipeDependencyRepair",
+        "eng/scripts/rifeng_material_importer.py"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Domain.Tests/RecipeEngineTests.cs",
@@ -78,7 +80,10 @@
         "docs/work-items/recipe-engine",
         "backend/tests/Domec.DPS.Domain.Tests/RecipePhysicalTests.cs",
         "frontend/tests/unit/recipe-physical-layout.spec.ts",
-        "frontend/tests/e2e/recipe-layout-physical.spec.ts"
+        "frontend/tests/e2e/recipe-layout-physical.spec.ts",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/RecipeDependencyRepairToolTests.cs",
+        "eng/scripts/test_rifeng_material_importer.py",
+        "docs/work-items/pallet-master-integration"
       ],
       "tbcIds": [
         "SITE-001",
@@ -108,6 +113,8 @@
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Pallets",
         "backend/src/Domec.DPS.Runtime/Commands/PalletStationCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/PalletOrderCommandExecutors.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Migrations/0052_production_order_edit_and_delete.sql",
         "backend/src/Domec.DPS.Runtime/Commands/PalletSaveCommandExecutor.cs",
         "backend/src/Domec.DPS.Runtime/Commands/PalletDeleteCommandExecutor.cs",
         "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
@@ -126,13 +133,20 @@
         "backend/tests/Domec.DPS.Contract.Tests/ProductionContractTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionRepositoryTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/ProductionManagementMigrationTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/ProductionOrderMigrationTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/PalletCycleDeletionTests.cs",
+        "backend/tests/Domec.DPS.Domain.Tests/PalletCycleEditDeleteTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarPalletRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/ProductionApiTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/PalletOrderGuardIntegrationTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/PalletMasterDataApiTests.cs",
         "backend/tests/Domec.DPS.Runtime.Tests/BomCommandExecutorAndResolutionTests.cs",
         "frontend/tests/component/production-views.spec.ts",
+        "frontend/tests/component/production-order-edit-delete.spec.ts",
+        "frontend/tests/unit/command-gates.spec.ts",
         "docs/work-items/production-management-replace-batches",
         "docs/work-items/production-pallet-orders",
+        "docs/work-items/production-order-edit-delete",
         "docs/work-items/pallet-master-data"
       ],
       "tbcIds": [

@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 232
+// Schemas: 235
 
 export type paths = {
   '/api/v1/materials': {
@@ -3402,6 +3402,7 @@ export type paths = {
           palletId?: string
           palletStationId?: string
           search?: string
+          includeDeleted?: boolean
         }
         header?: never
         path?: never
@@ -5638,6 +5639,16 @@ export type components = {
       enabledForPalletizing: boolean
       labelFace?: null | string
     }
+    PalletBatchDeleteOrdersPayload: {
+      orders: {
+        /** Format: uuid */
+        palletCycleId: string
+        /** Format: int64 */
+        expectedVersion: number | string
+      }[]
+      physicalDelete: boolean
+      reason: null | string
+    }
     PalletBindingSnapshotResponse: {
       /** Format: uuid */
       palletId: string
@@ -5705,9 +5716,20 @@ export type components = {
       palletHeightMm?: null | number | string
       /** Format: double */
       palletMaxLoadKg?: null | number | string
+      remark?: null | string
+      /** Format: date-time */
+      deletedAt?: null | string
+      deletedBy?: null | string
+      deleteReason?: null | string
     }
     /** @enum {unknown} */
-    PalletCycleStatus: 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+    PalletCycleStatus: 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated' | 'Deleted'
+    PalletDeleteOrderPayload: {
+      /** Format: uuid */
+      palletCycleId: string
+      physicalDelete: boolean
+      reason: null | string
+    }
     PalletDeletePayload: {
       /** Format: uuid */
       palletId: string
@@ -5880,6 +5902,15 @@ export type components = {
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
     /** @enum {unknown} */
     PalletStatus: 'Active' | 'Inactive'
+    PalletUpdateOrderPayload: {
+      /** Format: uuid */
+      palletCycleId: string
+      /** Format: uuid */
+      palletId: null | string
+      finishedMaterialCode: null | string
+      remark: null | string
+      clearRemark: boolean
+    }
     PeripheralHistoryResponse: {
       deviceId: string
       /** Format: int32 */
@@ -7875,6 +7906,15 @@ export type PackagingMaterialRevisionSnapshotResponse = {
   labelFace?: string | null
 }
 
+export type PalletBatchDeleteOrdersPayload = {
+  orders: {
+    palletCycleId: string
+    expectedVersion: number | string
+  }[]
+  physicalDelete: boolean
+  reason: string | null
+}
+
 export type PalletBindingSnapshotResponse = {
   palletId: string
   code: string
@@ -7922,9 +7962,19 @@ export type PalletCycleResponse = {
   palletWidthMm?: number | string | null
   palletHeightMm?: number | string | null
   palletMaxLoadKg?: number | string | null
+  remark?: string | null
+  deletedAt?: string | null
+  deletedBy?: string | null
+  deleteReason?: string | null
 }
 
-export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated' | 'Deleted'
+
+export type PalletDeleteOrderPayload = {
+  palletCycleId: string
+  physicalDelete: boolean
+  reason: string | null
+}
 
 export type PalletDeletePayload = {
   palletId: string
@@ -8059,6 +8109,14 @@ export type PalletStationResponse = {
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
 
 export type PalletStatus = 'Active' | 'Inactive'
+
+export type PalletUpdateOrderPayload = {
+  palletCycleId: string
+  palletId: string | null
+  finishedMaterialCode: string | null
+  remark: string | null
+  clearRemark: boolean
+}
 
 export type PeripheralHistoryResponse = {
   deviceId: string

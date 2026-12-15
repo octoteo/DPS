@@ -493,7 +493,14 @@ export const PalletStationStateSchema = z.enum([
   'Reconciling',
   'Blocked',
 ])
-export const PalletCycleStatusSchema = z.enum(['Active', 'Clearing', 'Completed', 'ForceEnded', 'Terminated'])
+export const PalletCycleStatusSchema = z.enum([
+  'Active',
+  'Clearing',
+  'Completed',
+  'ForceEnded',
+  'Terminated',
+  'Deleted',
+])
 
 export const PalletPositionSnapshotSchema = z
   .object({

@@ -13,9 +13,17 @@ public sealed class ProductionContractTests
         Assert.Equal(
             ["Empty", "Active", "Full", "Clearing", "Reconciling", "Blocked"],
             Enum.GetNames<PalletStationState>());
+        Assert.Equal(
+            ["Active", "Clearing", "Completed", "ForceEnded", "Terminated", "Deleted"],
+            Enum.GetNames<PalletCycleStatus>());
         Assert.Contains("StateVersion", typeof(PalletStationResponse).GetProperties().Select(item => item.Name));
         Assert.Contains("RecipeVersionId", typeof(PalletCycleResponse).GetProperties().Select(item => item.Name));
         Assert.Contains("ContentHash", typeof(RecipeProductionSnapshotResponse).GetProperties().Select(item => item.Name));
+        var cycleProperties = typeof(PalletCycleResponse).GetProperties().Select(item => item.Name).ToArray();
+        Assert.Contains("Remark", cycleProperties);
+        Assert.Contains("DeletedAt", cycleProperties);
+        Assert.Contains("DeletedBy", cycleProperties);
+        Assert.Contains("DeleteReason", cycleProperties);
     }
 
     [Fact]
@@ -28,6 +36,26 @@ public sealed class ProductionContractTests
         Assert.Contains("PalletStationId", clearProperties);
         Assert.DoesNotContain("PalletCycleId", startProperties);
         Assert.DoesNotContain("PalletCycleId", clearProperties);
+    }
+
+    [Fact]
+    public void Order_edit_and_delete_payloads_expose_stable_contract_fields()
+    {
+        var update = typeof(PalletUpdateOrderPayload).GetProperties().Select(item => item.Name).ToArray();
+        var delete = typeof(PalletDeleteOrderPayload).GetProperties().Select(item => item.Name).ToArray();
+        var batch = typeof(PalletBatchDeleteOrdersPayload).GetProperties().Select(item => item.Name).ToArray();
+
+        Assert.Contains("PalletCycleId", update);
+        Assert.Contains("PalletId", update);
+        Assert.Contains("FinishedMaterialCode", update);
+        Assert.Contains("Remark", update);
+        Assert.Contains("ClearRemark", update);
+        Assert.Contains("PalletCycleId", delete);
+        Assert.Contains("PhysicalDelete", delete);
+        Assert.Contains("Reason", delete);
+        Assert.Contains("Orders", batch);
+        Assert.Contains("PhysicalDelete", batch);
+        Assert.Contains("Reason", batch);
     }
 
     [Fact]

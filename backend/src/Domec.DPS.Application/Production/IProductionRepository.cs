@@ -61,8 +61,10 @@ public interface IProductionRepository
 
     /// <summary>
     /// 批量软删除/物理删除单据。同样提供会显式报错的默认实现。
+    /// 返回本次事务中实际被复位（current_cycle_id 指向被删单据）的工位号，
+    /// 供执行器仅对这些工位做矩阵/叉车联动，避免误伤历史单据站号当前承载的新周期。
     /// </summary>
-    ValueTask BatchDeletePalletCyclesAsync(
+    ValueTask<IReadOnlyList<string>> BatchDeletePalletCyclesAsync(
         IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toSoftDelete,
         IReadOnlyList<(PalletCycle Cycle, long ExpectedVersion)> toPhysicalDelete,
         string actorUserId,
