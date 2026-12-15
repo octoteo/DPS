@@ -23,7 +23,9 @@ export default defineConfig({
     { name: 'edge-1920', use: { ...devices['Desktop Edge HiDPI'], viewport: { width: 1920, height: 1080 } } },
   ],
   webServer: {
-    command: 'pnpm dev:mock',
+    // 固定使用仓库 packageManager 指定的 pnpm，避免全局 pnpm 版本较新时
+    // Playwright 子进程被 packageManager 校验拒绝，导致 E2E 无法启动。
+    command: 'corepack pnpm@10.26.1 dev:mock',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,
     env: { VITE_ENABLE_CONTRACT_SIMULATOR: 'true' },

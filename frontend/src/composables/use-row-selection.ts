@@ -15,7 +15,11 @@ export function useRowSelection<T>(rows: () => T[], idOf: (row: T) => string) {
   const selectedIds = ref<string[]>([])
 
   /** 当前页可见的 id 集合，用于计算「全选」状态。 */
-  const pageIds = computed(() => rows().map((row) => idOf(row)).filter(Boolean))
+  const pageIds = computed(() =>
+    rows()
+      .map((row) => idOf(row))
+      .filter(Boolean),
+  )
 
   /**
    * 已选 id 与当前页的交集。

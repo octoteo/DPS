@@ -1,13 +1,7 @@
 import type { BoxRotation } from './domain'
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
-export type PalletCycleStatus =
-  | 'Active'
-  | 'Clearing'
-  | 'Completed'
-  | 'ForceEnded'
-  | 'Terminated'
-  | 'Deleted'
+export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated' | 'Deleted'
 
 export interface PalletPositionSnapshot {
   globalSequence: number
