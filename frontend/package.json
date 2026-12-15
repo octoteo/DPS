@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true VITE_ENABLE_CONTRACT_SIMULATOR=false vite",
-    "build": "vue-tsc -b && vite build && pnpm check:production",
+    "build": "vue-tsc -b && vite build && node scripts/check-production-build.mjs",
     "build:draft": "pnpm generate:api-types && cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true pnpm build",
     "preview": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true vite preview",
     "typecheck": "vue-tsc -b",
