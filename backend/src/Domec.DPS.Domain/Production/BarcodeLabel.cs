@@ -195,7 +195,10 @@ public sealed class BarcodeLabel
     public void ActivateFromScan(
         RecipeProductionSnapshot? resolvedRecipe,
         string? rawText,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? workOrderCode = null,
+        string? finishedMaterialCode = null,
+        string? finishedMaterialName = null)
     {
         if (Status != LabelStatus.Created || LineStage != LinePassStage.Idle)
         {
@@ -205,6 +208,7 @@ public sealed class BarcodeLabel
         }
 
         ValidateRecipe(resolvedRecipe);
+        BackfillScannedMasterData(workOrderCode, finishedMaterialCode, finishedMaterialName);
 
         if (Recipe is null && resolvedRecipe is not null)
         {
@@ -231,7 +235,10 @@ public sealed class BarcodeLabel
         decimal? netWeightKg,
         string? rawText,
         IReadOnlyDictionary<string, string>? metadata,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? workOrderCode = null,
+        string? finishedMaterialCode = null,
+        string? finishedMaterialName = null)
     {
         if (!CanRescanReset)
         {
@@ -242,6 +249,7 @@ public sealed class BarcodeLabel
 
         ValidateNonNegativeWeights(grossWeightKg, netWeightKg, null);
         ValidateRecipe(resolvedRecipe);
+        BackfillScannedMasterData(workOrderCode, finishedMaterialCode, finishedMaterialName);
 
         if (resolvedRecipe is not null)
         {
@@ -288,6 +296,28 @@ public sealed class BarcodeLabel
         IdentifiedAt = now;
         UpdatedAt = now;
         Version++;
+    }
+
+    /// <summary>扫码仅补写缺失的生产单号与成品物料，不覆盖已有主数据。</summary>
+    private void BackfillScannedMasterData(
+        string? workOrderCode,
+        string? finishedMaterialCode,
+        string? finishedMaterialName)
+    {
+        if (string.IsNullOrWhiteSpace(WorkOrderCode) && !string.IsNullOrWhiteSpace(workOrderCode))
+        {
+            WorkOrderCode = workOrderCode.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(FinishedMaterialCode) && !string.IsNullOrWhiteSpace(finishedMaterialCode))
+        {
+            FinishedMaterialCode = finishedMaterialCode.Trim();
+            if (!string.IsNullOrWhiteSpace(finishedMaterialName))
+            {
+                FinishedMaterialName = finishedMaterialName.Trim();
+            }
+            MaterialBindingStatus = "Bound";
+        }
     }
 
     /// <summary>Excel 导入或 MES 同步遇到已存在的待上机标签时覆盖更新主数据。</summary>

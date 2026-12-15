@@ -266,12 +266,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
                 // 预建档（Created）首次激活，或未完成码垛（InProgress/Blocked/Ng/Voided）重扫重置
                 var expectedVersion = existing.Version;
+                var effectiveMaterialCode = string.IsNullOrWhiteSpace(existing.FinishedMaterialCode)
+                    ? payload.MaterialCode
+                    : existing.FinishedMaterialCode;
                 RecipeProductionSnapshot? resolvedRecipe = existing.Recipe;
-                if (resolvedRecipe is null && !string.IsNullOrWhiteSpace(existing.FinishedMaterialCode) &&
+                string? resolvedMaterialName = null;
+                if (resolvedRecipe is null && !string.IsNullOrWhiteSpace(effectiveMaterialCode) &&
                     materialRepository is not null && recipeRepository is not null)
                 {
-                    (_, resolvedRecipe) = await LabelMaterialResolver.ResolveAsync(
-                        existing.FinishedMaterialCode,
+                    (resolvedMaterialName, resolvedRecipe) = await LabelMaterialResolver.ResolveAsync(
+                        effectiveMaterialCode,
                         null,
                         materialRepository,
                         recipeRepository,
@@ -280,7 +284,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 }
                 if (existing.Status == LabelStatus.Created)
                 {
-                    existing.ActivateFromScan(resolvedRecipe, payload.RawText, UtcNow());
+                    existing.ActivateFromScan(
+                        resolvedRecipe,
+                        payload.RawText,
+                        UtcNow(),
+                        payload.WorkOrderCode,
+                        effectiveMaterialCode,
+                        resolvedMaterialName);
                 }
                 else
                 {
@@ -290,7 +300,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         payload.NetWeightKg ?? intent.NetWeightKg,
                         payload.RawText,
                         payload.Metadata,
-                        UtcNow());
+                        UtcNow(),
+                        payload.WorkOrderCode,
+                        effectiveMaterialCode,
+                        resolvedMaterialName);
                 }
 
                 var committedResultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
@@ -323,9 +336,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         barcode = existing.Id,
                         grossWeightKg = resolvedGross,
                         netWeightKg = resolvedNet,
+                        workOrderCode = existing.WorkOrderCode,
+                        finishedMaterialCode = existing.FinishedMaterialCode,
                         mode = "existing-activate-or-rescan",
                     }, JsonOptions),
-                    detail: $"3011 扫码建档/激活成功: 条码 {existing.Id}，标称毛重 {resolvedGross} kg，净重 {resolvedNet} kg");
+                    detail: $"3011 扫码建档/激活成功: 条码 {existing.Id}，生产单号 {existing.WorkOrderCode ?? "—"}，标称毛重 {resolvedGross} kg，净重 {resolvedNet} kg");
 
                 return CommandExecutionResult.RequiresDispatch(
                     WriteQrResultPlan(
@@ -341,10 +356,27 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var grossWeightKg = payload.GrossWeightKg ?? intent.GrossWeightKg;
             var netWeightKg = payload.NetWeightKg ?? intent.NetWeightKg;
 
+            RecipeProductionSnapshot? scannedRecipe = null;
+            string? scannedMaterialName = null;
+            if (!string.IsNullOrWhiteSpace(payload.MaterialCode) &&
+                materialRepository is not null && recipeRepository is not null)
+            {
+                (scannedMaterialName, scannedRecipe) = await LabelMaterialResolver.ResolveAsync(
+                    payload.MaterialCode,
+                    null,
+                    materialRepository,
+                    recipeRepository,
+                    cancellationToken,
+                    bomRepository).ConfigureAwait(false);
+            }
+
             var label = BarcodeLabel.CreateFromScan(
                 barcode,
-                null,
+                scannedRecipe,
                 UtcNow(),
+                workOrderCode: payload.WorkOrderCode,
+                finishedMaterialCode: payload.MaterialCode,
+                finishedMaterialName: scannedMaterialName,
                 grossWeightKg: grossWeightKg,
                 netWeightKg: netWeightKg,
                 rawText: payload.RawText,
@@ -357,8 +389,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
 
-            // 异步投递富化请求至后台队列，完全不阻塞临界区
-            if (mesIntegrationClient is not null && mesEnrichmentQueue is not null)
+            // 仅当载荷未带本地物料编码、物料仍待绑定时才异步投递 MES 富化请求
+            if (string.Equals(label.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) &&
+                mesIntegrationClient is not null && mesEnrichmentQueue is not null)
             {
                 mesEnrichmentQueue.TryEnqueue(new MesEnrichmentItem(
                     barcode,
@@ -379,9 +412,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     barcode = label.Id,
                     grossWeightKg = grossWeightKg ?? 0m,
                     netWeightKg = netWeightKg ?? 0m,
+                    workOrderCode = label.WorkOrderCode,
+                    finishedMaterialCode = label.FinishedMaterialCode,
                     mode = "new-scan",
                 }, JsonOptions),
-                detail: $"3011 扫码建档成功: 条码 {label.Id}，标称毛重 {grossWeightKg ?? 0m} kg，净重 {netWeightKg ?? 0m} kg");
+                detail: $"3011 扫码建档成功: 条码 {label.Id}，生产单号 {label.WorkOrderCode ?? "—"}，标称毛重 {grossWeightKg ?? 0m} kg，净重 {netWeightKg ?? 0m} kg");
 
             return CommandExecutionResult.RequiresDispatch(
                 WriteQrResultPlan(

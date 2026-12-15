@@ -28,6 +28,16 @@ public sealed record QrCodePayload(
         Metadata ?? EmptyMetadata;
 
     /// <summary>
+    /// 生产单号（现场复合载荷首段，如 1100894569）。
+    /// </summary>
+    public string? WorkOrderCode { get; init; }
+
+    /// <summary>
+    /// 箱内成品物料编码（载荷显式“物料编码”字段）。
+    /// </summary>
+    public string? MaterialCode { get; init; }
+
+    /// <summary>
     /// 是否携带标称毛重。
     /// </summary>
     public bool HasGrossWeight => GrossWeightKg is > 0;
@@ -234,11 +244,25 @@ public sealed partial class RegexQrCodePayloadStrategy(int order = 100) : IQrCod
 
         string barcode = barcodeMatch.Success ? barcodeMatch.Groups[1].Value.Trim() : string.Empty;
 
+        // 现场复合载荷首段为生产单号（可带一个与“条码:”相同的重复箱码段）。
+        // 仅当存在显式“条码:”标记，或首行前缀至少包含两段裸值时，才把首段识别为生产单号；
+        // 其余旧格式保持“首段即箱码”的兼容行为，不臆测生产单号。
+        var leadingBare = ExtractLeadingBareSegments(trimmed);
+        string? workOrderCode = barcodeMatch.Success && leadingBare.Count > 0 ? leadingBare[0] : null;
+
         // 如果包含前缀标签但无显式条码标签，回退取切分的第一段
         if (string.IsNullOrWhiteSpace(barcode))
         {
-            var segments = trimmed.Split(FallbackDelimiters, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            barcode = segments.Length > 0 ? segments[0] : string.Empty;
+            if (leadingBare.Count >= 2)
+            {
+                workOrderCode = leadingBare[0];
+                barcode = leadingBare[1];
+            }
+            else
+            {
+                var segments = trimmed.Split(FallbackDelimiters, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                barcode = segments.Length > 0 ? segments[0] : string.Empty;
+            }
         }
 
         decimal? grossWeightKg = ParseWeight(grossMatch);
@@ -259,6 +283,10 @@ public sealed partial class RegexQrCodePayloadStrategy(int order = 100) : IQrCod
             }
         }
 
+        var materialCode = metadata.TryGetValue("物料编码", out var rawMaterialCode)
+            ? rawMaterialCode.Trim()
+            : null;
+
         return new QrCodePayload(
             barcode,
             grossWeightKg,
@@ -267,7 +295,30 @@ public sealed partial class RegexQrCodePayloadStrategy(int order = 100) : IQrCod
             lotNumber,
             lineCode,
             producedAt,
-            metadata);
+            metadata)
+        {
+            WorkOrderCode = string.IsNullOrWhiteSpace(workOrderCode) ? null : workOrderCode.Trim(),
+            MaterialCode = string.IsNullOrWhiteSpace(materialCode) ? null : materialCode,
+        };
+    }
+
+    private static List<string> ExtractLeadingBareSegments(string trimmed)
+    {
+        var leadingBareSegments = new List<string>();
+        var firstLineEnd = trimmed.IndexOfAny(['\r', '\n']);
+        var firstLine = firstLineEnd >= 0 ? trimmed[..firstLineEnd] : trimmed;
+        var headerTokens = firstLine.Split([';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var token in headerTokens)
+        {
+            if (token.IndexOfAny([':', '：', '=']) >= 0)
+            {
+                break;
+            }
+            leadingBareSegments.Add(token);
+        }
+
+        return leadingBareSegments;
     }
 
     private static decimal? ParseWeight(Match match)

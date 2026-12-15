@@ -139,6 +139,54 @@ public sealed class BoxFlowInspectionTests
         Assert.Equal("BOX-0005", flow.Id);
     }
 
+    [Fact]
+    public void Scan_activation_backfills_missing_production_order_and_finished_material()
+    {
+        var label = BarcodeLabel.CreatePreRegistered("BOX-FILL", LabelSource.Manual, Now);
+
+        label.ActivateFromScan(Snapshot, "raw", Now.AddMinutes(1), "1100894535", "FG-NEW", "成品新");
+
+        Assert.Equal("1100894535", label.WorkOrderCode);
+        Assert.Equal("FG-NEW", label.FinishedMaterialCode);
+        Assert.Equal("成品新", label.FinishedMaterialName);
+        Assert.Equal("Bound", label.MaterialBindingStatus);
+        Assert.Equal(Snapshot.ContentHash, label.Recipe!.ContentHash);
+        Assert.Equal(LinePassStage.Identified, label.LineStage);
+    }
+
+    [Fact]
+    public void Scan_activation_and_rescan_never_overwrite_existing_master_data()
+    {
+        var label = BarcodeLabel.CreatePreRegistered(
+            "BOX-KEEP",
+            LabelSource.Manual,
+            Now,
+            workOrderCode: "1100890001",
+            finishedMaterialCode: "FG-OLD",
+            finishedMaterialName: "旧成品");
+
+        label.ActivateFromScan(null, "raw", Now.AddMinutes(1), "1100894535", "FG-NEW", "成品新");
+        label.ResetFromRescan(null, 10m, 9m, "raw-2", null, Now.AddMinutes(2), "1100891640", "FG-NEW", "成品新");
+
+        Assert.Equal("1100890001", label.WorkOrderCode);
+        Assert.Equal("FG-OLD", label.FinishedMaterialCode);
+        Assert.Equal("旧成品", label.FinishedMaterialName);
+    }
+
+    [Fact]
+    public void Scan_rescan_backfills_missing_production_order_and_material()
+    {
+        var label = BarcodeLabel.CreateFromScan("BOX-RESCAN", null, Now);
+
+        label.ResetFromRescan(Snapshot, 12m, 11m, "raw-2", null, Now.AddMinutes(2), "1100894569", "FG-NEW", "成品新");
+
+        Assert.Equal("1100894569", label.WorkOrderCode);
+        Assert.Equal("FG-NEW", label.FinishedMaterialCode);
+        Assert.Equal("成品新", label.FinishedMaterialName);
+        Assert.Equal("Bound", label.MaterialBindingStatus);
+        Assert.Equal(Snapshot.ContentHash, label.Recipe!.ContentHash);
+    }
+
     private static WeightPolicyV1 Policy(decimal tolerancePercent) =>
         WeightPolicyV1.Create("WeightPolicy-V1", tolerancePercent);
 

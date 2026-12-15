@@ -4,6 +4,7 @@ using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
@@ -11,6 +12,7 @@ using Domec.DPS.Domain.Materials;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Mes;
 using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime.Tests;
@@ -204,7 +206,169 @@ public sealed class BomCommandExecutorAndResolutionTests
         Assert.Null(noBomLabel.Recipe);
     }
 
+    [Fact]
+    public async Task QrResult_WithProductionOrderAndMaterialCode_BindsLocalMaterialAndRecipeWithoutMes()
+    {
+        var matRepo = new MemoryMaterialRepo();
+        var bomRepo = new MemoryBomRepo(matRepo);
+        var recipeRepo = new MemoryRecipeRepo();
+        var inspRepo = new MemoryInspectionRepo();
+        var prodRepo = new MemoryProductionRepo();
+        var clock = new FixedRuntimeClock();
+
+        var pkg = CreatePkg("5100008715", MaterialStatus.Active);
+        var fgAnchor = CreateFg("1100010999", MaterialStatus.Active);
+        var fg = CreateFg("1100011099", MaterialStatus.Active);
+        matRepo.Seed(pkg, fgAnchor, fg);
+
+        var recipe = CreatePublishedRecipe(fgAnchor, pkg);
+        recipeRepo.Seed(recipe);
+
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, true, null, "tester", Now);
+        await bomRepo.SaveHeaderAsync(header, null, "HeaderCreated", clock.Next(), CancellationToken.None);
+        var bomItem = header.AddItem(Guid.NewGuid(), fg, pkg.Status, 600, 18.5m, 17.3m, true, null, Now);
+        await bomRepo.SaveItemAsync(bomItem, null, header, null, null, "ItemsChanged", clock.Next(), CancellationToken.None);
+
+        var queue = new RecordingMesEnrichmentQueue();
+        var executor = CreateInspectionExecutor(
+            inspRepo, prodRepo, clock, recipeRepo, matRepo, bomRepo, new DisabledMesClient(), queue);
+
+        var result = await executor.ExecuteAsync(
+            Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.QrResult,
+                Code: "1100894535;RF2660290395919;条码:RF2660290395919\n毛重:17.9\n净重:16.9\n物料编码:1100011099",
+                Quality: "Good",
+                Freshness: "Fresh")),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        var label = await inspRepo.FindBarcodeLabelAsync("RF2660290395919", CancellationToken.None);
+        Assert.NotNull(label);
+        Assert.Equal("1100894535", label.WorkOrderCode);
+        Assert.Equal("1100011099", label.FinishedMaterialCode);
+        Assert.Equal(fg.Name, label.FinishedMaterialName);
+        Assert.Equal("Bound", label.MaterialBindingStatus);
+        Assert.Equal(17.9m, label.GrossWeightKg);
+        Assert.Equal(16.9m, label.NetWeightKg);
+        Assert.NotNull(label.Recipe);
+        Assert.Equal(recipe.Id, label.Recipe.RecipeVersionId);
+        Assert.Empty(queue.Enqueued);
+        Assert.Null(label.MesSyncedAt);
+    }
+
+    [Fact]
+    public async Task QrResult_WithoutMaterialCode_KeepsPendingAndQueuesMesFallback()
+    {
+        var matRepo = new MemoryMaterialRepo();
+        var recipeRepo = new MemoryRecipeRepo();
+        var inspRepo = new MemoryInspectionRepo();
+        var prodRepo = new MemoryProductionRepo();
+        var clock = new FixedRuntimeClock();
+        var queue = new RecordingMesEnrichmentQueue();
+        var executor = CreateInspectionExecutor(
+            inspRepo, prodRepo, clock, recipeRepo, matRepo, null, new DisabledMesClient(), queue);
+
+        var result = await executor.ExecuteAsync(
+            Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.QrResult,
+                Code: "1100891640;条码:RF2660290484846\n毛重:15\n净重:14",
+                Quality: "Good",
+                Freshness: "Fresh")),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        var label = await inspRepo.FindBarcodeLabelAsync("RF2660290484846", CancellationToken.None);
+        Assert.NotNull(label);
+        Assert.Equal("1100891640", label.WorkOrderCode);
+        Assert.Equal(15m, label.GrossWeightKg);
+        Assert.Equal(14m, label.NetWeightKg);
+        Assert.Null(label.FinishedMaterialCode);
+        Assert.Equal("Pending", label.MaterialBindingStatus);
+        Assert.Null(label.Recipe);
+        var queued = Assert.Single(queue.Enqueued);
+        Assert.Equal("RF2660290484846", queued.Barcode);
+    }
+
+    [Fact]
+    public async Task QrActivationAndRescan_FillMissingMasterDataWithoutOverwritingExistingValues()
+    {
+        var inspRepo = new MemoryInspectionRepo();
+        var prodRepo = new MemoryProductionRepo();
+        var clock = new FixedRuntimeClock();
+        var executor = CreateInspectionExecutor(inspRepo, prodRepo, clock);
+
+        var kept = BarcodeLabel.CreatePreRegistered("RF-KEEP", LabelSource.Manual, Now, workOrderCode: "WO-MANUAL");
+        var fill = BarcodeLabel.CreateFromScan("RF-FILL", null, Now);
+        await inspRepo.BatchUpsertBarcodeLabelsAsync([kept, fill], [], clock.Next(), CancellationToken.None);
+
+        // 预建档首次扫码激活：只补写缺失的成品物料，不覆盖已有人工生产单号
+        await executor.ExecuteAsync(
+            Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.QrResult,
+                Code: "1100894535;条码:RF-KEEP\n毛重:10\n净重:9\n物料编码:1100011099",
+                Quality: "Good",
+                Freshness: "Fresh")),
+            CancellationToken.None);
+        var keptAfterActivate = await inspRepo.FindBarcodeLabelAsync("RF-KEEP", CancellationToken.None);
+        Assert.NotNull(keptAfterActivate);
+        Assert.Equal("WO-MANUAL", keptAfterActivate.WorkOrderCode);
+        Assert.Equal("1100011099", keptAfterActivate.FinishedMaterialCode);
+        Assert.Equal("Bound", keptAfterActivate.MaterialBindingStatus);
+
+        // 未完成重扫：已有生产单号与成品物料不被覆盖，实物重量按重扫刷新
+        await executor.ExecuteAsync(
+            Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.QrResult,
+                Code: "1100891640;条码:RF-KEEP\n毛重:11\n净重:10\n物料编码:1100010999",
+                Quality: "Good",
+                Freshness: "Fresh")),
+            CancellationToken.None);
+        var keptAfterRescan = await inspRepo.FindBarcodeLabelAsync("RF-KEEP", CancellationToken.None);
+        Assert.NotNull(keptAfterRescan);
+        Assert.Equal("WO-MANUAL", keptAfterRescan.WorkOrderCode);
+        Assert.Equal("1100011099", keptAfterRescan.FinishedMaterialCode);
+        Assert.Equal(11m, keptAfterRescan.GrossWeightKg);
+        Assert.Equal(10m, keptAfterRescan.NetWeightKg);
+
+        // 在途标签重扫：此前为空的字段可由本次扫码表现值补写
+        await executor.ExecuteAsync(
+            Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.QrResult,
+                Code: "1100894535;条码:RF-FILL\n毛重:10\n净重:9",
+                Quality: "Good",
+                Freshness: "Fresh")),
+            CancellationToken.None);
+        var filled = await inspRepo.FindBarcodeLabelAsync("RF-FILL", CancellationToken.None);
+        Assert.NotNull(filled);
+        Assert.Equal("1100894535", filled.WorkOrderCode);
+        Assert.Null(filled.FinishedMaterialCode);
+        Assert.Equal("Pending", filled.MaterialBindingStatus);
+    }
+
     private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static InspectionProcessSignalCommandExecutor CreateInspectionExecutor(
+        MemoryInspectionRepo inspRepo,
+        MemoryProductionRepo prodRepo,
+        FixedRuntimeClock clock,
+        IRecipeRepository? recipeRepo = null,
+        IMaterialRepository? materialRepo = null,
+        IMaterialBomRepository? bomRepo = null,
+        IMesIntegrationClient? mesClient = null,
+        IMesEnrichmentQueue? mesQueue = null) =>
+        new(
+            inspRepo,
+            prodRepo,
+            new FixedWeightPolicyProvider(),
+            new FixedRoutingPolicyProvider(),
+            Options.Create(new InspectionRuntimeOptions()),
+            clock,
+            TimeProvider.System,
+            recipeRepository: recipeRepo,
+            materialRepository: materialRepo,
+            mesEnrichmentQueue: mesQueue,
+            bomRepository: bomRepo,
+            mesIntegrationClient: mesClient);
 
     private static Material CreatePkg(string code, MaterialStatus status) =>
         Material.Create(Guid.NewGuid(), code, $"纸箱 {code}", MaterialKind.Packaging, status,
@@ -501,5 +665,30 @@ public sealed class BomCommandExecutorAndResolutionTests
         public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken) => ValueTask.FromResult<PalletCycle?>(null);
         public ValueTask StartPalletCycleAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public ValueTask UpdatePalletStationAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    private sealed class RecordingMesEnrichmentQueue : IMesEnrichmentQueue
+    {
+        public List<MesEnrichmentItem> Enqueued { get; } = [];
+
+        public bool TryEnqueue(MesEnrichmentItem item)
+        {
+            Enqueued.Add(item);
+            return true;
+        }
+
+        public ValueTask<MesEnrichmentItem> DequeueAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+    }
+
+    private sealed class DisabledMesClient : IMesIntegrationClient
+    {
+        public ValueTask<MesBarcodeResolution?> ResolveBarcodeAsync(
+            string barcode,
+            decimal? grossWeightKg = null,
+            decimal? netWeightKg = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<MesBarcodeResolution?>(null);
+
+        public ValueTask<bool> PingAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
     }
 }
