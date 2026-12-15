@@ -905,26 +905,87 @@ internal sealed class SqlSugarInspectionRepository(
         return ValueTask.FromResult(exists != 0);
     }
 
-    public ValueTask<bool> HasArrivalHandshakeResetDispatchedAsync(
-        Guid cycleId, CancellationToken cancellationToken)
+    public ValueTask<ArrivalHandshakeResetState> GetArrivalHandshakeResetStateAsync(
+        Guid cycleId,
+        DateTimeOffset? pickDoneAt,
+        string scope,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var id = cycleId.ToString("D");
-        // 只认「真正离开过 Staged 的复位记录」：Pending 或明确未派发的记录不算已复位，
-        // 否则重启后会把一条从未生效的复位当成已处理，让 PLC 的完成位永久残留。
-        var exists = database.Ado.GetInt("""
-            SELECT EXISTS (
-                SELECT 1 FROM device_outbox AS e
-                WHERE e.operation_key = 'Conveyor.V1:Operation.StationArrivalHandshakeReset'
-                  AND json_extract(e.payload_json, '$.cycleId') = @cycleId COLLATE NOCASE
-                  AND json_extract(e.payload_json, '$.scope') = 'PickRequest'
-                  AND (e.state <> 'Completed' OR e.outcome IS NOT NULL OR NOT EXISTS (
-                      SELECT 1 FROM device_dispatch_journal AS j
-                      WHERE j.effect_id = e.effect_id AND j.attempt = e.attempt_count AND j.outcome = 'NotDispatched'
-                  ))
-            )
-            """, new SugarParameter("@cycleId", id));
-        return ValueTask.FromResult(exists != 0);
+        // 同周期可发生多次取料请求与复位：查询全部候选记录，按 payload 锚定取料完成时刻或
+        // created_at >= pickDoneAt 过滤出「本次取料完成之后」的复位记录，再取最近一条分类结果。
+        // 所有列统一输出非空文本：SQLite 的 json_extract 在不同记录上可能分别返回 NULL 与文本，
+        // DataTable 按首批行推断列类型时会把混合类型误判为二进制并抛异常。
+        var table = database.Ado.GetDataTable("""
+            SELECT e.effect_id,
+                   COALESCE(e.state, '') AS state,
+                   e.attempt_count,
+                   COALESCE(e.outcome, '') AS outcome,
+                   COALESCE(e.created_at, '') AS created_at,
+                   COALESCE(CAST(json_extract(e.payload_json, '$.pickDoneAt') AS TEXT), '') AS payload_pick_done_at,
+                   COALESCE((SELECT j.outcome FROM device_dispatch_journal AS j
+                             WHERE j.effect_id = e.effect_id AND j.attempt = e.attempt_count
+                             LIMIT 1), '') AS journal_outcome
+            FROM device_outbox AS e
+            WHERE e.operation_key = 'Conveyor.V1:Operation.StationArrivalHandshakeReset'
+              AND json_extract(e.payload_json, '$.cycleId') = @cycleId COLLATE NOCASE
+              AND json_extract(e.payload_json, '$.scope') = @scope
+            ORDER BY e.created_at ASC, e.rowid ASC
+            """,
+            new SugarParameter("@cycleId", id),
+            new SugarParameter("@scope", scope));
+
+        string? latestState = null;
+        string? latestOutcome = null;
+        string? latestJournalOutcome = null;
+        foreach (System.Data.DataRow row in table.Rows)
+        {
+            if (pickDoneAt is { } doneAt && !ResetBelongsToPickCompletion(row, doneAt))
+            {
+                continue;
+            }
+            latestState = row["state"] as string;
+            latestOutcome = row["outcome"] as string;
+            latestJournalOutcome = row["journal_outcome"] as string;
+        }
+        if (latestState is null)
+        {
+            // 该取料完成之后尚无复位记录：属于明确未派发，允许重启补偿。
+            return ValueTask.FromResult(ArrivalHandshakeResetState.NotDispatched);
+        }
+        if (string.Equals(latestState, "Pending", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(latestState, "Dispatching", StringComparison.OrdinalIgnoreCase))
+        {
+            return ValueTask.FromResult(ArrivalHandshakeResetState.InFlight);
+        }
+        // Completed：优先按物理 outcome 区分，outcome 为空时回落到本次派发日志结果。
+        var effectiveOutcome = !string.IsNullOrWhiteSpace(latestOutcome) ? latestOutcome : latestJournalOutcome;
+        var state = effectiveOutcome switch
+        {
+            "Succeeded" => ArrivalHandshakeResetState.Succeeded,
+            "DispatchedButUnknown" => ArrivalHandshakeResetState.Unknown,
+            "ProtocolRejected" or "RemoteRejected" or "RemoteFailed" => ArrivalHandshakeResetState.Failed,
+            "NotDispatched" or null or "" => ArrivalHandshakeResetState.NotDispatched,
+            _ => ArrivalHandshakeResetState.Unknown,
+        };
+        return ValueTask.FromResult(state);
+    }
+
+    private static bool ResetBelongsToPickCompletion(System.Data.DataRow row, DateTimeOffset pickDoneAt)
+    {
+        var payloadDoneAt = row["payload_pick_done_at"] as string;
+        if (!string.IsNullOrWhiteSpace(payloadDoneAt) &&
+            DateTimeOffset.TryParse(payloadDoneAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var anchored))
+        {
+            return anchored.UtcTicks == pickDoneAt.UtcTicks;
+        }
+        var createdAtText = row["created_at"] as string;
+        return !string.IsNullOrWhiteSpace(createdAtText) &&
+            DateTimeOffset.TryParse(createdAtText, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var createdAt) &&
+            createdAt.UtcTicks >= pickDoneAt.UtcTicks;
     }
 
     public ValueTask<long> TryCommitPlaceTaskAsync(

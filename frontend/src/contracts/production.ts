@@ -172,6 +172,12 @@ export interface PalletConfirmClearedPayload {
   plcResult: string
 }
 
+export interface RecollectPickArrivalPayload {
+  barcode: string
+  area: PalletRoute
+  physicalBoxConfirmed: boolean
+}
+
 export type LabelSource = 'MesSync' | 'ExcelImport' | 'LineScan' | 'Manual'
 
 export type LabelStatus = 'Created' | 'InProgress' | 'Completed' | 'Ng' | 'Voided'
@@ -252,6 +258,8 @@ export interface BarcodeLabel {
   targetBoxSequence: number | null
   /** 抓取位侧当前阻断与处置指引（如缺定位面标定）。 */
   pickStationBlockDetail: string | null
+  /** 抓取位侧当前阻断原因码（如 PickArrivalIdentityConflict），仅用于前端选择恢复入口，不直接展示。 */
+  pickStationBlockReason: string | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null

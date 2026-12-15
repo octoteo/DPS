@@ -651,6 +651,18 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
+  'Inspection.RecollectPickArrival': command(
+    PERMISSIONS.recoveryResolve,
+    'High',
+    'Active',
+    ['Manual'],
+    ['Ready', 'Paused', 'Recovery', 'Maintenance'],
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'User.Disable': command(PERMISSIONS.userManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
     requiresExpectedVersion: false,

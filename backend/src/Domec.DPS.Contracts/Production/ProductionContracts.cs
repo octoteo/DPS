@@ -151,6 +151,15 @@ public sealed record StationSetPalletPresencePayload(string PalletStationId, boo
 
 public sealed record PalletStartCyclePayload(string PalletStationId, string FinishedMaterialCode, Guid? PalletId = null);
 
+/// <summary>
+/// 人工确认后重新采集抓取位当前到位数据命令载荷。
+/// 仅用于抓取位身份冲突阻断后的现场核实恢复。
+/// </summary>
+public sealed record RecollectPickArrivalPayload(
+    string Barcode,
+    PalletRoute Area,
+    bool PhysicalBoxConfirmed = false);
+
 public sealed record PalletStationPageResponse(IReadOnlyList<PalletStationResponse> Items);
 
 public sealed record PalletRequestClearPayload(string PalletStationId);
@@ -297,6 +306,12 @@ public sealed record BarcodeLabelResponse(
     /// 与标签自身阻断原因分开携带，避免现场只看到空白却无法定位缺项。
     /// </summary>
     public string? PickStationBlockDetail { get; init; }
+
+    /// <summary>
+    /// 抓取位侧当前阻断原因码（如 PickArrivalIdentityConflict），
+    /// 供前端确定性判断是否展示人工重新采集入口，不直接向操作员展示技术代码。
+    /// </summary>
+    public string? PickStationBlockReason { get; init; }
 };
 
 public sealed record BarcodeLabelPageResponse(

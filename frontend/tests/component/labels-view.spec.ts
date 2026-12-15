@@ -688,6 +688,7 @@ function makeBarcodeLabel(overrides: Partial<BarcodeLabel> = {}): BarcodeLabel {
     reservedPalletStationId: null,
     targetBoxSequence: null,
     pickStationBlockDetail: null,
+    pickStationBlockReason: null,
     createdBy: null,
     createdAt: timestamp,
     identifiedAt: null,

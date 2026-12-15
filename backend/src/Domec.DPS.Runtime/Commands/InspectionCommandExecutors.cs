@@ -52,6 +52,12 @@ public sealed class InspectionRuntimeOptions
         return area == PalletRoute.Lower && !string.IsNullOrWhiteSpace(Robot2DeviceId) ? Robot2DeviceId : first;
     }
 
+    /// <summary>握手补偿重试间隔（默认 5 秒；测试可通过内部对象初始化缩短以验证多次预算）。</summary>
+    internal TimeSpan HandshakeRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>抓取位周期对账 tick 间隔（默认 1 秒；测试可缩短以验证同 Worker 多箱隔离）。</summary>
+    internal TimeSpan PickRetryTickInterval { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>输送线设备身份（默认 CONVEYOR-01，对应 ConveyorProfile 挂载点位）。</summary>
     public string ConveyorDeviceId { get; set; } = "CONVEYOR-01";
 
@@ -1138,6 +1144,26 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             .Key ?? (area == PalletRoute.Upper ? "3028" : "3032");
         var now = UtcNow();
 
+        // 人工确认重采的收尾：若被替换的阻断周期已被其他重采命令关闭，
+        // 或工位已被另一重采命令建立活动周期，则本条迟到/重复的数据回写必须幂等结束，
+        // 不得再建立第二个活动周期。
+        if (intent.SupersedesCycleId is Guid supersededCheckId)
+        {
+            var supersededCheck = await inspectionRepository
+                .FindArrivalCycleAsync(ArrivalPointKeys.For(stationPoint), supersededCheckId, cancellationToken)
+                .ConfigureAwait(false);
+            if (supersededCheck is null || supersededCheck.Status != ArrivalCycleStatus.Blocked)
+            {
+                return CommandExecutionResult.Completed();
+            }
+            var openCycle = await inspectionRepository.FindOpenArrivalCycleAsync(stationPoint, cancellationToken)
+                .ConfigureAwait(false);
+            if (openCycle is not null && openCycle.CycleId != cycleId)
+            {
+                return CommandExecutionResult.Completed();
+            }
+        }
+
         var cycle = ConveyorArrivalCycle.RecordDataReady(
             Guid.NewGuid(),
             PlcDeviceId,
@@ -1157,6 +1183,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (stored.Status is ArrivalCycleStatus.Blocked or ArrivalCycleStatus.Closed)
         {
             return CommandExecutionResult.Completed();
+        }
+
+        // 人工确认重新采集当前到位数据：新周期保存成功后关闭被替换的旧阻断周期，
+        // 避免旧周期继续停留在 Blocked 导致界面阻断提示挥之不去。
+        if (intent.SupersedesCycleId is Guid supersededCycleId && supersededCycleId != stored.CycleId)
+        {
+            var superseded = await inspectionRepository
+                .FindArrivalCycleAsync(stored.StationPoint, supersededCycleId, cancellationToken)
+                .ConfigureAwait(false);
+            if (superseded is not null && superseded.Status == ArrivalCycleStatus.Blocked)
+            {
+                var supersededVersion = superseded.Version;
+                superseded.Close(now);
+                await inspectionRepository.UpdateArrivalCycleAsync(superseded, supersededVersion, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         // 与 S2 分流分配关联：把本轮数据挂到该箱已锁定的托盘工位与周期上，供取料时复核。
@@ -1555,11 +1597,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             JsonSerializer.Serialize(new
             {
                 cycleId,
-                barcode = cycle?.Barcode,
                 area = cycle is null
                     ? (point.Contains("3032", StringComparison.Ordinal) ? "Lower" : "Upper")
                     : cycle.Area.ToString(),
                 scope,
+                conveyorPoint = point,
+                pickDoneAt = cycle?.PickDoneAt?.ToString("O"),
             }, JsonOptions)));
     }
 
@@ -2584,5 +2627,117 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         verdict = default;
         return false;
+    }
+}
+
+/// <summary>
+/// 人工确认重新采集抓取位当前到位数据的 Single Writer executor。
+/// <para>
+/// 用于身份冲突阻断且 DataReady 持续高电平（无新上升沿）的现场恢复：
+/// 核对目标标签存在身份冲突阻断周期、执行区一致且当前无其他活动周期后，
+/// 只生成读取设备原始数据与新周期标识的副作用计划；真正的数据落库、旧阻断周期关闭与 DataAck 写入
+/// 由设备处理器与后续 <see cref="InspectionSignalKinds.PickArrivalData"/> 信号完成。
+/// </para>
+/// </summary>
+internal sealed class RecollectPickArrivalCommandExecutor(
+    IInspectionRepository inspectionRepository,
+    TimeProvider timeProvider,
+    IOptions<InspectionRuntimeOptions>? runtimeOptions = null) : ISingleWriterCommandExecutor
+{
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+
+    public string CommandType => CommandTypes.InspectionRecollectPickArrival;
+
+    public async ValueTask<CommandExecutionResult> ExecuteAsync(
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var intent = JsonSerializer.Deserialize<RecollectPickArrivalIntent>(command.PayloadJson, JsonOptions)
+                ?? throw new DomainRuleException("InvalidProductionPayload", "请填写抓取位重新采集参数后重试。");
+            if (!intent.PhysicalBoxConfirmed)
+            {
+                throw new DomainRuleException(
+                    "PickArrivalPhysicalConfirmationRequired",
+                    "请先核对抓取位当前实物纸箱与标签，并确认已人工核实后再提交重新采集。");
+            }
+            var barcode = intent.Barcode?.Trim();
+            if (string.IsNullOrWhiteSpace(barcode))
+            {
+                throw new DomainRuleException("InvalidProductionPayload", "请选择需要重新采集的纸箱标签。");
+            }
+            if (intent.Area is not (PalletRoute.Upper or PalletRoute.Lower))
+            {
+                throw new DomainRuleException("InvalidProductionPayload", "重新采集仅支持上层或下层抓取位，请刷新页面后重试。");
+            }
+            var cycle = await inspectionRepository
+                .FindCurrentArrivalCycleByBarcodeAsync(barcode, cancellationToken)
+                .ConfigureAwait(false);
+            if (cycle is null)
+            {
+                throw new DomainRuleException(
+                    "PickArrivalCycleNotFound",
+                    $"纸箱「{barcode}」当前没有可重新采集的抓取位到位周期，请刷新过站记录后确认现场状态。");
+            }
+            if (cycle.Status != ArrivalCycleStatus.Blocked ||
+                !string.Equals(cycle.BlockedReason, "PickArrivalIdentityConflict", StringComparison.Ordinal))
+            {
+                throw new DomainRuleException(
+                    "PickArrivalNotIdentityConflict",
+                    $"纸箱「{barcode}」当前抓取位阻断不是身份冲突，无需重新采集；请核对现场状态后按页面提示处置。");
+            }
+            if (cycle.Area != intent.Area)
+            {
+                static string AreaLabel(PalletRoute route) => route == PalletRoute.Upper ? "上层" : "下层";
+                throw new DomainRuleException(
+                    "PickArrivalAreaMismatch",
+                    $"纸箱「{barcode}」的抓取位身份冲突发生在{AreaLabel(cycle.Area)}区，与提交的{AreaLabel(intent.Area)}区不一致，请刷新页面后重试。");
+            }
+            var open = await inspectionRepository
+                .FindOpenArrivalCycleAsync(cycle.StationPoint, cancellationToken)
+                .ConfigureAwait(false);
+            if (open is not null)
+            {
+                throw new DomainRuleException(
+                    "PickArrivalCycleAlreadyActive",
+                    $"抓取位「{cycle.StationId}」当前已有活动到位周期，请刷新页面后按最新状态处置，无需重复重新采集。");
+            }
+
+            var newCycleId = Guid.NewGuid();
+            var payload = JsonSerializer.Serialize(new
+            {
+                barcode,
+                area = cycle.Area == PalletRoute.Upper ? "Upper" : "Lower",
+                newCycleId,
+                supersedesCycleId = cycle.CycleId,
+                stationPoint = cycle.StationPoint,
+            }, JsonOptions);
+            var now = timeProvider.GetUtcNow();
+            var plan = new ProductionSideEffectPlan(
+                new ProductionIntent(Guid.NewGuid(), command.Id, "Conveyor.RecollectPickArrival", payload, now),
+                new DeviceSideEffectIntent(
+                    Guid.NewGuid(),
+                    command.Id,
+                    runtimeOptions?.Value.PlcDeviceId ?? "CONVEYOR-01",
+                    "Conveyor.V1:Operation.RecollectPickArrival",
+                    payload,
+                    $"inspection:{command.Id:N}",
+                    now));
+            return CommandExecutionResult.RequiresDispatch(plan);
+        }
+        catch (Exception exception) when (exception is JsonException or DomainRuleException)
+        {
+            return CommandExecutionResult.Failed(
+                exception is DomainRuleException domain ? domain.Code : "InvalidProductionPayload",
+                exception.Message);
+        }
     }
 }

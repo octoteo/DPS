@@ -78,6 +78,11 @@ public sealed record InspectionSignalIntent(
     /// 否则命令 ID 与首次一致会被幂等去重。
     /// </summary>
     [property: JsonPropertyName("retryAttempt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RetryAttempt = null,
+    /// <summary>
+    /// 同一到位周期内 PLC 取料请求的握手轮次：同箱请求撤销后再次升高属于新的握手轮次，
+    /// 必须拥有可区分的命令身份，否则会被命令日志当作首次请求的幂等重放丢弃。
+    /// </summary>
+    [property: JsonPropertyName("requestRound"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RequestRound = null,
     [property: JsonPropertyName("arrivalQualityFlag"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] short? ArrivalQualityFlag = null,
     /// <summary>
     /// 恢复命令身份：恢复放料的续派信号必须携带本次恢复命令 ID，
@@ -86,4 +91,9 @@ public sealed record InspectionSignalIntent(
     /// </summary>
     [property: JsonPropertyName("recoveryCommandId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RecoveryCommandId = null,
     /// <summary>续派信号绑定的放料任务：防止旧回调命中同箱的新任务。</summary>
-    [property: JsonPropertyName("placeTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PlaceTaskId = null);
+    [property: JsonPropertyName("placeTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PlaceTaskId = null,
+    /// <summary>
+    /// 人工确认重新采集当前抓取位到位数据时被替换的旧阻断周期。
+    /// 新周期保存成功后关闭旧阻断周期，避免旧身份冲突阻断持续挂起。
+    /// </summary>
+    [property: JsonPropertyName("supersedesCycleId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SupersedesCycleId = null);

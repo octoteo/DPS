@@ -284,6 +284,9 @@ internal static class ProductionEndpoints
                 PickStationBlockDetail = arrival is { Status: DomainProduction.ArrivalCycleStatus.Blocked }
                     ? arrival.BlockDetail ?? arrival.BlockedReason
                     : null,
+                PickStationBlockReason = arrival is { Status: DomainProduction.ArrivalCycleStatus.Blocked }
+                    ? arrival.BlockedReason
+                    : null,
             });
         }
 

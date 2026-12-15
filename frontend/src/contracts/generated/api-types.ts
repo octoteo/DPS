@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 231
+// Schemas: 232
 
 export type paths = {
   '/api/v1/materials': {
@@ -4211,15 +4211,6 @@ export type components = {
       routedAt: null | string
       blockedReason: null | components['schemas']['LabelBlockReason']
       blockDetail: null | string
-      /** @description S2 扫码时分配的具体托盘工位；取料后到放料前的改派以事件留痕。 */
-      reservedPalletStationId: null | string
-      /**
-       * Format: int32
-       * @description 放料进行时的目标箱位序号（1 起）；尚未锁定箱位时为 null。
-       */
-      targetBoxSequence: null | number
-      /** @description 抓取位侧当前阻断与处置指引（如缺定位面标定）。 */
-      pickStationBlockDetail: null | string
       createdBy: null | string
       /** Format: date-time */
       createdAt: string
@@ -4231,6 +4222,11 @@ export type components = {
       endedAt: null | string
       /** Format: int64 */
       version: number | string
+      reservedPalletStationId?: null | string
+      /** Format: int32 */
+      targetBoxSequence?: null | number | string
+      pickStationBlockDetail?: null | string
+      pickStationBlockReason?: null | string
     }
     BomAddItemPayload: {
       /** Format: uuid */
@@ -4463,13 +4459,14 @@ export type components = {
       /** Format: double */
       r: number | string
       notes?: null | string
-      frameKind?: components['schemas']['PickFrameKind']
+      /** @enum {unknown} */
+      frameKind?: 'LegacyTeachPoint' | 'LocatingFaces' | null
       /** Format: double */
-      inwardUDeg?: null | number
+      inwardUDeg?: null | number | string
       /** Format: double */
-      inwardVDeg?: null | number
+      inwardVDeg?: null | number | string
       /** Format: double */
-      approachRDeg?: null | number
+      approachRDeg?: null | number | string
       entrySwapLengthWidth?: null | boolean
     }
     CalibrationSnapshotResponse: {
@@ -5888,7 +5885,10 @@ export type components = {
        */
       decimals: number | string
     }
-    /** @enum {string} */
+    /**
+     * @default LegacyTeachPoint
+     * @enum {unknown}
+     */
     PickFrameKind: 'LegacyTeachPoint' | 'LocatingFaces'
     PickPointCalibrationResponse: {
       area: string
@@ -5908,11 +5908,11 @@ export type components = {
       notes: null | string
       frameKind?: components['schemas']['PickFrameKind']
       /** Format: double */
-      inwardUDeg?: null | number
+      inwardUDeg?: null | number | string
       /** Format: double */
-      inwardVDeg?: null | number
+      inwardVDeg?: null | number | string
       /** Format: double */
-      approachRDeg?: null | number
+      approachRDeg?: null | number | string
       entrySwapLengthWidth?: null | boolean
     }
     ProblemDetails: {
@@ -6167,6 +6167,13 @@ export type components = {
       contentHash: null | string
       /** Format: date-time */
       updatedAt: string
+    }
+    RecollectPickArrivalPayload: {
+      barcode: string
+      /** @enum {unknown} */
+      area: 'Upper' | 'Lower' | 'Manual'
+      /** @default false */
+      physicalBoxConfirmed: boolean
     }
     RecoveryCasePageResponse: {
       items: components['schemas']['RecoveryCaseResponse'][]
@@ -6712,15 +6719,16 @@ export type BarcodeLabelResponse = {
   routedAt: string | null
   blockedReason: null | LabelBlockReason
   blockDetail: string | null
-  reservedPalletStationId: string | null
-  targetBoxSequence: number | null
-  pickStationBlockDetail: string | null
   createdBy: string | null
   createdAt: string
   identifiedAt: string | null
   updatedAt: string
   endedAt: string | null
   version: number | string
+  reservedPalletStationId?: string | null
+  targetBoxSequence?: number | string | null
+  pickStationBlockDetail?: string | null
+  pickStationBlockReason?: string | null
 }
 
 export type BomAddItemPayload = {
@@ -6896,10 +6904,10 @@ export type CalibrationSavePayload = {
   z: number | string
   r: number | string
   notes?: string | null
-  frameKind?: PickFrameKind
-  inwardUDeg?: number | null
-  inwardVDeg?: number | null
-  approachRDeg?: number | null
+  frameKind?: 'LegacyTeachPoint' | 'LocatingFaces' | null
+  inwardUDeg?: number | string | null
+  inwardVDeg?: number | string | null
+  approachRDeg?: number | string | null
   entrySwapLengthWidth?: boolean | null
 }
 
@@ -8066,9 +8074,9 @@ export type PickPointCalibrationResponse = {
   updatedBy: string | null
   notes: string | null
   frameKind?: PickFrameKind
-  inwardUDeg?: number | null
-  inwardVDeg?: number | null
-  approachRDeg?: number | null
+  inwardUDeg?: number | string | null
+  inwardVDeg?: number | string | null
+  approachRDeg?: number | string | null
   entrySwapLengthWidth?: boolean | null
 }
 
@@ -8272,6 +8280,12 @@ export type RecipeVersionSummaryResponse = {
   productionEligibility: ProductionEligibilityResponse
   contentHash: string | null
   updatedAt: string
+}
+
+export type RecollectPickArrivalPayload = {
+  barcode: string
+  area: 'Upper' | 'Lower' | 'Manual'
+  physicalBoxConfirmed?: boolean
 }
 
 export type RecoveryCasePageResponse = {

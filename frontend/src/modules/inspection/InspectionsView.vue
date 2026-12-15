@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
+import { ApplicationError } from '@/api/http-client'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
+import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import WeightResultCell from '@/components/WeightResultCell.vue'
 import type { BarcodeLabel, LabelBlockReason, LinePassStage, PalletRoute } from '@/contracts/production'
+import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { createUuid } from '@/utils/uuid'
+import { reconcileCommand } from '@/utils/command-reconcile'
 
 const services = useServices()
 const runtime = useRuntimeStore()
@@ -17,6 +23,24 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const stageFilter = ref<LinePassStage | ''>('')
 let requestGeneration = 0
+
+const recollectTarget = ref<BarcodeLabel | null>(null)
+const recollectConfirmed = ref(false)
+const recollectError = ref<string | null>(null)
+const recollectSubmitting = ref(false)
+const recollectGate = useCommandGate('Inspection.RecollectPickArrival', { targetStateEvidence: true })
+let recollectGeneration = 0
+
+const recollectBlockedReason = computed(() => {
+  if (!recollectTarget.value) return null
+  if (!recollectGate.value.allowed) {
+    return recollectGate.value.disabledReason ?? '当前状态不允许重新采集抓取位数据。'
+  }
+  if (!recollectConfirmed.value) {
+    return '请先核对现场纸箱实物与标签并勾选确认。'
+  }
+  return null
+})
 
 const INACTIVE_STAGES: readonly LinePassStage[] = [
   'Weighed',
@@ -33,6 +57,7 @@ const activeCount = computed(
 onMounted(() => void loadFlows())
 onBeforeUnmount(() => {
   requestGeneration += 1
+  recollectGeneration += 1
 })
 watch(
   () => runtime.labelProjectionRevision,
@@ -112,6 +137,61 @@ const blockedLabels: Record<LabelBlockReason, string> = {
   PlaceFailed: '放箱失败',
 }
 
+function openRecollect(flow: BarcodeLabel): void {
+  recollectTarget.value = flow
+  recollectConfirmed.value = false
+  recollectError.value = null
+}
+
+function closeRecollect(): void {
+  recollectTarget.value = null
+  recollectConfirmed.value = false
+  recollectError.value = null
+}
+
+async function submitRecollect(reason: string): Promise<void> {
+  const target = recollectTarget.value
+  if (!target || !target.route || (target.route !== 'Upper' && target.route !== 'Lower')) return
+  recollectSubmitting.value = true
+  recollectError.value = null
+  const generation = ++recollectGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Inspection.RecollectPickArrival',
+      {
+        commandId: createUuid(),
+        reason,
+        clientTimestamp: new Date().toISOString(),
+        payload: {
+          barcode: target.barcode,
+          area: target.route,
+          physicalBoxConfirmed: recollectConfirmed.value,
+        },
+      },
+      { targetStateEvidence: true },
+    )
+    const status = await reconcileCommand(services, receipt.commandId, {
+      isCurrent: () => generation === recollectGeneration,
+    })
+    if (status.state !== 'Completed') {
+      recollectError.value =
+        status.failureDetail?.trim() || '重新采集当前到位数据未成功，请核对现场状态后重试。'
+      return
+    }
+    closeRecollect()
+    await loadFlows()
+  } catch (cause) {
+    if (generation !== recollectGeneration) return
+    recollectError.value =
+      cause instanceof ApplicationError && cause.problem.detail
+        ? cause.problem.detail
+        : '重新采集当前到位数据失败，请检查设备通信与现场状态后重试。'
+  } finally {
+    if (generation === recollectGeneration) recollectSubmitting.value = false
+  }
+}
+
 function weightText(flow: BarcodeLabel): string {
   return flow.weightKg === null ? '—' : `${String(flow.weightKg)} kg`
 }
@@ -160,6 +240,7 @@ function weightText(flow: BarcodeLabel): string {
               <th>目标箱位</th>
               <th>阻断原因</th>
               <th>更新时间</th>
+              <th>处置</th>
             </tr>
           </thead>
           <tbody>
@@ -183,9 +264,21 @@ function weightText(flow: BarcodeLabel): string {
                 </span>
               </td>
               <td class="mono">{{ flow.updatedAt }}</td>
+              <td>
+                <IndustrialButton
+                  v-if="
+                    flow.pickStationBlockReason === 'PickArrivalIdentityConflict' &&
+                    (flow.route === 'Upper' || flow.route === 'Lower')
+                  "
+                  variant="ghost"
+                  @click="openRecollect(flow)"
+                >
+                  重新采集当前到位数据…
+                </IndustrialButton>
+              </td>
             </tr>
             <tr v-if="!loading && flows.length === 0">
-              <td colspan="9" class="empty-state">尚无单箱流程</td>
+              <td colspan="10" class="empty-state">尚无单箱流程</td>
             </tr>
           </tbody>
         </table>
@@ -209,6 +302,29 @@ function weightText(flow: BarcodeLabel): string {
         />
       </footer>
     </section>
+    <HighRiskConfirmDialog
+      :open="recollectTarget !== null"
+      title="重新采集抓取位当前到位数据"
+      :target="
+        recollectTarget
+          ? `${recollectTarget.barcode}（${recollectTarget.route === 'Lower' ? '下层抓取位（3032）' : '上层抓取位（3028）'}）`
+          : ''
+      "
+      current-state="抓取位身份冲突阻断"
+      impact="系统将重新读取当前抓取位条码、毛净重、箱规与品质字段，建立新的到位周期并关闭原阻断周期，随后向输送线写回数据接收确认。"
+      requires-reason
+      requires-reauthentication
+      :extra-blocked-reason="recollectBlockedReason"
+      :external-error="recollectError"
+      :external-busy="recollectSubmitting"
+      @close="closeRecollect"
+      @confirm="submitRecollect"
+    >
+      <label class="recollect-confirm">
+        <input v-model="recollectConfirmed" type="checkbox" />
+        <span>我已核对现场实物纸箱、标签与过站记录，确认重新采集当前抓取位数据。</span>
+      </label>
+    </HighRiskConfirmDialog>
   </div>
 </template>
 
@@ -288,5 +404,13 @@ function weightText(flow: BarcodeLabel): string {
   flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
+}
+
+.recollect-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.85rem;
 }
 </style>

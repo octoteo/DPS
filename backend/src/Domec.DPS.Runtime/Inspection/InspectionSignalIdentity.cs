@@ -23,6 +23,8 @@ internal static class InspectionSignalIdentity
                 : null,
             // 同一周期的重试需要与首次不同的身份，否则机械手忙碌后的重试会被去重丢弃。
             intent.RetryAttempt,
+            // 同一周期内多次取料握手轮次必须区分，否则请求撤销后重新升高会被去重丢弃。
+            intent.RequestRound,
         });
         if (intent.RetryAttempt is > 0 && intent.ObservedAt is { } observedAt)
         {
@@ -39,6 +41,11 @@ internal static class InspectionSignalIdentity
         if (intent.PlaceTaskId is { } placeTaskId)
         {
             identity = [..identity, ..placeTaskId.ToByteArray()];
+        }
+        // 人工确认重采的新周期与被替换旧周期区分，避免重复通知命中历史信号。
+        if (intent.SupersedesCycleId is { } supersedesCycleId)
+        {
+            identity = [..identity, ..supersedesCycleId.ToByteArray()];
         }
         return new Guid(SHA256.HashData(identity).AsSpan(0, 16));
     }

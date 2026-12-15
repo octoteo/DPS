@@ -146,6 +146,7 @@ function boxFlow(overrides: Partial<BarcodeLabel>): BarcodeLabel {
     reservedPalletStationId: null,
     targetBoxSequence: null,
     pickStationBlockDetail: null,
+    pickStationBlockReason: null,
     identifiedAt: timestamp,
     updatedAt: timestamp,
     endedAt: null,

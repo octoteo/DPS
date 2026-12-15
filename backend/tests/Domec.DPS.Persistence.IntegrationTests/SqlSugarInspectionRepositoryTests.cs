@@ -13,6 +13,7 @@ using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Domec.DPS.Persistence.SqlSugar.Production;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SqlSugar;
 
 namespace Domec.DPS.Persistence.IntegrationTests;
 
@@ -1151,5 +1152,242 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         // 整批回滚：同批传入的安全条码也不得被部分删除
         Assert.NotNull(await repository.FindBarcodeLabelAsync(safeLabel.Id, CancellationToken.None));
         Assert.NotNull(await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// 同一到位周期在首次取料请求撤销时已成功复位，随后重新取料、完成并再次撤销：
+    /// 最终复位仍处于未派发时，重启对账必须按「本次取料完成之后」的记录判定，
+    /// 不得被早期的成功复位记录掩盖。
+    /// </summary>
+    [Fact]
+    public async Task ArrivalResetState_EarlierSuccessBeforePickCompletionDoesNotHideFinalNotDispatched()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 2, 0, 10, TimeSpan.Zero);
+
+        // 第一次取料请求撤销：在取料完成事实之前已成功复位。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: null,
+            createdAt: pickDoneAt.AddSeconds(-30), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+        // 最终复位：确定性预派发拒绝（未派发），outbox outcome 为空，仅派发日志记录 NotDispatched。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(2), state: "Completed", outcome: null,
+            attempt: 1, journalOutcome: "NotDispatched");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.NotDispatched, state);
+    }
+
+    [Fact]
+    public async Task ArrivalResetState_AnchorsByCreatedAtWhenHistoricalPayloadHasNoPickDoneAt()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 2, 0, 10, TimeSpan.Zero);
+
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: null,
+            createdAt: pickDoneAt.AddSeconds(-30), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+        // 历史记录没有 pickDoneAt 锚点：按 created_at 归属到本次取料完成之后。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: null,
+            createdAt: pickDoneAt.AddSeconds(2), state: "Completed", outcome: null,
+            attempt: 1, journalOutcome: "NotDispatched");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.NotDispatched, state);
+    }
+
+    [Theory]
+    [InlineData("ProtocolRejected", null, ArrivalHandshakeResetState.Failed)]
+    [InlineData("RemoteRejected", null, ArrivalHandshakeResetState.Failed)]
+    [InlineData("RemoteFailed", null, ArrivalHandshakeResetState.Failed)]
+    [InlineData(null, "RemoteFailed", ArrivalHandshakeResetState.Failed)]
+    [InlineData("DispatchedButUnknown", null, ArrivalHandshakeResetState.Unknown)]
+    [InlineData(null, "DispatchedButUnknown", ArrivalHandshakeResetState.Unknown)]
+    [InlineData("Succeeded", null, ArrivalHandshakeResetState.Succeeded)]
+    public async Task ArrivalResetState_ClassifiesFinalPhysicalOutcome(
+        string? outcome,
+        string? journalOutcome,
+        ArrivalHandshakeResetState expected)
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 3, 0, 0, TimeSpan.Zero);
+
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(2), state: "Completed", outcome: outcome,
+            attempt: 1, journalOutcome: journalOutcome ?? outcome);
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(expected, state);
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Dispatching")]
+    public async Task ArrivalResetState_TreatsPendingOrDispatchingAsInFlight(string outboxState)
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 4, 0, 0, TimeSpan.Zero);
+
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(2), state: outboxState, outcome: null,
+            attempt: outboxState == "Dispatching" ? 1 : 0, journalOutcome: null);
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.InFlight, state);
+    }
+
+    [Fact]
+    public async Task ArrivalResetState_LatestRecordAfterPickCompletionWinsAndScopeIsIsolated()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 5, 0, 0, TimeSpan.Zero);
+
+        // 取料完成之后的 DataReady 复位成功与本轮 PickRequest 复位无关。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(1), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded", scope: "DataReady");
+        // 第一次补偿失败，随后补偿成功：最近一条记录为成功，不得重复补偿。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(2), state: "Completed", outcome: "RemoteFailed",
+            attempt: 1, journalOutcome: "RemoteFailed");
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(7), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.Succeeded, state);
+    }
+
+    [Fact]
+    public async Task ArrivalResetState_WithNoRecordAfterPickCompletionIsNotDispatched()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 6, 0, 0, TimeSpan.Zero);
+
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: null,
+            createdAt: pickDoneAt.AddSeconds(-5), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.NotDispatched, state);
+    }
+
+    [Fact]
+    public async Task ArrivalResetState_PayloadPickDoneAtIsAuthoritativeOverNewerCreatedAt()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero);
+
+        // payload 自带的取料完成时刻与本次不同：即使 created_at 更新，也不属于本次取料完成后的复位。
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: pickDoneAt.AddSeconds(-30).ToString("O"),
+            createdAt: pickDoneAt.AddSeconds(5), state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.NotDispatched, state);
+    }
+
+    [Fact]
+    public async Task ArrivalResetState_HistoricalRecordAtExactPickCompletionTickIsIncluded()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var database = _provider.GetRequiredService<ISqlSugarClient>();
+        var cycleId = Guid.NewGuid();
+        var pickDoneAt = new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
+
+        InsertArrivalResetEffect(database, cycleId, pickDoneAt: null,
+            createdAt: pickDoneAt, state: "Completed", outcome: "Succeeded",
+            attempt: 1, journalOutcome: "Succeeded");
+
+        var state = await repository.GetArrivalHandshakeResetStateAsync(
+            cycleId, pickDoneAt, "PickRequest", CancellationToken.None);
+
+        Assert.Equal(ArrivalHandshakeResetState.Succeeded, state);
+    }
+
+    private static void InsertArrivalResetEffect(
+        ISqlSugarClient database,
+        Guid cycleId,
+        string? pickDoneAt,
+        DateTimeOffset createdAt,
+        string state,
+        string? outcome,
+        int attempt,
+        string? journalOutcome,
+        string scope = "PickRequest")
+    {
+        var effectId = Guid.NewGuid().ToString("D");
+        var payload = pickDoneAt is null
+            ? JsonSerializer.Serialize(new { cycleId, scope })
+            : JsonSerializer.Serialize(new { cycleId, scope, pickDoneAt });
+        database.Ado.ExecuteCommand(
+            """
+            INSERT INTO device_outbox
+                (effect_id, command_id, intent_id, device_id, operation_key, payload_json,
+                 idempotency_key, state, attempt_count, current_dispatch_id, outcome,
+                 created_at, updated_at, completed_at)
+            VALUES
+                (@effectId, @commandId, @intentId, 'CONVEYOR-01',
+                 'Conveyor.V1:Operation.StationArrivalHandshakeReset', @payload,
+                 @idempotencyKey, @state, @attempt, NULL, @outcome,
+                 @createdAt, @createdAt, @completedAt);
+            """,
+            new SugarParameter("@effectId", effectId),
+            new SugarParameter("@commandId", Guid.NewGuid().ToString("D")),
+            new SugarParameter("@intentId", Guid.NewGuid().ToString("D")),
+            new SugarParameter("@payload", payload),
+            new SugarParameter("@idempotencyKey", Guid.NewGuid().ToString("D")),
+            new SugarParameter("@state", state),
+            new SugarParameter("@attempt", attempt),
+            new SugarParameter("@outcome", (object?)outcome ?? DBNull.Value),
+            new SugarParameter("@createdAt", createdAt.ToString("O")),
+            new SugarParameter("@completedAt",
+                state == "Completed" ? createdAt.AddSeconds(1).ToString("O") : DBNull.Value));
+        if (attempt >= 1 && journalOutcome is not null)
+        {
+            database.Ado.ExecuteCommand(
+                """
+                INSERT INTO device_dispatch_journal
+                    (dispatch_id, effect_id, command_id, attempt, server_epoch,
+                     started_at, completed_at, outcome, protocol_code, detail)
+                SELECT @dispatchId, effect_id, command_id, @attempt, 'test-epoch',
+                       @startedAt, @completedAt, @outcome, NULL, NULL
+                FROM device_outbox WHERE effect_id = @effectId;
+                """,
+                new SugarParameter("@dispatchId", Guid.NewGuid().ToString("D")),
+                new SugarParameter("@effectId", effectId),
+                new SugarParameter("@attempt", attempt),
+                new SugarParameter("@startedAt", createdAt.ToString("O")),
+                new SugarParameter("@completedAt", createdAt.AddSeconds(1).ToString("O")),
+                new SugarParameter("@outcome", journalOutcome));
+        }
     }
 }

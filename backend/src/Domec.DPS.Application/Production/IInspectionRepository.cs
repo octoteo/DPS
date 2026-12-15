@@ -95,6 +95,27 @@ public interface IConveyorCheckpointReader
 public sealed record ConveyorCheckpoint(string Point, bool High, Guid? CycleId);
 
 /// <summary>
+/// 到位周期握手复位记录的状态分类（用于重启补偿决策）。
+/// </summary>
+public enum ArrivalHandshakeResetState
+{
+    /// <summary>从未派发、被重启隔离或确定性预派发拒绝：允许重新生成幂等复位。</summary>
+    NotDispatched = 0,
+
+    /// <summary>仍在待派发或派发中：等待原命令收尾或重启隔离，不重复生成。</summary>
+    InFlight = 1,
+
+    /// <summary>物理写入已成功：禁止重放，避免清除下一箱输出。</summary>
+    Succeeded = 2,
+
+    /// <summary>协议/远端明确失败：不等于成功，允许在归属复核通过后补偿。</summary>
+    Failed = 3,
+
+    /// <summary>派发结果未知：仅在严格证明仍属于原箱且无新周期时允许补偿。</summary>
+    Unknown = 4,
+}
+
+/// <summary>
 /// 条码标签与 S1/S2 产线过站仓储端口。
 /// </summary>
 public interface IInspectionRepository
@@ -266,15 +287,16 @@ public interface IInspectionRepository
         ValueTask.FromResult<ConveyorArrivalCycle?>(null);
 
     /// <summary>
-    /// 该到位周期的抓取位握手复位（PickRequest 范围）是否已成功派发过。
-    /// <para>
-    /// 用于区分「业务已结案」与「物理输出已复位」两个事实：周期在结案后、复位写入前
-    /// 重启时，库中已是 Closed 但 PLC 的 PickDone 可能仍为高。只有确认复位从未成功派发，
-    /// 重启对账才可以为该已结案周期重新生成复位；已派发过的不得重放，避免影响下一箱。
-    /// </para>
+    /// 到位周期握手复位记录（指定 scope 与本次取料完成事实之后）的最近结果分类。
+    /// 同一到位周期可能发生多次取料请求与复位；查询必须锚定 <paramref name="pickDoneAt"/> 之后的记录，
+    /// 并区分成功、未派发、派发中、明确失败与结果未知，避免早期成功记录掩盖最终复位失败。
     /// </summary>
-    ValueTask<bool> HasArrivalHandshakeResetDispatchedAsync(
-        Guid cycleId, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+    ValueTask<ArrivalHandshakeResetState> GetArrivalHandshakeResetStateAsync(
+        Guid cycleId,
+        DateTimeOffset? pickDoneAt,
+        string scope,
+        CancellationToken cancellationToken) =>
+        ValueTask.FromResult(ArrivalHandshakeResetState.Succeeded);
 
     /// <summary>
     /// 标记抓取位通道已释放（输送线回写与机械手请求复位均已确认）。

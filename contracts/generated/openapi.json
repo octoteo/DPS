@@ -6,7 +6,7 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:15189/"
+      "url": "http://localhost/"
     }
   ],
   "paths": {
@@ -3893,9 +3893,6 @@
           "routedAt",
           "blockedReason",
           "blockDetail",
-          "reservedPalletStationId",
-          "targetBoxSequence",
-          "pickStationBlockDetail",
           "createdBy",
           "createdAt",
           "identifiedAt",
@@ -4108,28 +4105,6 @@
               "string"
             ]
           },
-          "reservedPalletStationId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "S2 扫码时分配的具体托盘工位；取料后到放料前的改派以事件留痕。"
-          },
-          "targetBoxSequence": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int32",
-            "description": "放料进行时的目标箱位序号（1 起）；尚未锁定箱位时为 null。"
-          },
-          "pickStationBlockDetail": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "抓取位侧当前阻断与处置指引（如缺定位面标定）。"
-          },
           "createdBy": {
             "type": [
               "null",
@@ -4165,6 +4140,33 @@
               "string"
             ],
             "format": "int64"
+          },
+          "reservedPalletStationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetBoxSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pickStationBlockDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pickStationBlockReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5054,26 +5056,36 @@
             ]
           },
           "frameKind": {
-            "$ref": "#/components/schemas/PickFrameKind"
+            "enum": [
+              "LegacyTeachPoint",
+              "LocatingFaces",
+              null
+            ]
           },
           "inwardUDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
           "inwardVDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
           "approachRDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
@@ -10674,7 +10686,7 @@
           "LegacyTeachPoint",
           "LocatingFaces"
         ],
-        "type": "string"
+        "default": "LegacyTeachPoint"
       },
       "PickPointCalibrationResponse": {
         "required": [
@@ -10753,23 +10765,29 @@
             "$ref": "#/components/schemas/PickFrameKind"
           },
           "inwardUDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
           "inwardVDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
           "approachRDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number"
+              "number",
+              "string"
             ],
             "format": "double"
           },
@@ -11836,6 +11854,29 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "RecollectPickArrivalPayload": {
+        "required": [
+          "barcode",
+          "area"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "area": {
+            "enum": [
+              "Upper",
+              "Lower",
+              "Manual"
+            ]
+          },
+          "physicalBoxConfirmed": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -13696,6 +13737,7 @@
     "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
     "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
+    "Inspection.RecollectPickArrival": "#/components/schemas/RecollectPickArrivalPayload",
     "User.Disable": "#/components/schemas/UserDisablePayload",
     "Alarm.Acknowledge": "#/components/schemas/AlarmAcknowledgePayload",
     "Alarm.Reset": "#/components/schemas/AlarmResetPayload",

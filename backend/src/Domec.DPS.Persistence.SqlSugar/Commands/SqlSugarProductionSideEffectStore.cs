@@ -85,6 +85,7 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
         "PlcHandshake.V1:Operation.WritePickTask", "PlcHandshake.V1:Operation.WritePlaceTask",
         "Conveyor.V1:Operation.StationPickDoneWriteback", "Conveyor.V1:Operation.PickChannelAdmission",
         "Conveyor.V1:Operation.StationArrivalDataAck", "Conveyor.V1:Operation.StationArrivalHandshakeReset",
+        "Conveyor.V1:Operation.RecollectPickArrival",
     ];
 
     public ValueTask<DeviceSideEffectDispatch?> TryClaimStalePalletizerAsync(

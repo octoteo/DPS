@@ -997,6 +997,7 @@ export const BarcodeLabelSchema = z
     reservedPalletStationId: z.string().nullable(),
     targetBoxSequence: z.number().int().positive().nullable(),
     pickStationBlockDetail: z.string().nullable(),
+    pickStationBlockReason: z.string().nullable(),
     createdBy: z.string().nullable(),
     createdAt: timestamp,
     identifiedAt: timestamp.nullable(),
