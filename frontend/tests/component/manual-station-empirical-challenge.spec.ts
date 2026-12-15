@@ -684,6 +684,9 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
         }),
         expect.anything(),
       )
+      // 卸载组件以清理 500ms 遥测轮询定时器，避免测试环境销毁后
+      // 自动恢复的 mock 返回 undefined 触发未处理异常。
+      wrapper.unmount()
     })
   })
 
