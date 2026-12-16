@@ -107,10 +107,9 @@ public static class PalletStationIndexMap
         Stations[GetIndex(stationId) - 1].GreenLight;
 
     /// <summary>
-    /// 获取工位对应的 PLC 垛状态元素。下标 1~10 为 A101~A110，11~20 为 B101~B110。
+    /// 获取 PLC 垛状态整组数组。数组长度 21，下标 0 保留，1~10 为 A101~A110，11~20 为 B101~B110。
     /// </summary>
-    public static DevicePoint<bool> GetPalletStatusPoint(string stationId) =>
-        PalletizerRobotProfile.HostPalletStatus.Get(GetIndex(stationId));
+    public static DevicePoint<bool[]> GetPalletStatusesPoint() => PalletizerRobotProfile.Host.PalletStatuses;
 
     /// <summary>
     /// 获取工位对应的现场确认按钮点位。

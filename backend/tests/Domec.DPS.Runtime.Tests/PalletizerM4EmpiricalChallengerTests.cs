@@ -233,7 +233,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
             // 点位映射均非空且合法
             Assert.NotNull(PalletStationIndexMap.GetButtonGreenLightPoint(stationId));
-            Assert.NotNull(PalletStationIndexMap.GetPalletStatusPoint(stationId));
+            Assert.NotNull(PalletStationIndexMap.GetPalletStatusesPoint());
             Assert.NotNull(PalletStationIndexMap.GetConfirmButtonPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetClearPalletPoint(stationId));
         }
@@ -249,7 +249,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
             Assert.Equal(stationId, PalletStationIndexMap.GetStationId(i));
 
             Assert.NotNull(PalletStationIndexMap.GetButtonGreenLightPoint(stationId));
-            Assert.NotNull(PalletStationIndexMap.GetPalletStatusPoint(stationId));
+            Assert.NotNull(PalletStationIndexMap.GetPalletStatusesPoint());
             Assert.NotNull(PalletStationIndexMap.GetConfirmButtonPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetClearPalletPoint(stationId));
         }

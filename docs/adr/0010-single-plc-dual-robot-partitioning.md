@@ -29,7 +29,7 @@ flowchart TD
     subgraph 点位正交映射 [点位正交划分 (Point Partitioning)]
         P_A["A区专属测点 (238点)<br/>Task.A.*, IO.A.*, Motion.X1/Y1/Z1/R1.*, Manual.A.*"]
         P_B["B区专属测点 (238点)<br/>Task.B.*, IO.B.*, Motion.X2/Y2/Z2/R2.*, Manual.B.*"]
-        P_Pub["公共共享测点 (37点)<br/>Watchdog.*, PalletStation.*, 20个垛状态只读元素, Status.*"]
+        P_Pub["公共共享测点 (18点)<br/>Watchdog.*, PalletStation.*, Status.*"]
     end
 
     PLC <==>|OPC UA 协议交互| Conn
@@ -100,7 +100,7 @@ pie title 全量 494 测点归属分布
    - 归属：严格仅绑定至 `ROBOT-02`。
 3. **公共共享点位（18 个）**：
    - 包含：`Watchdog.Heartbeat`（上位机在线状态）、`PalletStation.*`（6 个 1~20 垛台矩阵数组点位）、`Status.Online` / `Status.RunState`、`Position.ActualX/Y/Z/R` 以及 `Pallet.Current*` 等共 18 个点位；
-   - 归属：两台逻辑设备均包含该部分点位（各绑定 238 + 37 = 275 点），实现全局状态同步。其中 `Host.PalletStatus.01..20` 是 PLC 维护的垛状态元素，DPS 只读且不得覆盖写入。
+   - 归属：两台逻辑设备均包含该部分点位（各绑定 238 + 18 = 256 点），实现全局状态同步。其中 `PalletStation.Statuses` 是 PLC 维护的整组垛状态数组（长度 21，下标 1～20 对应工位），DPS 只读且不得覆盖写入。
 
 ### 4. 绑定编译器正交专属豁免（Area-Exclusive Exemption）
 

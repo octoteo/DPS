@@ -231,9 +231,12 @@ internal sealed class PalletConfirmClearedGateEvidenceProvider(
                 ? options.Value.RobotDeviceId : options.Value.Robot2DeviceId;
             try
             {
-                var value = await deviceIo.ReadAsync(new DeviceId(deviceId), PalletStationIndexMap.GetPalletStatusPoint(station.Id),
+                var value = await deviceIo.ReadAsync(new DeviceId(deviceId), PalletStationIndexMap.GetPalletStatusesPoint(),
                     new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
-                if (value is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: false })
+                if (value is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh } &&
+                    value.Value is { Length: > 0 } statuses &&
+                    statuses.Length > index &&
+                    !statuses[index])
                     return CommandTargetGateEvidence.NotRequired;
             }
             catch (Exception exception) when (exception is DeviceCommandNotDispatchedException or TimeoutException)

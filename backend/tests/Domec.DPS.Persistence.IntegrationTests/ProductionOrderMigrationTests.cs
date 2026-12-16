@@ -223,7 +223,7 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
         var migrator = afterProvider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
         await migrator.ValidateAsync(CancellationToken.None);
-        Assert.Equal("0058", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0059", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         await using var read = new SqliteConnection(
             $"Data Source={dbPath};Cache=Private;Mode=ReadOnly;Pooling=False");

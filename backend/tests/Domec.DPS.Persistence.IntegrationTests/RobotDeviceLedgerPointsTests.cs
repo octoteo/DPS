@@ -84,7 +84,7 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             {
                 pointsList.Add(prop.Name);
             }
-            Assert.Equal(275, pointsList.Count);
+            Assert.Equal(256, pointsList.Count);
 
             // 严禁包含任何 B 区专属点位
             Assert.DoesNotContain(pointsList, k => k.Contains(".B.", StringComparison.Ordinal) || k.StartsWith("Manual.B.", StringComparison.Ordinal) || k.Contains(".X2.", StringComparison.Ordinal) || k.Contains(".Y2.", StringComparison.Ordinal) || k.Contains(".Z2.", StringComparison.Ordinal) || k.Contains(".R2.", StringComparison.Ordinal));
@@ -125,7 +125,7 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             {
                 pointsList.Add(prop.Name);
             }
-            Assert.Equal(275, pointsList.Count);
+            Assert.Equal(256, pointsList.Count);
 
             // 严禁包含任何 A 区专属点位
             Assert.DoesNotContain(pointsList, k => k.Contains(".A.", StringComparison.Ordinal) || k.StartsWith("Manual.A.", StringComparison.Ordinal) || k.Contains(".X1.", StringComparison.Ordinal) || k.Contains(".Y1.", StringComparison.Ordinal) || k.Contains(".Z1.", StringComparison.Ordinal) || k.Contains(".R1.", StringComparison.Ordinal));

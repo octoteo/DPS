@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0058";
+    public const string CurrentVersion = "0059";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -2361,6 +2361,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "E90CB29AECFD6415ACE6AAEA14A349C4F59B0D16D953DBCD42FB16AE97208EDA"
             ]),
         new("0058", "Read pallet presence from PLC stack status elements", ReadEmbeddedMigration("0058_pallet_status_readonly_points.sql")),
+        new("0059", "Restore the real PLC pallet status array binding", ReadEmbeddedMigration("0059_restore_pallet_status_array_binding.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

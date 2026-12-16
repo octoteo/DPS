@@ -133,7 +133,7 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     }
 
     /// <summary>
-    /// 执行一次全量回读：读取 20 个垛状态元素，记录现场观察，并仅在允许的状态下提交业务同步命令。
+    /// 执行一次全量回读：读取两组垛状态数组并按 1~20 下标取值，记录现场观察，并仅在允许的状态下提交业务同步命令。
     /// </summary>
     internal async Task SynchronizeOnceAsync(CancellationToken cancellationToken)
     {
@@ -164,6 +164,7 @@ public sealed partial class PalletPresenceObserver : BackgroundService
         var forklift = _provider.GetService<ForkliftOfflineSafetyService>();
 
         var readFailures = 0;
+        var statusArrays = new Dictionary<DeviceId, bool[]?>();
         foreach (var (stationId, deviceId) in _stationDevices)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -185,8 +186,14 @@ public sealed partial class PalletPresenceObserver : BackgroundService
                 continue;
             }
 
-            var sensed = await TryReadPresenceAsync(deviceIo, deviceId, index, cancellationToken)
-                .ConfigureAwait(false);
+            if (!statusArrays.TryGetValue(deviceId, out var statuses))
+            {
+                statuses = await TryReadStatusesAsync(deviceIo, deviceId, cancellationToken)
+                    .ConfigureAwait(false);
+                statusArrays[deviceId] = statuses;
+            }
+
+            bool? sensed = statuses is null ? null : statuses[index];
             _observationStore.Record(stationId, sensed, _timeProvider.GetUtcNow());
             if (sensed is null)
             {
@@ -213,23 +220,25 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     }
 
     /// <summary>
-    /// 读取单个工位的托盘在位信号。<c>null</c> 表示不可采信（通信异常、质量不合格或值缺失）。
+    /// 读取完整垛状态数组。<c>null</c> 表示不可采信（通信异常、质量不合格、失鲜或长度不符）。
     /// </summary>
-    private static async ValueTask<bool?> TryReadPresenceAsync(
+    private static async ValueTask<bool[]?> TryReadStatusesAsync(
         IDeviceIo deviceIo,
         DeviceId deviceId,
-        int index,
         CancellationToken cancellationToken)
     {
         try
         {
-            var point = PalletizerRobotProfile.HostPalletStatus.Get(index);
+            var point = PalletStationIndexMap.GetPalletStatusesPoint();
             var value = await deviceIo
                 .ReadAsync(deviceId, point, PresenceReadOptions, cancellationToken)
                 .ConfigureAwait(false);
 
             // 质量不合格或失鲜等同于「读不到」，既不置位也不清位。
-            return value.Quality == DeviceQuality.Good && value.Freshness == DeviceFreshness.Fresh
+            return value.Quality == DeviceQuality.Good &&
+                   value.Freshness == DeviceFreshness.Fresh &&
+                   value.Value is { Length: var length } &&
+                   length == PalletStationIndexMap.MatrixLength
                 ? value.Value
                 : null;
         }

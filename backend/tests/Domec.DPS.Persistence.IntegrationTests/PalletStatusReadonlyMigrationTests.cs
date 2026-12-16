@@ -9,7 +9,7 @@ namespace Domec.DPS.Persistence.IntegrationTests;
 public sealed class PalletStatusReadonlyMigrationTests
 {
     [Fact]
-    public async Task Migration0058_ReplacesWritableStatusArrayWithTwentyReadonlyElements()
+    public async Task Migration0059_RestoresWholeArrayBindingAfterElementCorrection()
     {
         await using var database = new SqliteConnection("Data Source=:memory:;Cache=Private");
         await database.OpenAsync();
@@ -34,15 +34,8 @@ public sealed class PalletStatusReadonlyMigrationTests
             await setup.ExecuteNonQueryAsync();
         }
 
-        using var stream = typeof(IBusinessDatabaseMigrator).Assembly.GetManifestResourceStream(
-            "Domec.DPS.Persistence.SqlSugar.Migrations.0058_pallet_status_readonly_points.sql")!;
-        using var reader = new StreamReader(stream);
-        var migrationSql = await reader.ReadToEndAsync();
-        await using (var migrate = database.CreateCommand())
-        {
-            migrate.CommandText = migrationSql;
-            await migrate.ExecuteNonQueryAsync();
-        }
+        await ExecuteMigrationAsync(database, "0058_pallet_status_readonly_points.sql");
+        await ExecuteMigrationAsync(database, "0059_restore_pallet_status_array_binding.sql");
 
         await using var verify = database.CreateCommand();
         verify.CommandText =
@@ -59,16 +52,24 @@ public sealed class PalletStatusReadonlyMigrationTests
             Assert.Equal(binding, rows.GetString(1));
             using var document = JsonDocument.Parse(binding);
             var points = document.RootElement.GetProperty("points");
-            Assert.False(points.TryGetProperty("PalletStation.Statuses", out _));
+            var status = points.GetProperty("PalletStation.Statuses");
+            Assert.Equal("ns=3;s=\"上位机读写变量\".\"垛状态\"", status.GetProperty("nodeId").GetString());
             for (var index = 1; index <= 20; index++)
             {
-                var point = points.GetProperty($"Host.PalletStatus.{index:D2}");
-                Assert.Equal(
-                    $"ns=3;s=\"上位机读写变量\".\"垛状态\"[{index}]",
-                    point.GetProperty("nodeId").GetString());
+                Assert.False(points.TryGetProperty($"Host.PalletStatus.{index:D2}", out _));
             }
         }
 
         Assert.Equal(2, robotCount);
+    }
+
+    private static async Task ExecuteMigrationAsync(SqliteConnection database, string fileName)
+    {
+        using var stream = typeof(IBusinessDatabaseMigrator).Assembly.GetManifestResourceStream(
+            $"Domec.DPS.Persistence.SqlSugar.Migrations.{fileName}")!;
+        using var reader = new StreamReader(stream);
+        await using var migrate = database.CreateCommand();
+        migrate.CommandText = await reader.ReadToEndAsync();
+        await migrate.ExecuteNonQueryAsync();
     }
 }
