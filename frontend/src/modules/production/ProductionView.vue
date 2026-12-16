@@ -7,7 +7,6 @@ import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import SearchableSelect from '@/components/SearchableSelect.vue'
-import type { SearchableOption } from '@/components/SearchableSelect.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { Pallet } from '@/contracts/domain'
 import type { OrderableFinishedMaterialResponse } from '@/contracts/bom'
@@ -78,7 +77,7 @@ const orderableLoadError = ref('')
 const orderableLoading = ref(false)
 
 /** 成品下拉选项：展示「编码 · 名称」，副标题列出包装编码与配方，便于现场核对。 */
-const orderableOptions = computed<SearchableOption[]>(() =>
+const orderableOptions = computed(() =>
   orderableMaterials.value.map((item) => ({
     value: item.code,
     label: `${item.code} · ${item.name}`,
