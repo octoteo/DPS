@@ -109,6 +109,30 @@ public sealed class RecipeEngineTests
     }
 
     [Fact]
+    public void Carton_nominal_weight_above_confirmed_29kg_limit_is_blocking()
+    {
+        var definition = Definition(
+            [Pattern("A", Placement(1, 200, 150, BoxRotation.Deg0))],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1)) with
+        {
+            NominalPackedUnitWeightKg = 29.001m,
+        };
+        var constraints = new RecipeSiteConstraints(
+            "vacuum-gripper/v1", ["Front", "Back", "Left", "Right"], 0.75m, 500m, null, 0m, 29m);
+
+        var compilation = RecipeCompiler.Compile(
+            definition, Dependencies(500, 400, 300), constraints, "recipe-rules/1");
+
+        Assert.Contains(compilation.Issues, issue => issue.Code == "CartonNominalWeightExceedsSiteLimit");
+        Assert.True(compilation.HasBlockingIssues);
+        Assert.Contains("29 kg", compilation.Issues.Single(issue => issue.Code == "CartonNominalWeightExceedsSiteLimit").Message);
+
+        var boundary = RecipeCompiler.Compile(
+            definition with { NominalPackedUnitWeightKg = 29m }, Dependencies(500, 400, 300), constraints, "recipe-rules/1");
+        Assert.DoesNotContain(boundary.Issues, issue => issue.Code == "CartonNominalWeightExceedsSiteLimit");
+    }
+
+    [Fact]
     public void Published_version_is_immutable_and_revision_preserves_history()
     {
         var definition = Definition(

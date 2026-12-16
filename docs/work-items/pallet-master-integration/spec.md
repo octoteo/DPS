@@ -16,7 +16,7 @@ canonical: false
 
 ```mermaid
 flowchart LR
-    A["配置文件 1200×1000×2000<br/>1500kg（过时）"] --> B["托盘主数据 1400×1200<br/>码垛限高 2000<br/>3000kg（现场实测）"]
+    A["配置文件 1200×1000×2000<br/>1500kg（过时）"] --> B["托盘主数据 1400×1200×150<br/>码垛限高 2125（不含托盘）<br/>3000kg（现场确认）"]
     C["自由文本成品编码<br/>586 项不可用"] --> D["可搜索下拉 428 项<br/>均满足真实开单链路"]
     E["isPalletPresent 无来源"] --> F["PLC 20 点自动回读"]
     G["开单需分别选托盘与工位"] --> H["工位绑定托盘<br/>选工位即带出"]
@@ -28,7 +28,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | 托盘可用承载区 | `pallets.length_mm` / `width_mm` | 1400 × 1200，非外廓尺寸 |
 | 托盘本体厚度 | `pallets.height_mm` | 150，非码垛限高 |
-| 码垛限高 | `pallets.max_stack_height_mm`（新增） | 2000，托盘 + 全部箱体总高上限 |
+| 码垛限高 | `pallets.max_stack_height_mm`（新增） | 2125，不含托盘的箱体码垛高度上限；含托盘物理高度 2275 |
 | 基准托盘规则 | `PalletBackedRecipeConstraintSource` | 方案 C：全部启用托盘规格必须一致，否则 fail-closed |
 | 工位托盘绑定 | `pallet_stations.pallet_id` | 路线 A，一工位一托盘，UI 隐藏托盘选择 |
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ### 决策 1：`max_stack_height_mm` 独立于 `height_mm`
 
-`height_mm` 表示托盘本体厚度（现场实测 150mm），`max_stack_height_mm` 表示码垛总高上限（2000mm）。二者语义不同，不可合并。
+`height_mm` 表示托盘本体厚度（现场实测 150mm），`max_stack_height_mm` 表示不含托盘的箱体码垛高度上限（最新现场图片确认 2125mm）。二者语义不同，不可合并。
 
 **依据**：`RecipeCompiler.cs:57-58` 的 `NominalPalletLengthMm/WidthMm` 常量与 `PalletSpecificationSnapshot.MaximumHeightMm` 字段表明，配方编译需要的是「可用面积 + 总高上限 + 载重」，而非托盘厚度。
 
@@ -163,7 +163,7 @@ flowchart TD
 
 | 编号 | 条件 | 验证方式 | 状态 |
 | :--- | :--- | :--- | :--- |
-| AC-1 | `pallets.max_stack_height_mm` 存在且 20 条均为 2000 | SQL 查询 | PASS |
+| AC-1 | `pallets.max_stack_height_mm` 存在，启用托盘按最新现场基准为 2125 | SQL 查询 | PASS |
 | AC-2 | 工位表仅 20 条（`P01` 已删） | SQL 查询 | PASS |
 | AC-3 | 20 个工位 `pallet_id` 均非空且对应托盘存在 | SQL 关联查询 | PASS |
 | AC-4 | 12 个配方 `eligibility_status` 不再因 SITE-009 为 `NotEvaluated` | 重启后端后查询配方接口 | BLOCKED（接口 401，未猜测凭据；方案 C 规则已由 `PalletBackedRecipeConstraintSourceTests` 10 项直接实例化真实类型覆盖） |
@@ -204,5 +204,5 @@ flowchart TD
 | 托盘可用承载区 1400×1200 | 已由用户确认 |
 | 托盘本体厚度 150mm | 已现场实测 |
 | 托盘最大载重 3000kg | 已由用户给定 |
-| 码垛限高 2000mm | 已由用户确认沿用原配置值 |
+| 码垛限高 2125mm（不含托盘） | 2026-12-16 由现场包装规格图片确认，替代旧 2000mm |
 | PLC 20 点托盘感应 | 已由用户确认真实接线 |

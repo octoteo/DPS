@@ -117,6 +117,7 @@ $prodConfig = @{
             MinimumBoxGapMm = 0
             MinimumSupportRatio = 0.75
             MaximumCenterOfMassOffsetMm = 500
+            MaximumCartonWeightKg = 29
         }
     }
 }

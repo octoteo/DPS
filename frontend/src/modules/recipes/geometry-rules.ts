@@ -71,11 +71,14 @@ export const DEFAULT_PALLET: PalletDimensions = {
   width: 1200,
 }
 
-// 标准工业托盘安全高度上限 (mm)
-export const MAX_SAFE_STACK_HEIGHT_MM = 2000
+// 现场确认的箱体码垛高度上限 (mm)，不含 150mm 托盘本体。
+export const MAX_SAFE_STACK_HEIGHT_MM = 2125
 
-// 标准工业木托盘额定载荷上限 (kg)
-export const MAX_SAFE_PALLET_PAYLOAD_KG = 1500
+// 现场确认的托盘额定载荷上限 (kg)
+export const MAX_SAFE_PALLET_PAYLOAD_KG = 3000
+
+// 现场确认的产品单箱最大重量 (kg)
+export const MAX_CARTON_WEIGHT_KG = 29
 
 /**
  * 动态工艺基准与容差配置
@@ -84,6 +87,7 @@ export interface ProcessBenchmarkConfig {
   pallet: PalletDimensions
   maxStackHeightMm?: number | undefined
   maxPayloadKg?: number | undefined
+  maxCartonWeightKg?: number | undefined
   overhangToleranceMm?: number | undefined
   boxGapMm?: number | undefined
   enforceLabelOutward?: boolean | undefined
@@ -94,6 +98,7 @@ export const DEFAULT_PROCESS_BENCHMARK: ProcessBenchmarkConfig = {
   pallet: DEFAULT_PALLET,
   maxStackHeightMm: MAX_SAFE_STACK_HEIGHT_MM,
   maxPayloadKg: MAX_SAFE_PALLET_PAYLOAD_KG,
+  maxCartonWeightKg: MAX_CARTON_WEIGHT_KG,
   overhangToleranceMm: 0,
   boxGapMm: 0,
   enforceLabelOutward: true,
@@ -334,6 +339,7 @@ export function validateLayerGeometry(
           pallet: palletOrBenchmark,
           maxStackHeightMm: MAX_SAFE_STACK_HEIGHT_MM,
           maxPayloadKg: MAX_SAFE_PALLET_PAYLOAD_KG,
+          maxCartonWeightKg: MAX_CARTON_WEIGHT_KG,
           overhangToleranceMm: 0,
           boxGapMm: 0,
           enforceLabelOutward: true,

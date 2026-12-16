@@ -25,6 +25,7 @@ export interface RecipeTemplateItem {
   patternType: string
   tags: string[]
   category: 'baseline'
+  deprecated?: boolean
   layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
   finishedMaterialCode: string
   packagingMaterialCode: string
@@ -43,6 +44,7 @@ interface TemplateDefinition {
   patternType: string
   tags: string[]
   category: 'baseline'
+  deprecated?: boolean
   finishedMaterialCode: string
   packagingMaterialCode: string
   layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
@@ -111,6 +113,7 @@ const definitions: TemplateDefinition[] = [
     patternType: '奇偶交替 / 错缝互锁',
     tags: ['54箱/垛', '6层', 'A/B互锁', '标签朝外'],
     category: 'baseline',
+    deprecated: true,
     finishedMaterialCode: 'FG-LINE',
     packagingMaterialCode: '5100000539',
     layerRuleKind: 'Alternating',
@@ -152,6 +155,7 @@ const definitions: TemplateDefinition[] = [
     patternType: '奇偶交替 / 错缝互锁',
     tags: ['60箱/垛', '6层', '重载高密'],
     category: 'baseline',
+    deprecated: true,
     finishedMaterialCode: 'FG-LINE',
     packagingMaterialCode: '5100000544',
     layerRuleKind: 'Alternating',
@@ -332,6 +336,7 @@ const definitions: TemplateDefinition[] = [
     patternType: '标准正交 / 规整平齐',
     tags: ['120箱/垛', '10层', '重载高密', '标签全朝外'],
     category: 'baseline',
+    deprecated: true,
     finishedMaterialCode: 'FG-LINE',
     packagingMaterialCode: '5100000550',
     layerRuleKind: 'Alternating',

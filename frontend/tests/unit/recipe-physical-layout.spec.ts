@@ -260,6 +260,20 @@ describe('配方基线与物理布局', () => {
     expect(analysis.warnings.length).toBe(0) // 0 警告
   })
 
+  it('采用现场最新限高、载荷和单箱重量，并仅将 B/C/H 模板视作历史基线', () => {
+    expect(DEFAULT_PROCESS_BENCHMARK.maxStackHeightMm).toBe(2125)
+    expect(DEFAULT_PROCESS_BENCHMARK.maxPayloadKg).toBe(3000)
+    expect(DEFAULT_PROCESS_BENCHMARK.maxCartonWeightKg).toBe(29)
+    expect(
+      RECIPE_TEMPLATES.filter((template) => template.deprecated === true).map((template) => template.code),
+    ).toEqual(['RCP-BASE-B', 'RCP-BASE-C', 'RCP-BASE-H'])
+
+    const template = required(RECIPE_TEMPLATES[0])
+    const payload = { ...template.buildPayload([]), nominalPackedUnitWeightKg: 29.001 }
+    const analysis = analyzeRecipeLayout(payload, template.cartonDimensions, DEFAULT_PROCESS_BENCHMARK)
+    expect(analysis.warnings.some((warning) => warning.includes('单箱最大重量 29 kg'))).toBe(true)
+  })
+
   it('单箱交替层在排布分析中正确输出直立柱通缝诊断事实', () => {
     const singleBoxPayload = {
       ...required(RECIPE_TEMPLATES[0]).buildPayload([]),

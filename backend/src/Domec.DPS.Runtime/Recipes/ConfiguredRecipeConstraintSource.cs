@@ -24,6 +24,9 @@ public sealed class RecipeSiteConstraintsOptions
 
     public decimal? MaximumCenterOfMassOffsetMm { get; set; }
 
+    /// <summary>现场允许的满箱标称毛重上限（kg），默认取最新确认的 29kg。</summary>
+    public decimal? MaximumCartonWeightKg { get; set; } = 29m;
+
     public PalletSpecificationOptions? PalletSpecification { get; set; }
 
     public sealed class PalletSpecificationOptions
@@ -64,6 +67,6 @@ internal sealed class ConfiguredRecipeConstraintSource(
                 pallet.UsableLengthMm!.Value,
                 pallet.UsableWidthMm!.Value,
                 pallet.MaximumHeightMm!.Value,
-                pallet.MaximumLoadKg!.Value), value.MinimumBoxGapMm));
+                pallet.MaximumLoadKg!.Value), value.MinimumBoxGapMm, value.MaximumCartonWeightKg));
     }
 }

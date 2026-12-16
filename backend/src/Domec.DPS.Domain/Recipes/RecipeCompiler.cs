@@ -74,7 +74,7 @@ public static class RecipeCompiler
         if (historicalRuleSetVersion is not null && historicalRuleSetVersion != normalizedRuleSetVersion)
             Block(issues, "RecipeRuleSetRevalidationRequired", "publication.ruleSetVersion", "历史发布规则已变化，请创建新修订并重新验证发布。");
 
-        ValidateDefinition(definition, issues);
+        ValidateDefinition(definition, siteConstraints, issues);
         ValidateDependencies(definition, dependencies, issues);
 
         var palletLength = siteConstraints.PalletSpecification?.UsableLengthMm ?? NominalPalletLengthMm;
@@ -119,7 +119,10 @@ public static class RecipeCompiler
             hash);
     }
 
-    private static void ValidateDefinition(RecipeDefinition definition, List<RecipeValidationIssue> issues)
+    private static void ValidateDefinition(
+        RecipeDefinition definition,
+        RecipeSiteConstraints siteConstraints,
+        List<RecipeValidationIssue> issues)
     {
         AddRequired(definition.Code, "RecipeCode", 64, "code", issues);
         AddRequired(definition.Name, "RecipeName", 128, "name", issues);
@@ -135,6 +138,13 @@ public static class RecipeCompiler
         {
             Block(issues, "InvalidNominalPackedUnitWeight", "nominalPackedUnitWeightKg",
                 "Nominal packed unit weight must be positive when configured.");
+        }
+        if (siteConstraints.MaximumCartonWeightKg is { } maximumCartonWeight &&
+            definition.NominalPackedUnitWeightKg is { } nominalPackedWeight &&
+            nominalPackedWeight > maximumCartonWeight)
+        {
+            Block(issues, "CartonNominalWeightExceedsSiteLimit", "nominalPackedUnitWeightKg",
+                $"单箱标称毛重 {nominalPackedWeight:0.###} kg 超过现场确认的单箱最大重量 {maximumCartonWeight:0.###} kg。请核对纸箱规格或调整装箱方案。");
         }
         if (definition.Patterns.Count == 0)
         {
@@ -298,6 +308,11 @@ public static class RecipeCompiler
             NotEvaluated(issues, "SITE-009", "siteConstraints.palletSpecification",
                 "托盘基准规格未确定：请在「托盘管理」中至少启用一个托盘，并确保全部启用托盘的" +
                 "长、宽、码垛限高与最大载重完全一致。");
+        }
+        if (siteConstraints.MaximumCartonWeightKg is <= 0 or > 10_000)
+        {
+            Block(issues, "InvalidRecipeSiteConstraints", "siteConstraints.maximumCartonWeightKg",
+                "单箱最大重量必须在 0～10000 kg 范围内。");
         }
     }
 

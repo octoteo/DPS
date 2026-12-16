@@ -132,7 +132,8 @@ public sealed record RecipeSiteConstraints(
     decimal? MinimumSupportRatio,
     decimal? MaximumCenterOfMassOffsetMm,
     PalletSpecificationSnapshot? PalletSpecification,
-    decimal? MinimumBoxGapMm = null)
+    decimal? MinimumBoxGapMm = null,
+    decimal? MaximumCartonWeightKg = null)
 {
     public static RecipeSiteConstraints Unconfigured { get; } = new(
         null,

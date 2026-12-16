@@ -44,7 +44,7 @@ test('配方画布：真实比例、原点无遮挡、拖拽往返和共享层�
       title,
     }
   })
-  expect(metrics.ratio).toBeCloseTo(450 / 320, 3)
+  expect(metrics.ratio).toBeCloseTo(693 / 455, 3)
   expect(metrics.overlap).toBe(false)
   const initial = /坐标: \(([-\d.]+), ([-\d.]+)\)/.exec(metrics.title)
   if (!initial) throw new Error('箱位坐标缺失')
@@ -52,8 +52,10 @@ test('配方画布：真实比例、原点无遮挡、拖拽往返和共享层�
   await page.mouse.down()
   await page.mouse.move(metrics.x + 25 * metrics.scale, metrics.y - 10 * metrics.scale, { steps: 5 })
   await page.mouse.up()
+  const snappedX = Math.round((Number(initial[1]) + 75) / 10) * 10
+  const snappedY = Math.round((Number(initial[2]) + 30) / 10) * 10
   await expect(svg.locator('.box-render-item title').first()).toContainText(
-    `坐标: (${String(Number(initial[1]) + 75)}, ${String(Number(initial[2]) + 30)})`,
+    `坐标: (${String(snappedX)}, ${String(snappedY)})`,
   )
   await page.getByRole('button', { name: '+ 增加层', exact: true }).click()
   const layers = page.locator('.layer-tab')
@@ -66,11 +68,11 @@ test('配方画布：真实比例、原点无遮挡、拖拽往返和共享层�
   await page.getByRole('button', { name: /预设模板/ }).click()
   await page
     .locator('.template-card')
-    .filter({ hasText: 'RCP-BASE-B' })
+    .filter({ hasText: 'RCP-BASE-A' })
     .getByRole('button', { name: '应用并载入工作区', exact: true })
     .click()
-  await expect(svg.locator('rect.recipe-box')).toHaveCount(9)
-  await expect(page.locator('.layer-tab')).toHaveCount(6)
+  await expect(svg.locator('rect.recipe-box')).toHaveCount(6)
+  await expect(page.locator('.layer-tab')).toHaveCount(5)
   await expect(page.locator('.layer-tab.active')).toHaveCount(1)
   await expect(page.locator('.layer-tab.active')).toContainText('L1')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -93,7 +95,7 @@ test('配方画布：真实比例、原点无遮挡、拖拽往返和共享层�
     expect(panel.overflow, panel.className).toBe(0)
   }
   await expect(page.locator('.gap-spec')).toHaveText('工艺间隙下限：待现场确认')
-  await page.screenshot({ path: testInfo.outputPath('recipe-base-b.png'), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('recipe-base-a.png'), fullPage: true })
   const compact = page.locator('.recipe-inspector .numeric-input--compact .numeric-input__control').first()
   await compact.scrollIntoViewIfNeeded()
   await expect(compact).toBeVisible()

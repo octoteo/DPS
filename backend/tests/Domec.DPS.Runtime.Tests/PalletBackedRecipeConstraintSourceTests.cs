@@ -82,7 +82,7 @@ public sealed class PalletBackedRecipeConstraintSourceTests
         string code,
         decimal? length = 1400m,
         decimal? width = 1200m,
-        decimal? stackHeight = 2000m,
+        decimal? stackHeight = 2125m,
         decimal? load = 3000m,
         long version = 1)
     {
@@ -137,8 +137,9 @@ public sealed class PalletBackedRecipeConstraintSourceTests
         Assert.NotNull(pallet);
         Assert.Equal(1400m, pallet.UsableLengthMm);
         Assert.Equal(1200m, pallet.UsableWidthMm);
-        Assert.Equal(2000m, pallet.MaximumHeightMm);
+        Assert.Equal(2125m, pallet.MaximumHeightMm);
         Assert.Equal(3000m, pallet.MaximumLoadKg);
+        Assert.Equal(29m, constraints.MaximumCartonWeightKg);
         // 基准版本号取自排序后第一个启用托盘的修订号，使内容哈希能感知规格变更。
         Assert.Equal("pallet-unified-r7", pallet.Version);
         Assert.Equal("vacuum-gripper/v1", constraints.GripperAndLabelRulesVersion);

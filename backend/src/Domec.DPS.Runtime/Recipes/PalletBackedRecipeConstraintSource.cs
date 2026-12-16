@@ -33,6 +33,7 @@ internal sealed partial class PalletBackedRecipeConstraintSource(
     public static bool IsCoreConstraintsConfigured(RecipeSiteConstraintsOptions value) =>
         value.GripperAndLabelRulesVersion is not null &&
         value.MinimumBoxGapMm is >= 0 and <= 500 &&
+        value.MaximumCartonWeightKg is > 0 and <= 10000 &&
         value.MinimumSupportRatio is not null &&
         value.MaximumCenterOfMassOffsetMm is not null;
 
@@ -90,7 +91,8 @@ internal sealed partial class PalletBackedRecipeConstraintSource(
                 baseline.WidthMm!.Value,
                 baseline.MaxStackHeightMm!.Value,
                 baseline.MaxLoadKg!.Value),
-            config.MinimumBoxGapMm);
+            config.MinimumBoxGapMm,
+            config.MaximumCartonWeightKg);
     }
 
     /// <summary>四项规格必须齐备，否则无法作为编译基准。</summary>

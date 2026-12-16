@@ -43,6 +43,12 @@ export function analyzeRecipeLayout(
   const warnings: string[] = []
   const statistics: string[] = []
   if (!dimensions) return { warnings, statistics }
+  const maxCartonWeightKg = benchmark.maxCartonWeightKg ?? 29
+  if (form.nominalPackedUnitWeightKg !== null && form.nominalPackedUnitWeightKg > maxCartonWeightKg) {
+    warnings.push(
+      `单箱标称毛重 ${String(form.nominalPackedUnitWeightKg)} kg 超过现场确认的单箱最大重量 ${String(maxCartonWeightKg)} kg。`,
+    )
+  }
   const footprints = new Map(
     form.patterns.map((pattern) => [
       pattern.key,

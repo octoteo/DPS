@@ -24,22 +24,20 @@ test('配方物料变更引发干涉后，一键推荐排布能自适应生成�
   // 1. 点击新建配方重置为干净的草稿环境
   await page.getByRole('button', { name: '新建配方', exact: true }).click()
 
-  // 2. 应用预设模板 RCP-BASE-B (九箱)
+  // 2. 应用符合最新运行包络的预设模板 RCP-BASE-A (六箱)
   await page.getByRole('button', { name: /预设模板/ }).click()
   const templateModal = page.locator('.template-dialog-backdrop')
   await expect(templateModal).toBeVisible()
-  const rcpBCard = templateModal.locator('.template-card').filter({ hasText: 'RCP-BASE-B' })
-  await expect(rcpBCard).toBeVisible()
-  await rcpBCard.getByRole('button', { name: '应用并载入工作区', exact: true }).click()
+  const rcpACard = templateModal.locator('.template-card').filter({ hasText: 'RCP-BASE-A' })
+  await expect(rcpACard).toBeVisible()
+  await rcpACard.getByRole('button', { name: '应用并载入工作区', exact: true }).click()
   await expect(templateModal).not.toBeVisible()
 
-  // 3. 将包装纸箱规格切换为包含 SIM-PKG-001 (450×320×260) 的大尺寸物料
+  // 3. 将包装纸箱规格切换为包含 SIM-PKG-001 (693×455×260) 的大尺寸物料
   const pkgSelect = page.getByRole('combobox', { name: /包装纸箱规格/ })
   await expect(pkgSelect).toBeEnabled()
   const optionValue = await pkgSelect.evaluate((select: HTMLSelectElement) => {
-    const opt = Array.from(select.options).find(
-      (o) => o.text.includes('SIM-PKG-001') || o.text.includes('450'),
-    )
+    const opt = Array.from(select.options).find((o) => o.text.includes('SIM-PKG-001'))
     return opt ? opt.value : null
   })
   expect(optionValue).toBeTruthy()
@@ -58,18 +56,18 @@ test('配方物料变更引发干涉后，一键推荐排布能自适应生成�
   // 6. 验证：一键推荐排布后，干涉消除，黄色预警横幅自动消失
   await expect(banner).not.toBeVisible()
 
-  // 7. 验证：首选方案优先应用 0 缺陷 100% 标签全朝外方案 (8 箱纵向矩阵)
+  // 7. 验证：首选方案优先应用 0 缺陷 100% 标签全朝外方案 (3 箱纵向矩阵)
   const boxes = page.locator('rect.recipe-box')
-  await expect(boxes).toHaveCount(8)
+  await expect(boxes).toHaveCount(3)
   const overlappingBoxes = page.locator('rect.recipe-box.overlapping')
   await expect(overlappingBoxes).toHaveCount(0)
 
-  // 8. 验证：右侧备选卡片包含 9 箱标准横向矩阵，点击后可自主切换为高装载率排布
+  // 8. 验证：右侧备选卡片包含 4 箱标准横向矩阵，点击后可自主切换排布
   const grid0Card = page.locator('.candidate-btn').filter({ hasText: '标准横向矩阵' })
   await expect(grid0Card).toBeVisible()
   await grid0Card.scrollIntoViewIfNeeded()
   await grid0Card.click()
-  await expect(boxes).toHaveCount(9)
+  await expect(boxes).toHaveCount(4)
 })
 
 test('交错层视图下排布主从自动同步，从交错层切回单层后无孤儿图层残留可正常提交发布', async ({ page }) => {
@@ -100,9 +98,7 @@ test('交错层视图下排布主从自动同步，从交错层切回单层后�
   const pkgSelect = page.getByRole('combobox', { name: /包装纸箱规格/ })
   await expect(pkgSelect).toBeEnabled()
   const pkgOption = await pkgSelect.evaluate((select: HTMLSelectElement) => {
-    const opt = Array.from(select.options).find(
-      (o) => o.text.includes('SIM-PKG-001') || o.text.includes('450'),
-    )
+    const opt = Array.from(select.options).find((o) => o.text.includes('SIM-PKG-001'))
     return opt ? opt.value : null
   })
   if (pkgOption) {
@@ -135,13 +131,13 @@ test('交错层视图下排布主从自动同步，从交错层切回单层后�
 
   // 7. 验证：主图层与交错图层均已同步获得箱位且无重叠干涉
   const boxes = page.locator('rect.recipe-box')
-  await expect(boxes).toHaveCount(8)
+  await expect(boxes).toHaveCount(3)
   const overlappingBoxes = page.locator('rect.recipe-box.overlapping')
   await expect(overlappingBoxes).toHaveCount(0)
 
-  // 切换回主层 L1，验证主层同样成功更新为 8 箱且无重叠
+  // 切换回主层 L1，验证主层同样成功更新为 3 箱且无重叠
   await layerTabs.nth(0).click()
-  await expect(boxes).toHaveCount(8)
+  await expect(boxes).toHaveCount(3)
   await expect(overlappingBoxes).toHaveCount(0)
 
   // 8. 将层排布规则切回【单层重复】(SinglePatternRepeat)

@@ -49,7 +49,7 @@ const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
 const publishConfirmOpen = ref(false)
 const templateModalOpen = ref(false)
-const filteredTemplates = RECIPE_TEMPLATES
+const filteredTemplates = RECIPE_TEMPLATES.filter((template) => !template.deprecated)
 const activePatternKey = ref('PRIMARY')
 const editorContextRevision = ref(0)
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
@@ -232,6 +232,7 @@ function applySystemConfigsToBenchmark(items: Array<{ code: string; value: strin
   const pWidth = Number(getVal('process.pallet.width'))
   const maxHeight = Number(getVal('process.pallet.maxHeight'))
   const maxWeight = Number(getVal('process.pallet.maxWeight'))
+  const maxCartonWeight = Number(getVal('process.carton.maxWeight'))
   const overhang = Number(getVal('process.tolerance.overhang'))
   const boxGap = Number(getVal('process.tolerance.boxGap'))
   const enforceLabel = getVal('process.guard.enforceLabelOutward')
@@ -244,6 +245,7 @@ function applySystemConfigsToBenchmark(items: Array<{ code: string; value: strin
     },
     maxStackHeightMm: maxHeight > 0 ? maxHeight : undefined,
     maxPayloadKg: maxWeight > 0 ? maxWeight : undefined,
+    maxCartonWeightKg: maxCartonWeight > 0 ? maxCartonWeight : undefined,
     overhangToleranceMm: !isNaN(overhang) ? overhang : undefined,
     boxGapMm: !isNaN(boxGap) ? boxGap : undefined,
     enforceLabelOutward: enforceLabel !== undefined ? enforceLabel === 'true' : undefined,
