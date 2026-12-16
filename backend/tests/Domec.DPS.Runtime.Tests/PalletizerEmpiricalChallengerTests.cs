@@ -54,7 +54,7 @@ public sealed class PalletizerEmpiricalChallengerTests
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
         var ex = Assert.Throws<DomainRuleException>(() =>
-            PalletKinematics.CalculatePlacement(origin, position, invalidDeltaZ));
+            PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: invalidDeltaZ));
 
         Assert.Equal("InvalidSafeDeltaZ", ex.Code);
         Assert.Contains("Safe lift Delta Z must be at least 150mm", ex.Message);
@@ -72,10 +72,12 @@ public sealed class PalletizerEmpiricalChallengerTests
         var origin = new StationOrigin(1000m, 2000m, 300m, 0m);
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, validDeltaZ);
+        // 层底面 50 + 箱高 200 ⇒ 目标 Z = 300 + 50 + 200 = 550；预放 = 550 + 抬升
+        var result = PalletKinematics.CalculatePlacement(
+            origin, position, boxHeightMm: 200m, safeDeltaZ: validDeltaZ);
 
-        Assert.Equal(350m, result.TargetCoord.Z);
-        Assert.Equal(350m + validDeltaZ, result.PrePlaceCoord.Z);
+        Assert.Equal(550m, result.TargetCoord.Z);
+        Assert.Equal(550m + validDeltaZ, result.PrePlaceCoord.Z);
         Assert.Equal(validDeltaZ, result.SafeDeltaZ);
     }
 
@@ -791,7 +793,7 @@ public sealed class PalletizerEmpiricalChallengerTests
         public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new InspectionRejectionCommit(true, 1L)); }
         public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BarcodeLabel?>(null); }
@@ -804,7 +806,7 @@ public sealed class PalletizerEmpiricalChallengerTests
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]); }
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(flow); }
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken, PalletCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<PlaceTask?>(null); }
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
         public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }

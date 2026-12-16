@@ -234,6 +234,9 @@ public sealed class ProductionFullFlowTests
     {
         var routeAvailable = await DriveBoxToRoutedAsync(factory, production, inspection, barcode, baseSeq);
 
+        // 取料派发要求抓取位已按定位面确认，未确认时按设计 fail-closed。
+        await ConfirmLocatingFacesAsync(factory);
+
         // Pick 申请：身份一致 + 路由域匹配才建任务；写 PLC 回执经测试派发替身。
         var pickRequest = await SubmitSignalAsync(
             factory, Signal(InspectionSignalKinds.PickRequest, baseSeq + 6, barcode: barcode, area: routeAvailable.ToString()));
@@ -252,6 +255,34 @@ public sealed class ProductionFullFlowTests
                 $"{barcode}: pick request left stage {picking.LineStage} (status {pickRequest.Status}/{pickRequest.FailureCode}: {pickRequest.FailureDetail}, blocked={picking.BlockDetail}) events=[{string.Join("; ", events)}] tasks=[{string.Join("; ", tasks)}]");
         }
         return picking;
+    }
+
+    /// <summary>
+    /// 现场验收前提：把两区抓取位标定确认为「定位面」语义。
+    /// 未确认时取料派发会按设计 fail-closed，因此全流程测试必须先完成该步骤。
+    /// </summary>
+    internal static async Task ConfirmLocatingFacesAsync(DpsWebApplicationFactory factory)
+    {
+        var calibrations = factory.Services.GetRequiredService<IPalletStationCalibrationRepository>();
+        foreach (var (area, inwardU, inwardV, approachR) in new[]
+                 {
+                     (PalletRoute.Upper, 0m, 90m, 0m),
+                     (PalletRoute.Lower, 180m, 270m, 180m),
+                 })
+        {
+            var baseline = (await calibrations.GetPickBaselineAsync(area, CancellationToken.None))!;
+            if (baseline.PickBaseline.IsLocatingFrame)
+            {
+                continue;
+            }
+            baseline.ConfirmLocatingFaces(
+                new PickBaseline(
+                    baseline.X, baseline.Y, baseline.Z, baseline.R,
+                    PickFrameKind.LocatingFaces, inwardU, inwardV, approachR),
+                "test:fixture",
+                DateTimeOffset.UtcNow);
+            await calibrations.SaveAsync(baseline, baseline.Version - 1, CancellationToken.None);
+        }
     }
 
     /// <summary>驱动单箱完成 S1 身份 → 称重判定 → 完成证据 → S2 路由判定与物理分流证据（Routed）。</summary>

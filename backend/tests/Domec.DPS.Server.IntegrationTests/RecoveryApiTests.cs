@@ -8,6 +8,9 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Persistence.SqlSugar;
+using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +24,49 @@ public sealed class RecoveryApiTests
 {
     private static readonly JsonSerializerOptions SignalOptions = new(JsonSerializerDefaults.Web);
     private static long _cursorSequence;
+
+    [Fact]
+    public async Task Startup_retires_prior_motion_plans_before_device_worker_runs()
+    {
+        using var factory = CreateFactory();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Persistence:Dps:DatabasePath"] = Path.Combine(factory.DataRoot, "dps.db"),
+        }).Build();
+        var ids = new List<Guid>();
+        await using (var seed = new ServiceCollection().AddDpsPersistence(config).BuildServiceProvider())
+        {
+            await seed.GetRequiredService<IBusinessDatabaseMigrator>().MigrateAsync(CancellationToken.None);
+            var commands = seed.GetRequiredService<ICommandStore>();
+            var effects = seed.GetRequiredService<IProductionSideEffectStore>();
+            foreach (var operation in new[] { "PalletizerRobot.V1:Operation.WritePickTask",
+                         "PalletizerRobot.V1:Operation.WritePlaceTask", "Conveyor.V1:Operation.StationPickDoneWriteback" })
+            {
+                var now = DateTimeOffset.UtcNow;
+                var id = Guid.NewGuid();
+                ids.Add(id);
+                var command = ProductionCommand.Create(id, CommandTypes.InspectionProcessSignal, "{}",
+                    new string('A', 64), "operator", id.ToString("N"), "断电前入队", null, now);
+                command.TransitionTo(ProductionCommandStatus.Validating, now);
+                command.TransitionTo(ProductionCommandStatus.Accepted, now);
+                await commands.AcceptAsync(command, Cursor(factory), CancellationToken.None);
+                command.TransitionTo(ProductionCommandStatus.Executing, now);
+                await commands.UpdateAsync(command, "CommandExecuting", Cursor(factory), CancellationToken.None);
+                var plan = new ProductionSideEffectPlan(
+                    new ProductionIntent(Guid.NewGuid(), id, "Inspection", "{}", now),
+                    new DeviceSideEffectIntent(Guid.NewGuid(), id, "ROBOT-01", operation, "{}", id.ToString("N"), now));
+                await effects.StageAsync(command, plan, Cursor(factory), CancellationToken.None);
+            }
+        }
+
+        var store = factory.Services.GetRequiredService<ICommandStore>();
+        foreach (var id in ids)
+        {
+            var command = await store.FindAsync(id, CancellationToken.None);
+            Assert.Equal(ProductionCommandStatus.Failed, command!.Status);
+            Assert.Equal("RestartRequiresReadmission", command.FailureCode);
+        }
+    }
 
     [Fact]
     public async Task Recovery_query_requires_recovery_resolve_permission()
@@ -71,14 +117,20 @@ public sealed class RecoveryApiTests
         var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
 
         // 构造 Unknown Pick 任务（R7 遗留状态：Submitted 后派发不可证明）+ HeldByRobot 停滞流程。
-        var flow = await CreateHeldFlowAsync(factory, "BOX-RCV-API-1");
+        // 取料任务只能在流程进入 Picking 且本区尚无持箱事实时提交；
+        // 随后再把流程推进到 HeldByRobot，构造启动扫描要发现的「Unknown 任务 + 持箱停滞」现场。
+        var flow = await CreateHeldFlowAsync(factory, "BOX-RCV-API-1", holdByRobot: false);
         var pickTask = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, DateTimeOffset.UtcNow);
-        // 流程保持 HeldByRobot（停滞锚点），只持久化 Unknown 任务行供启动扫描发现。
-        var heldForPick = (await inspection.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
-        var heldForPickVersion = heldForPick.Version;
-        await inspection.TryCommitPickRequestAsync(pickTask, heldForPick, heldForPickVersion, Cursor(factory), CancellationToken.None);
+        var picking = (await inspection.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var pickingVersion = picking.Version;
+        Assert.True(await inspection.TryCommitPickRequestAsync(
+            pickTask, picking, pickingVersion, Cursor(factory), CancellationToken.None) > 0);
         Assert.True(await inspection.MarkRobotTaskUnknownAsync(
             pickTask.Id, isPickTask: true, "dispatch outcome unknown", Cursor(factory), CancellationToken.None));
+        var heldForPick = (await inspection.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        var heldForPickVersion = heldForPick.Version;
+        heldForPick.MarkHeldByRobot(DateTimeOffset.UtcNow);
+        await inspection.UpdateBarcodeLabelSimpleAsync(heldForPick, heldForPickVersion, Cursor(factory), CancellationToken.None);
 
         // 启动扫描读数：Unknown 任务可读出。
         var unknownTasks = await recovery.ReadUnknownPickTasksAsync(CancellationToken.None);
@@ -121,7 +173,8 @@ public sealed class RecoveryApiTests
 
     private static async Task<BarcodeLabel> CreateHeldFlowAsync(
         DpsWebApplicationFactory factory,
-        string barcode)
+        string barcode,
+        bool holdByRobot = true)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
         var flow = BarcodeLabel.CreateFromScan(barcode,PublishedSnapshot(), DateTimeOffset.UtcNow);
@@ -160,6 +213,10 @@ public sealed class RecoveryApiTests
         var routedVersion = routed.Version;
         routed.BeginPicking(DateTimeOffset.UtcNow);
         await repository.UpdateBarcodeLabelSimpleAsync(routed, routedVersion, Cursor(factory), CancellationToken.None);
+        if (!holdByRobot)
+        {
+            return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        }
         var picking = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var pickingVersion = picking.Version;
         picking.MarkHeldByRobot(DateTimeOffset.UtcNow);

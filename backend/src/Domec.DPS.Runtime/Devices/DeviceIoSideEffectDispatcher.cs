@@ -664,6 +664,12 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         protocolCode,
         detail);
 
+    /// <summary>确定性预派发拒绝：载荷或配置错误，重试不会改变结果，按命令 Failed 终态处理。</summary>
+    internal static SideEffectDispatchResult PreDispatchRejected(
+        DeviceSideEffectDispatch dispatch,
+        string detail,
+        string protocolCode) => NotDispatched(dispatch, detail, protocolCode);
+
     private static SideEffectDispatchResult FromPreDispatchFailure(
         DeviceSideEffectDispatch dispatch,
         DispatchEvidence evidence,
@@ -717,6 +723,23 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DispatchEvidence evidence,
         CancellationToken cancellationToken)
     {
+        // 逐项写入：任一必需参数写入失败即停止，绝不在失败后仍置请求位。
+        DeviceWriteResult? failure = null;
+        var failureParam = (string?)null;
+        async ValueTask W<T>(DevicePoint<T> point, T value)
+        {
+            if (failure is not null)
+            {
+                return;
+            }
+            var write = await WriteDeviceAsync(device, point, value, context, evidence, cancellationToken).ConfigureAwait(false);
+            if (write.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+            {
+                failure = write;
+                failureParam = point.Key.ToString();
+            }
+        }
+
         var payload = JsonSerializer.Deserialize<PickTaskWritebackPayload>(dispatch.PayloadJson, JsonOptions);
         if (payload is null)
         {
@@ -732,9 +755,12 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         // 写入既有 PLC 握手点位（保证向下兼容）
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskReady, true, context, evidence, cancellationToken).ConfigureAwait(false);
+        if (dispatch.OperationKey == "PlcHandshake.V1:Operation.WritePickTask")
+        {
+            await W(PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PickTaskReady, true).ConfigureAwait(false);
+        }
 
         // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
         var isAreaA = string.Equals(payload.Area, "Upper", StringComparison.OrdinalIgnoreCase) ||
@@ -743,25 +769,36 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DeviceWriteResult reqWrite;
         if (isAreaA)
         {
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.CommandId, 5, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordX, (double)payload.PickCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordY, (double)payload.PickCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordZ, (double)payload.PickCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordR, (double)payload.PickCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
-            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.CommandId, 5).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PickCoordX, (double)payload.PickCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PickCoordY, (double)payload.PickCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PickCoordZ, (double)payload.PickCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PickCoordR, (double)payload.PickCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups).ConfigureAwait(false);
+            reqWrite = failure is null
+            ? await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false)
+            : failure;
         }
         else
         {
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.CommandId, 5, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordX, (double)payload.PickCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordY, (double)payload.PickCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordZ, (double)payload.PickCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordR, (double)payload.PickCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
-            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.CommandId, 5).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PickCoordX, (double)payload.PickCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PickCoordY, (double)payload.PickCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PickCoordZ, (double)payload.PickCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PickCoordR, (double)payload.PickCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups).ConfigureAwait(false);
+            reqWrite = failure is null
+            ? await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false)
+            : failure;
+        }
+
+        if (failure is not null)
+        {
+            return FromTransport(dispatch, failure.TransportStatus,
+                $"设备参数「{failureParam}」写入失败，已阻止置请求位，避免控制器收到混有上一箱参数的任务。",
+                failure.ProtocolStatus, failure.FaultKind);
         }
 
         return reqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
@@ -776,6 +813,23 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DispatchEvidence evidence,
         CancellationToken cancellationToken)
     {
+        // 逐项写入：任一必需参数写入失败即停止，绝不在失败后仍置请求位。
+        DeviceWriteResult? failure = null;
+        var failureParam = (string?)null;
+        async ValueTask W<T>(DevicePoint<T> point, T value)
+        {
+            if (failure is not null)
+            {
+                return;
+            }
+            var write = await WriteDeviceAsync(device, point, value, context, evidence, cancellationToken).ConfigureAwait(false);
+            if (write.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+            {
+                failure = write;
+                failureParam = point.Key.ToString();
+            }
+        }
+
         var payload = JsonSerializer.Deserialize<PlaceTaskWritebackPayload>(dispatch.PayloadJson, JsonOptions);
         if (payload is null || string.IsNullOrEmpty(payload.StationId))
         {
@@ -783,10 +837,13 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         // 写入既有 PLC 握手点位（保证向下兼容）
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId, context, evidence, cancellationToken).ConfigureAwait(false);
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskReady, true, context, evidence, cancellationToken).ConfigureAwait(false);
+        if (dispatch.OperationKey == "PlcHandshake.V1:Operation.WritePlaceTask")
+        {
+            await W(PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty).ConfigureAwait(false);
+            await W(PlcHandshakeProfile.Response.PlaceTaskReady, true).ConfigureAwait(false);
+        }
 
         // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
         var isAreaA = string.Equals(payload.Route, "Upper", StringComparison.OrdinalIgnoreCase) ||
@@ -796,43 +853,54 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DeviceWriteResult reqWrite;
         if (isAreaA)
         {
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.CommandId, 15, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordX, (double)payload.PrePlaceCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordY, (double)payload.PrePlaceCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordR, (double)payload.PrePlaceCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordX, (double)payload.TargetCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordY, (double)payload.TargetCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordZ, (double)payload.TargetCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordR, (double)payload.TargetCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PalletCode, palletCode, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetLayer, payload.TargetLayer, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetBox, payload.TargetBox, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TotalLayers, payload.TotalLayers, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TotalBoxes, payload.TotalBoxes, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
-            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.CommandId, 15).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PrePlaceCoordX, (double)payload.PrePlaceCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PrePlaceCoordY, (double)payload.PrePlaceCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PrePlaceCoordR, (double)payload.PrePlaceCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetCoordX, (double)payload.TargetCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetCoordY, (double)payload.TargetCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetCoordZ, (double)payload.TargetCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetCoordR, (double)payload.TargetCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.PalletCode, palletCode).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetLayer, payload.TargetLayer).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TargetBox, payload.TargetBox).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TotalLayers, payload.TotalLayers).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.TotalBoxes, payload.TotalBoxes).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups).ConfigureAwait(false);
+            reqWrite = failure is null
+            ? await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false)
+            : failure;
         }
         else
         {
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.CommandId, 15, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordX, (double)payload.PrePlaceCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordY, (double)payload.PrePlaceCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordR, (double)payload.PrePlaceCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordX, (double)payload.TargetCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordY, (double)payload.TargetCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordZ, (double)payload.TargetCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordR, (double)payload.TargetCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PalletCode, palletCode, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetLayer, payload.TargetLayer, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetBox, payload.TargetBox, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TotalLayers, payload.TotalLayers, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TotalBoxes, payload.TotalBoxes, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
-            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.CommandId, 15).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PrePlaceCoordX, (double)payload.PrePlaceCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PrePlaceCoordY, (double)payload.PrePlaceCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PrePlaceCoordR, (double)payload.PrePlaceCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetCoordX, (double)payload.TargetCoordX).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetCoordY, (double)payload.TargetCoordY).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetCoordZ, (double)payload.TargetCoordZ).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetCoordR, (double)payload.TargetCoordR).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.PalletCode, palletCode).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetLayer, payload.TargetLayer).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TargetBox, payload.TargetBox).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TotalLayers, payload.TotalLayers).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.TotalBoxes, payload.TotalBoxes).ConfigureAwait(false);
+            await W(PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups).ConfigureAwait(false);
+            reqWrite = failure is null
+            ? await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false)
+            : failure;
+        }
+
+        if (failure is not null)
+        {
+            return FromTransport(dispatch, failure.TransportStatus,
+                $"设备参数「{failureParam}」写入失败，已阻止置请求位，避免控制器收到混有上一箱参数的任务。",
+                failure.ProtocolStatus, failure.FaultKind);
         }
 
         return reqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded

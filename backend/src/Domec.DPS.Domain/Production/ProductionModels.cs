@@ -82,6 +82,9 @@ public enum LabelBlockReason
     PickFailed,
     PlaceTargetUnavailable,
     PlaceFailed,
+
+    /// <summary>S2 分流时工位状态持续变化，有界重选次数耗尽；已按人工旁路放行，需人工核对工位台账。</summary>
+    RouteReselectionExhausted,
 }
 
 public enum RobotTaskStatus
@@ -188,4 +191,3 @@ public sealed record PalletPlacement(
     int LayerNumber,
     Guid PlacementId,
     DateTimeOffset CommittedAt);
-

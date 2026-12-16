@@ -49,7 +49,29 @@ internal sealed class CalibrationSaveCommandExecutor(
             }
 
             // 更新实体坐标与审计信息（R 轴经运动学就近归一化）
-            current.UpdateCoordinates(payload.X, payload.Y, payload.Z, payload.R, command.ActorUserId, now, payload.Notes);
+            if (payload.TargetType == CalibrationTargetType.PickBaseline &&
+                payload.FrameKind is PickFrameKind.LocatingFaces)
+            {
+                // 抓取位按定位面语义确认：写入三面交点、箱内方向与入口姿态
+                current.ConfirmLocatingFaces(
+                    new PickBaseline(
+                        payload.X,
+                        payload.Y,
+                        payload.Z,
+                        payload.R,
+                        payload.FrameKind!.Value,
+                        payload.InwardUDeg,
+                        payload.InwardVDeg,
+                        payload.ApproachRDeg,
+                        payload.EntrySwapLengthWidth ?? false),
+                    command.ActorUserId,
+                    now,
+                    payload.Notes);
+            }
+            else
+            {
+                current.UpdateCoordinates(payload.X, payload.Y, payload.Z, payload.R, command.ActorUserId, now, payload.Notes);
+            }
 
             await repository.SaveAsync(current, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();

@@ -147,6 +147,55 @@ internal sealed class PalletRequestClearGateEvidenceProvider(IProductionReposito
     }
 }
 
+internal sealed class RecollectPickArrivalGateEvidenceProvider(
+    IInspectionRepository? inspection = null) : ProductionGateEvidenceProviderBase
+{
+    public override string CommandType => CommandTypes.InspectionRecollectPickArrival;
+
+    public override async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var payload = Parse<Domec.DPS.Contracts.Production.RecollectPickArrivalPayload>(request.PayloadJson, out var failure);
+        if (failure is not null) return failure;
+        if (payload is null) return Deny("InvalidProductionPayload", "请选择需要重新采集的纸箱并确认现场实物。");
+        if (string.IsNullOrWhiteSpace(payload.Barcode))
+            return Deny("InvalidProductionPayload", "请选择需要重新采集的纸箱标签。");
+        if (payload.Area is not (Domec.DPS.Contracts.Production.PalletRoute.Upper or Domec.DPS.Contracts.Production.PalletRoute.Lower))
+            return Deny("InvalidProductionPayload", "重新采集仅支持上层或下层抓取位。");
+        if (!payload.PhysicalBoxConfirmed)
+            return Deny("PickArrivalPhysicalConfirmationRequired", "请先核对现场实物纸箱并勾选确认后再重新采集。");
+        if (inspection is not null)
+        {
+            var barcode = payload.Barcode.Trim();
+            var cycle = await inspection.FindCurrentArrivalCycleByBarcodeAsync(barcode, cancellationToken)
+                .ConfigureAwait(false);
+            if (cycle is null)
+                return Deny("PickArrivalCycleNotFound", $"纸箱「{barcode}」当前没有可重新采集的抓取位到位周期，请刷新过站记录后确认现场状态。");
+            if (cycle.Status != Domec.DPS.Domain.Production.ArrivalCycleStatus.Blocked ||
+                !string.Equals(cycle.BlockedReason, "PickArrivalIdentityConflict", StringComparison.Ordinal))
+                return Deny("PickArrivalNotIdentityConflict",
+                    $"纸箱「{barcode}」当前抓取位阻断不是身份冲突，无需重新采集；请核对现场状态后按页面提示处置。");
+            var expectedArea = payload.Area == Domec.DPS.Contracts.Production.PalletRoute.Upper
+                ? Domec.DPS.Domain.Production.PalletRoute.Upper
+                : Domec.DPS.Domain.Production.PalletRoute.Lower;
+            if (cycle.Area != expectedArea)
+            {
+                static string AreaLabel(Domec.DPS.Domain.Production.PalletRoute route) =>
+                    route == Domec.DPS.Domain.Production.PalletRoute.Upper ? "上层" : "下层";
+                return Deny("PickArrivalAreaMismatch",
+                    $"纸箱「{barcode}」的抓取位身份冲突发生在{AreaLabel(cycle.Area)}区，与提交的{AreaLabel(expectedArea)}区不一致，请刷新页面后重试。");
+            }
+            var active = await inspection.FindOpenArrivalCycleAsync(cycle.StationPoint, cancellationToken).ConfigureAwait(false);
+            if (active is not null)
+                return Deny("PickArrivalCycleAlreadyActive",
+                    $"抓取位「{cycle.StationId}」当前已有活动到位周期，请刷新页面后按最新状态处置，无需重复重新采集。");
+        }
+        return CommandTargetGateEvidence.NotRequired;
+    }
+}
+
 internal sealed class PalletConfirmClearedGateEvidenceProvider(
     IProductionRepository production,
     IOptions<InspectionRuntimeOptions> options,

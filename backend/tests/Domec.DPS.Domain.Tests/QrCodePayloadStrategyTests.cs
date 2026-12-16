@@ -264,6 +264,102 @@ public sealed class QrCodePayloadStrategyTests
         Assert.Equal(flow.Metadata.Count, rehydrated.Metadata.Count);
     }
 
+    [Fact]
+    public void Parse_SiteCompositePayload_ExtractsProductionOrderBarcodeWeightsAndMaterialCode()
+    {
+        // 样例 1：生产单号;重复箱码;条码:箱码 + 毛重/净重（无物料编码）
+        var first = QrCodePayloadParser.Parse(
+            "1100894569;RF2660290480306;条码:RF2660290480306\n毛重:12.7\n净重:11.7");
+
+        Assert.Equal("1100894569", first.WorkOrderCode);
+        Assert.Equal("RF2660290480306", first.Barcode);
+        Assert.Equal(12.7m, first.GrossWeightKg);
+        Assert.Equal(11.7m, first.NetWeightKg);
+        Assert.Null(first.MaterialCode);
+
+        // 样例 2：追加物料编码
+        var second = QrCodePayloadParser.Parse(
+            "1100894535;RF2660290395919;条码:RF2660290395919\n毛重:17.9\n净重:16.9\n物料编码:1100011099");
+
+        Assert.Equal("1100894535", second.WorkOrderCode);
+        Assert.Equal("RF2660290395919", second.Barcode);
+        Assert.Equal(17.9m, second.GrossWeightKg);
+        Assert.Equal(16.9m, second.NetWeightKg);
+        Assert.Equal("1100011099", second.MaterialCode);
+        Assert.Equal("1100011099", second.Metadata["物料编码"]);
+
+        // 样例 3：省略重复箱码段与物料编码
+        var third = QrCodePayloadParser.Parse(
+            "1100891640;条码:RF2660290484846\n毛重:15\n净重:14");
+
+        Assert.Equal("1100891640", third.WorkOrderCode);
+        Assert.Equal("RF2660290484846", third.Barcode);
+        Assert.Equal(15m, third.GrossWeightKg);
+        Assert.Equal(14m, third.NetWeightKg);
+        Assert.Null(third.MaterialCode);
+    }
+
+    [Fact]
+    public void Parse_LegacyFormats_NeverInferProductionOrderFromBarcode()
+    {
+        var tagFirst = QrCodePayloadParser.Parse("条码:BOX-OLD;毛重:5.5;净重:4.5");
+        Assert.Null(tagFirst.WorkOrderCode);
+        Assert.Equal("BOX-OLD", tagFirst.Barcode);
+
+        var delimiter = QrCodePayloadParser.Parse("BOX-CSV-001,12.5,10.2");
+        Assert.Null(delimiter.WorkOrderCode);
+        Assert.Equal("BOX-CSV-001", delimiter.Barcode);
+
+        var singleBarePrefix = QrCodePayloadParser.Parse("BOX-ONLY;毛重:5.5;净重:4.5");
+        Assert.Null(singleBarePrefix.WorkOrderCode);
+        Assert.Equal("BOX-ONLY", singleBarePrefix.Barcode);
+
+        var positionalWeightWithTag = QrCodePayloadParser.Parse("BOX-SEMI-004;6.6;5.5;批次:L001");
+        Assert.Null(positionalWeightWithTag.WorkOrderCode);
+        Assert.Equal("BOX-SEMI-004", positionalWeightWithTag.Barcode);
+        Assert.Equal("L001", positionalWeightWithTag.LotNumber);
+
+        var numericBarcodeWithPositionalWeights = QrCodePayloadParser.Parse("1100011099;12.5;10.2;批次:L001");
+        Assert.Null(numericBarcodeWithPositionalWeights.WorkOrderCode);
+        Assert.Equal("1100011099", numericBarcodeWithPositionalWeights.Barcode);
+    }
+
+    [Fact]
+    public void Parse_CompactSiteFormats_ExtractProductionOrderAndMaterialCodeWithoutAllTags()
+    {
+        var taglessPair = QrCodePayloadParser.Parse("1100894569;RF2660290480306");
+        Assert.Equal("1100894569", taglessPair.WorkOrderCode);
+        Assert.Equal("RF2660290480306", taglessPair.Barcode);
+        Assert.Null(taglessPair.GrossWeightKg);
+        Assert.Null(taglessPair.MaterialCode);
+
+        var orderBarcodeMaterial = QrCodePayloadParser.Parse("1100894569;RF2660290480306;物料编码:1100011099");
+        Assert.Equal("1100894569", orderBarcodeMaterial.WorkOrderCode);
+        Assert.Equal("RF2660290480306", orderBarcodeMaterial.Barcode);
+        Assert.Equal("1100011099", orderBarcodeMaterial.MaterialCode);
+
+        var barcodeMaterial = QrCodePayloadParser.Parse("RF2660290480306;物料编码:1100011099");
+        Assert.Null(barcodeMaterial.WorkOrderCode);
+        Assert.Equal("RF2660290480306", barcodeMaterial.Barcode);
+        Assert.Equal("1100011099", barcodeMaterial.MaterialCode);
+
+        var fullWidth = QrCodePayloadParser.Parse("1100894569；RF2660290480306；物料编码：1100011099");
+        Assert.Equal("1100894569", fullWidth.WorkOrderCode);
+        Assert.Equal("RF2660290480306", fullWidth.Barcode);
+        Assert.Equal("1100011099", fullWidth.MaterialCode);
+    }
+
+    [Fact]
+    public void Parse_TwoBarePrefixSegmentsWithoutExplicitBarcodeTag_UsesFirstAsOrderAndSecondAsBarcode()
+    {
+        var payload = QrCodePayloadParser.Parse("1100894569;RF2660290480306;毛重:12.7;净重:11.7");
+
+        Assert.Equal("1100894569", payload.WorkOrderCode);
+        Assert.Equal("RF2660290480306", payload.Barcode);
+        Assert.Equal(12.7m, payload.GrossWeightKg);
+        Assert.Equal(11.7m, payload.NetWeightKg);
+    }
+
     private sealed class CustomSpecialPrefixStrategy(int order) : IQrCodePayloadStrategy
     {
         public int Order { get; } = order;

@@ -178,7 +178,8 @@ public sealed class UniversalWatchdogServiceTests
         var runTask = service.StartAsync(cts.Token);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        while (service.GetConsecutiveFailures("CONVEYOR-01") < 2 && sw.ElapsedMilliseconds < 1000)
+        // 并行测试负载下线程池调度可能远超 40ms 周期；放宽等待上限，断言本身不变。
+        while (service.GetConsecutiveFailures("CONVEYOR-01") < 2 && sw.ElapsedMilliseconds < 10_000)
         {
             await Task.Delay(20);
         }

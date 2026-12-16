@@ -143,20 +143,52 @@ const stationDraft = ref<{
 })
 
 // 进料抓取基准编辑草稿（A区与 B区，字符串草稿确保输入小数点及多位小数时不跳变）
-const pickDraftA = ref<{ pickX: string; pickY: string; pickZ: string; pickR: string; notes: string }>({
+const pickDraftA = ref<{
+  pickX: string
+  pickY: string
+  pickZ: string
+  pickR: string
+  notes: string
+  locatingConfirmed: boolean
+  inwardUDeg: string
+  inwardVDeg: string
+  approachRDeg: string
+  entrySwapLengthWidth: boolean
+}>({
   pickX: '0',
   pickY: '0',
   pickZ: '0',
   pickR: '0',
   notes: '',
+  locatingConfirmed: false,
+  inwardUDeg: '0',
+  inwardVDeg: '90',
+  approachRDeg: '0',
+  entrySwapLengthWidth: false,
 })
 
-const pickDraftB = ref<{ pickX: string; pickY: string; pickZ: string; pickR: string; notes: string }>({
+const pickDraftB = ref<{
+  pickX: string
+  pickY: string
+  pickZ: string
+  pickR: string
+  notes: string
+  locatingConfirmed: boolean
+  inwardUDeg: string
+  inwardVDeg: string
+  approachRDeg: string
+  entrySwapLengthWidth: boolean
+}>({
   pickX: '0',
   pickY: '0',
   pickZ: '0',
   pickR: '0',
   notes: '',
+  locatingConfirmed: false,
+  inwardUDeg: '0',
+  inwardVDeg: '90',
+  approachRDeg: '0',
+  entrySwapLengthWidth: false,
 })
 
 function parseDecimalCoord(raw: string | number): number {
@@ -279,6 +311,25 @@ function validateCoordinates(x: number, y: number, z: number, r: number): string
   return null
 }
 
+/**
+ * 定位面确认校验：两个箱内方向必须正交，入口姿态与方向必须在合法角度范围内。
+ * 后端同样会校验，这里提前给出可读提示，避免提交后才被拒绝。
+ */
+function validateLocatingFaces(inwardU: number, inwardV: number, approachR: number): string | null {
+  if (![inwardU, inwardV, approachR].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    return '定位面方向与入口姿态必须为有效的角度数值，请检查输入项。'
+  }
+  const normalize = (value: number): number => ((value % 360) + 360) % 360
+  const delta = normalize(normalize(inwardV) - normalize(inwardU))
+  if (delta !== 90 && delta !== 270) {
+    return '两个箱内方向必须相互正交（相差 90° 或 270°），当前输入无法确定取料半箱偏移方向。'
+  }
+  if (approachR < CALIBRATION_BOUNDS.minR || approachR > CALIBRATION_BOUNDS.maxR) {
+    return `入口抓取姿态 R 超出安全范围（${String(CALIBRATION_BOUNDS.minR)}°~${String(CALIBRATION_BOUNDS.maxR)}°）。`
+  }
+  return null
+}
+
 function isUncalibratedStation(station: PalletStationCalibrationResponse): boolean {
   return (
     station.originX === 0 &&
@@ -305,6 +356,11 @@ async function loadCalibrationData(): Promise<void> {
         pickZ: String(pickA.pickZ),
         pickR: String(pickA.pickR),
         notes: pickA.notes ?? '',
+        locatingConfirmed: pickA.frameKind === 'LocatingFaces',
+        inwardUDeg: String(pickA.inwardUDeg ?? 0),
+        inwardVDeg: String(pickA.inwardVDeg ?? 90),
+        approachRDeg: String(pickA.approachRDeg ?? 0),
+        entrySwapLengthWidth: pickA.entrySwapLengthWidth ?? false,
       }
     }
 
@@ -316,6 +372,11 @@ async function loadCalibrationData(): Promise<void> {
         pickZ: String(pickB.pickZ),
         pickR: String(pickB.pickR),
         notes: pickB.notes ?? '',
+        locatingConfirmed: pickB.frameKind === 'LocatingFaces',
+        inwardUDeg: String(pickB.inwardUDeg ?? 0),
+        inwardVDeg: String(pickB.inwardVDeg ?? 90),
+        approachRDeg: String(pickB.approachRDeg ?? 0),
+        entrySwapLengthWidth: pickB.entrySwapLengthWidth ?? false,
       }
     }
   } catch (err) {
@@ -519,6 +580,18 @@ async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
 
   if (!checkGateBeforeSubmit()) return
 
+  // 定位面确认：必须录入两个箱内方向与入口姿态，后端才允许用于生产取料。
+  const inwardU = parseDecimalCoord(draft.inwardUDeg)
+  const inwardV = parseDecimalCoord(draft.inwardVDeg)
+  const approachR = parseDecimalCoord(draft.approachRDeg)
+  if (draft.locatingConfirmed) {
+    const locatingError = validateLocatingFaces(inwardU, inwardV, approachR)
+    if (locatingError) {
+      showFeedback(locatingError, 'warning')
+      return
+    }
+  }
+
   const payload: CalibrationSavePayload = {
     targetType: 'PickPoint',
     targetId: area,
@@ -527,10 +600,17 @@ async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
     z: pickZ,
     r: pickR,
     notes: draft.notes.trim() || null,
+    frameKind: draft.locatingConfirmed ? 'LocatingFaces' : 'LegacyTeachPoint',
+    inwardUDeg: draft.locatingConfirmed ? inwardU : null,
+    inwardVDeg: draft.locatingConfirmed ? inwardV : null,
+    approachRDeg: draft.locatingConfirmed ? approachR : null,
+    entrySwapLengthWidth: draft.locatingConfirmed ? draft.entrySwapLengthWidth : null,
   }
   const expectedVersion = existingPick?.version ?? 1
   const defaultReason = `操作员更新 ${area} 区进料抓取点基准绝对坐标`
-  const successMsg = `${area} 区进料输送线抓取点基准标定保存成功！`
+  const successMsg = draft.locatingConfirmed
+    ? `${area} 区抓取位定位面确认完成（三面交点 + 箱内方向），可用于生产取料。`
+    : `${area} 区抓取点基准坐标已保存（历史示教点语义，不可用于生产取料）。`
 
   if (!isSuperAdmin.value && !session.hasRecentReauthentication()) {
     openHighRiskDialog({
@@ -772,6 +852,55 @@ onUnmounted(() => {
               />
             </div>
 
+            <div class="pick-item-locating">
+              <label class="locating-toggle">
+                <input v-model="pickDraftA.locatingConfirmed" type="checkbox" />
+                已按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认定位面
+              </label>
+              <p class="locating-hint">
+                未确认时保存为历史示教点语义，生产取料会被拦住；勾选后须填写两个箱内方向与入口姿态。
+              </p>
+              <div v-if="pickDraftA.locatingConfirmed" class="pick-form-grid">
+                <div class="form-item">
+                  <label class="form-label" for="pick-u-a">箱内方向 U (°)</label>
+                  <input
+                    id="pick-u-a"
+                    v-model="pickDraftA.inwardUDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-v-a">箱内方向 V (°)</label>
+                  <input
+                    id="pick-v-a"
+                    v-model="pickDraftA.inwardVDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-approach-r-a">入口抓取姿态 R (°)</label>
+                  <input
+                    id="pick-approach-r-a"
+                    v-model="pickDraftA.approachRDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-swap-a">入口旋转 90°</label>
+                  <label class="locating-toggle">
+                    <input id="pick-swap-a" v-model="pickDraftA.entrySwapLengthWidth" type="checkbox" />
+                    交换长宽投影
+                  </label>
+                </div>
+              </div>
+            </div>
+
             <div class="pick-item-footer">
               <span class="audit-info">
                 最后更新：{{
@@ -862,6 +991,55 @@ onUnmounted(() => {
                 class="dps-input notes-input"
                 placeholder="标定备注说明（如：2号线进料点基准）"
               />
+            </div>
+
+            <div class="pick-item-locating">
+              <label class="locating-toggle">
+                <input v-model="pickDraftB.locatingConfirmed" type="checkbox" />
+                已按「挡停端面 + 单侧靠边面 + 输送承载面」三面交点确认定位面
+              </label>
+              <p class="locating-hint">
+                未确认时保存为历史示教点语义，生产取料会被拦住；勾选后须填写两个箱内方向与入口姿态。
+              </p>
+              <div v-if="pickDraftB.locatingConfirmed" class="pick-form-grid">
+                <div class="form-item">
+                  <label class="form-label" for="pick-u-b">箱内方向 U (°)</label>
+                  <input
+                    id="pick-u-b"
+                    v-model="pickDraftB.inwardUDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-v-b">箱内方向 V (°)</label>
+                  <input
+                    id="pick-v-b"
+                    v-model="pickDraftB.inwardVDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-approach-r-b">入口抓取姿态 R (°)</label>
+                  <input
+                    id="pick-approach-r-b"
+                    v-model="pickDraftB.approachRDeg"
+                    type="text"
+                    inputmode="decimal"
+                    class="dps-input mono"
+                  />
+                </div>
+                <div class="form-item">
+                  <label class="form-label" for="pick-swap-b">入口旋转 90°</label>
+                  <label class="locating-toggle">
+                    <input id="pick-swap-b" v-model="pickDraftB.entrySwapLengthWidth" type="checkbox" />
+                    交换长宽投影
+                  </label>
+                </div>
+              </div>
             </div>
 
             <div class="pick-item-footer">
@@ -1445,6 +1623,27 @@ html[data-theme='dark'] .coord-val {
 
 .notes-input {
   font-size: 12px;
+}
+
+.pick-item-locating {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px dashed color-mix(in srgb, currentcolor 16%, transparent);
+}
+
+.locating-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92em;
+}
+
+.locating-hint {
+  margin: 0;
+  font-size: 0.85em;
+  opacity: 0.75;
 }
 
 .pick-item-footer {

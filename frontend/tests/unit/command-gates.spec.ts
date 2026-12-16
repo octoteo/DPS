@@ -86,6 +86,7 @@ describe('Command gate catalog', () => {
       'ControlLease.ForceTakeover',
       'RemoteControl.SetEnabled',
       'Recovery.ResolveTask',
+      'Inspection.RecollectPickArrival',
       'User.Disable',
       'User.ResetPassword',
       'Role.SavePermissions',

@@ -173,6 +173,7 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletConfirmClea
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletUpdateOrderGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletDeleteOrderGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletBatchDeleteOrdersGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecollectPickArrivalGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, UserDisableGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmAcknowledgeGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmResetGateEvidenceProvider>();

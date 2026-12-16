@@ -9,7 +9,7 @@ using Xunit;
 namespace Domec.DPS.Persistence.IntegrationTests;
 
 /// <summary>
-/// 0052 生产单据编辑/删除迁移的专项回归。
+/// 0057 生产单据编辑/删除迁移的专项回归。
 ///
 /// 为何必须有这组测试：
 ///   BusinessDatabaseMigrator 在事务中执行迁移，SQLite 在事务内忽略
@@ -19,7 +19,7 @@ namespace Domec.DPS.Persistence.IntegrationTests;
 /// </summary>
 public sealed class ProductionOrderMigrationTests : IAsyncLifetime
 {
-    private const string Historical0052Checksum =
+    private const string Historical0057Checksum =
         "E90CB29AECFD6415ACE6AAEA14A349C4F59B0D16D953DBCD42FB16AE97208EDA";
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(),
@@ -44,7 +44,7 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Migration0052_PreservesExistingCyclesAndPlacements_WithForeignKeysEnabled()
+    public async Task Migration0057_PreservesExistingCyclesAndPlacements_WithForeignKeysEnabled()
     {
         await using var database = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
         await database.OpenAsync();
@@ -133,7 +133,7 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
         }
 
         using var stream = typeof(IBusinessDatabaseMigrator).Assembly.GetManifestResourceStream(
-            "Domec.DPS.Persistence.SqlSugar.Migrations.0052_production_order_edit_and_delete.sql")!;
+            "Domec.DPS.Persistence.SqlSugar.Migrations.0057_production_order_edit_and_delete.sql")!;
         using var reader = new StreamReader(stream);
         var migrationSql = (await reader.ReadToEndAsync()).Replace("\r\n", "\n", StringComparison.Ordinal);
 
@@ -161,7 +161,7 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
                         WHERE type = 'index' AND name = 'ix_pallet_cycles_status'),
                     (SELECT COUNT(*) FROM sqlite_master
                         WHERE type = 'index' AND name = 'ux_pallet_placements_cycle_sequence'),
-                    (SELECT COUNT(*) FROM sqlite_master WHERE name = 'pallet_placements_0052');
+                    (SELECT COUNT(*) FROM sqlite_master WHERE name = 'pallet_placements_0057');
                 """;
             await using var rows = await verify.ExecuteReaderAsync();
             Assert.True(await rows.ReadAsync());
@@ -199,7 +199,7 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Migrator_AcceptsHistorical0052Checksum_ForAlreadyUpgradedDatabase()
+    public async Task Migrator_AcceptsHistorical0057Checksum_ForAlreadyUpgradedDatabase()
     {
         var dbPath = Path.Combine(_directory, $"historical-{Guid.NewGuid():N}.db");
         await using (var provider = CreateProvider(dbPath))
@@ -213,8 +213,8 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE schema_history SET checksum = $checksum WHERE version = '0052';";
-            command.Parameters.AddWithValue("$checksum", Historical0052Checksum);
+            command.CommandText = "UPDATE schema_history SET checksum = $checksum WHERE version = '0057';";
+            command.Parameters.AddWithValue("$checksum", Historical0057Checksum);
             Assert.Equal(1, await command.ExecuteNonQueryAsync());
         }
 
@@ -223,13 +223,13 @@ public sealed class ProductionOrderMigrationTests : IAsyncLifetime
         var migrator = afterProvider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
         await migrator.ValidateAsync(CancellationToken.None);
-        Assert.Equal("0052", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0057", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         await using var read = new SqliteConnection(
             $"Data Source={dbPath};Cache=Private;Mode=ReadOnly;Pooling=False");
         await read.OpenAsync();
         await using var history = read.CreateCommand();
-        history.CommandText = "SELECT COUNT(*) FROM schema_history WHERE version = '0052';";
+        history.CommandText = "SELECT COUNT(*) FROM schema_history WHERE version = '0057';";
         Assert.Equal(1L, Convert.ToInt64(await history.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
     }
 

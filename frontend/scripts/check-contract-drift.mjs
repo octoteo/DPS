@@ -65,6 +65,11 @@ const TYPE_MAPPING = [
     openApi: 'PalletConfirmClearedPayload',
     source: 'production.ts',
   },
+  {
+    handWritten: 'RecollectPickArrivalPayload',
+    openApi: 'RecollectPickArrivalPayload',
+    source: 'production.ts',
+  },
   { handWritten: 'BarcodeLabel', openApi: 'BarcodeLabelResponse', source: 'production.ts' },
   { handWritten: 'BarcodeLabelPage', openApi: 'BarcodeLabelPageResponse', source: 'production.ts' },
   { handWritten: 'LabelRemovePayload', openApi: 'LabelRemovePayload', source: 'production.ts' },

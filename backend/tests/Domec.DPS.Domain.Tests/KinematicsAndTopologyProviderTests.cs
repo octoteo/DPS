@@ -67,14 +67,14 @@ public sealed class KinematicsAndTopologyProviderTests
             LabelFace: "Front");
 
         // Act
-        var result = solver.CalculatePlacement(origin, position, safeDeltaZ: 200m);
+        var result = solver.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: 200m);
 
         // Assert
         Assert.Equal(1500m, result.TargetCoord.X);
         Assert.Equal(2400m, result.TargetCoord.Y);
-        Assert.Equal(500m, result.TargetCoord.Z);
+        Assert.Equal(700m, result.TargetCoord.Z);
         Assert.Equal(90m, result.TargetCoord.R);
-        Assert.Equal(700m, result.PrePlaceCoord.Z);
+        Assert.Equal(900m, result.PrePlaceCoord.Z);
     }
 
     [Theory]

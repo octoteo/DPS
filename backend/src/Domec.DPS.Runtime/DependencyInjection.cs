@@ -80,6 +80,12 @@ public static class DependencyInjection
         services.AddSingleton<IStationOperationHandler, Station3022WriteRoutingResultHandler>();
         services.AddSingleton<IStationOperationHandler, Station3011ClearHandshakeHandler>();
         services.AddSingleton<IStationOperationHandler, Station3012ClearHandshakeHandler>();
+        // 抓取位（3028 / 3032）握手：数据接收确认、取料完成回写、握手复位与人工确认重采
+        services.AddSingleton<IStationOperationHandler, StationArrivalDataAckHandler>();
+        services.AddSingleton<IStationOperationHandler, StationPickDoneWritebackHandler>();
+        services.AddSingleton<IStationOperationHandler, StationPickChannelAdmissionHandler>();
+        services.AddSingleton<IStationOperationHandler, StationArrivalHandshakeResetHandler>();
+        services.AddSingleton<IStationOperationHandler, StationPickArrivalRecollectHandler>();
 
         // 注册设备通信与交互日志 (无锁内存通道 + 环形热区 + 后台批量刷盘与双重滚动淘汰)
         services.AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>();
@@ -263,6 +269,7 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, PalletDeleteOrderCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletBatchDeleteOrdersCommandExecutor>();
         services.AddSingleton<ICommandExecutor, InspectionProcessSignalCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, RecollectPickArrivalCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RecoveryResolveTaskCommandExecutor>();
         services.AddSingleton<ICommandExecutor, ControlLeaseAcquireCommandExecutor>();
         services.AddSingleton<ICommandExecutor, ControlLeaseHeartbeatCommandExecutor>();

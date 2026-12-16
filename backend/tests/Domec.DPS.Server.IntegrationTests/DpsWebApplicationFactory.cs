@@ -81,6 +81,10 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Security:TransportMode"] = "HttpLan",
                 ["Security:DataProtectionKeysPath"] = Path.Combine(_directory, "data-protection-keys"),
             };
+            // 测试宿主代表已完成现场签署的站点：作业范围与安全抬升量取测试夹具值。
+            // 这些数值只存在于测试配置，严禁写入生产 appsettings。
+            AddPalletizerWorkArea(values, "Inspection:UpperPalletizerWorkArea");
+            AddPalletizerWorkArea(values, "Inspection:LowerPalletizerWorkArea");
             if (_sessionLifetimeMinutes is not null)
             {
                 values["Security:SessionLifetimeMinutes"] = _sessionLifetimeMinutes;
@@ -103,6 +107,19 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         {
             builder.ConfigureTestServices(_configureTestServices);
         }
+    }
+
+    private static void AddPalletizerWorkArea(Dictionary<string, string?> values, string section)
+    {
+        values[$"{section}:SafeLiftMm"] = "250";
+        values[$"{section}:MinXmm"] = "-10000";
+        values[$"{section}:MaxXmm"] = "10000";
+        values[$"{section}:MinYmm"] = "-10000";
+        values[$"{section}:MaxYmm"] = "10000";
+        values[$"{section}:MinZmm"] = "0";
+        values[$"{section}:MaxZmm"] = "10000";
+        values[$"{section}:MinRdeg"] = "-180";
+        values[$"{section}:MaxRdeg"] = "180";
     }
 
     public async Task<Guid> SeedOperatorAsync(
@@ -530,7 +547,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     Directory.Delete(_directory, recursive: true);
                     break;
                 }
-                catch (IOException) when (attempt < 5)
+                catch (IOException) when (attempt < 12)
                 {
                     Thread.Sleep(200 * attempt);
                     SqliteConnection.ClearAllPools();

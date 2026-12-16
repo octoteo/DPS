@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0052: 生产单据编辑与删除支持
+-- 0057: 生产单据编辑与删除支持
 --
 -- 背景：
 --   生产单据台账此前为只读视图，操作员无法更正录错的托盘/成品，也无法清理
@@ -88,7 +88,7 @@ FROM pallet_cycles;
 
 -- 先备份并移除引用 pallet_cycles 的子表，避免 DROP TABLE 触发外键报错。
 -- 子表结构沿用 0048 重建后的定义，不做任何列变更。
-CREATE TEMP TABLE pallet_placements_0052 AS SELECT * FROM pallet_placements;
+CREATE TEMP TABLE pallet_placements_0057 AS SELECT * FROM pallet_placements;
 DROP TABLE pallet_placements;
 DROP TABLE pallet_cycles;
 ALTER TABLE pallet_cycles_new RENAME TO pallet_cycles;
@@ -101,8 +101,8 @@ CREATE TABLE pallet_placements (
     committed_at TEXT NOT NULL,
     FOREIGN KEY (pallet_cycle_id) REFERENCES pallet_cycles(pallet_cycle_id)
 );
-INSERT INTO pallet_placements SELECT * FROM pallet_placements_0052;
-DROP TABLE pallet_placements_0052;
+INSERT INTO pallet_placements SELECT * FROM pallet_placements_0057;
+DROP TABLE pallet_placements_0057;
 CREATE UNIQUE INDEX ux_pallet_placements_cycle_sequence
     ON pallet_placements(pallet_cycle_id, global_sequence);
 

@@ -121,6 +121,16 @@ import { PERMISSIONS } from '@/security/permissions'
 import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
 import type { RealtimeHandlers, RealtimePort } from '@/realtime/realtime-port'
 
+/**
+ * 业务日期必须与后端 `now.ToLocalTime()` 同语义，使用现场本地日期。
+ * 若改用 UTC 日期，凌晨时段生成的新单据会与页面默认的本地日期筛选不一致而查不到。
+ */
+function formatLocalBusinessDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${String(date.getFullYear())}-${month}-${day}`
+}
+
 const epoch = 'SIM-EPOCH-0001'
 const timestamp = '2026-01-01T00:00:00.000Z'
 const permissions = [
@@ -4311,14 +4321,7 @@ class SimulatorCommands implements CommandPort {
     )
     const nowDate = new Date()
     const now = nowDate.toISOString()
-    // 业务日期必须用本地时区：toISOString() 是 UTC，在 UTC+8 的凌晨会落到前一天，
-    // 导致前端按本地日期筛选台账时查不到刚开工的单据（现场业务日定义也是本地日）。
-    // 用数组拼接而非模板字面量：直接嵌入 number 会触发 restrict-template-expressions。
-    const businessDate = [
-      String(nowDate.getFullYear()),
-      String(nowDate.getMonth() + 1).padStart(2, '0'),
-      String(nowDate.getDate()).padStart(2, '0'),
-    ].join('-')
+    const businessDate = formatLocalBusinessDate(nowDate)
     const seq =
       this.state.completedCycles.length + this.state.stations.filter((s) => s.currentCycle).length + 1
     const documentNo = `PO${businessDate.replaceAll('-', '')}${String(seq).padStart(4, '0')}`

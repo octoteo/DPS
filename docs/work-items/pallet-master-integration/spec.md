@@ -118,7 +118,7 @@ flowchart TD
 **修复**：
 - 后端：以 `station.Configuration.PalletId` 为唯一权威；未绑定则拒绝（`PalletStationPalletBindingRequired`），显式提交不一致则拒绝（`PalletStationPalletBindingMismatch`）。
 - 前端：取消「取第一个启用托盘」兜底；切换工位时无条件跟随绑定（未绑定即清空）；未绑定但已就绪的工位不在候选中，并明确列出工位号提示操作员。
-- 迁移：20 组绑定纳入 `0051` 迁移，不再依赖手工脚本（否则其他环境仅跑迁移会出现「20 个工位全部无法开工」）。
+- 迁移：20 组绑定纳入 `0056` 迁移，不再依赖手工脚本（否则其他环境仅跑迁移会出现「20 个工位全部无法开工」）。
 
 ### 决策 9（第二轮审查后新增）：清线操作必须以「工位当前周期 = 查看的单据」为前提
 
@@ -175,7 +175,7 @@ flowchart TD
 | AC-10 | 成品下拉支持输入编码或名称模糊过滤 | UI 实测 | PASS（组件测 7 项 + E2E） |
 | AC-11 | `./eng/verify.ps1 -Profile Build` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`） |
 | AC-12 | 审查 P1-01：托盘限高前后端契约闭合 | 真实 `PalletSchema` 校验 + 单测 | PASS（`pallet-contract.spec.ts` 4 项） |
-| AC-13 | 审查 P1-02：工位绑定托盘为开单唯一权威来源 | 后端拒绝 + 前端无兜底 + 迁移 0051 | PASS（`PalletStationPalletBindingRequired` / `PalletStationPalletBindingMismatch`） |
+| AC-13 | 审查 P1-02：工位绑定托盘为开单唯一权威来源 | 后端拒绝 + 前端无兜底 + 迁移 0056 | PASS（`PalletStationPalletBindingRequired` / `PalletStationPalletBindingMismatch`） |
 | AC-14 | 审查 P1-03：候选查询与开单共用 `ProductionRecipeGate` | 同源类型调用 | PASS（单测 + Server 集成测试） |
 | AC-15 | `./eng/verify.ps1 -Profile Full` 通过 | 命令执行 | PASS（`VERIFY_STATUS=PASS`，13m24s，10 条 lane 全绿） |
 | AC-16 | 审查 P1-04：历史单据不得操作当前生产托盘周期 | 组件测 + 提交前二次校验 | PASS（`production-cycle-ownership.spec.ts` 2 项：历史单据不显示清线按钮并给出只读原因；当前单据保留清线） |

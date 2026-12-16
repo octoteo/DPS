@@ -53,3 +53,10 @@ public sealed record PalletBatchDeleteOrdersIntent(
     bool PhysicalDelete,
     string? Reason);
 
+/// <summary>
+/// 人工确认后重新采集抓取位当前到位数据（用于身份冲突且 DataReady 持续高电平的恢复）。
+/// </summary>
+public sealed record RecollectPickArrivalIntent(
+    string Barcode,
+    PalletRoute Area,
+    bool PhysicalBoxConfirmed);

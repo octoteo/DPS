@@ -3,9 +3,14 @@
   <ItemGroup>
     <EmbeddedResource Include="Migrations\0048_production_management_replace_batches.sql" />
     <EmbeddedResource Include="Migrations\0049_production_orders_and_pallet_binding.sql" />
-    <EmbeddedResource Include="Migrations\0050_pallet_master_constraints.sql" />
-    <EmbeddedResource Include="Migrations\0051_pallet_station_binding.sql" />
-    <EmbeddedResource Include="Migrations\0052_production_order_edit_and_delete.sql" />
+    <EmbeddedResource Include="Migrations\0050_pick_station_frame_and_robot_task_coordinates.sql" />
+    <EmbeddedResource Include="Migrations\0051_pick_arrival_link_and_layer_sequence.sql" />
+    <EmbeddedResource Include="Migrations\0052_label_reserved_pallet_cycle.sql" />
+    <EmbeddedResource Include="Migrations\0053_pick_task_place_plan.sql" />
+    <EmbeddedResource Include="Migrations\0054_conveyor_arrival_status_pick_channel_released.sql" />
+    <EmbeddedResource Include="Migrations\0055_pallet_master_constraints.sql" />
+    <EmbeddedResource Include="Migrations\0056_pallet_station_binding.sql" />
+    <EmbeddedResource Include="Migrations\0057_production_order_edit_and_delete.sql" />
     <ProjectReference Include="..\Domec.DPS.Application\Domec.DPS.Application.csproj" />
     <ProjectReference Include="..\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
     <ProjectReference Include="..\Domec.DPS.Communication.Abstractions\Domec.DPS.Communication.Abstractions.csproj" />

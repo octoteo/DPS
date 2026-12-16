@@ -30,6 +30,7 @@ public static partial class CommandTypes
     /// <summary>批量删除生产单据（软删除或物理删除）。</summary>
     public const string PalletBatchDeleteOrders = "Pallet.BatchDeleteOrders";
     public const string InspectionProcessSignal = "Inspection.ProcessSignal";
+    public const string InspectionRecollectPickArrival = "Inspection.RecollectPickArrival";
     public const string RecoveryResolveTask = "Recovery.ResolveTask";
     public const string ControlLeaseAcquire = "ControlLease.Acquire";
     public const string ControlLeaseHeartbeat = "ControlLease.Heartbeat";
