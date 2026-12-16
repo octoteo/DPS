@@ -762,15 +762,18 @@ public sealed class Station3011And3012InteractionTests
     }
 
     /// <summary>迟到确认命中已结案周期时不得写入确认，也不得改变终态。</summary>
-    [Fact]
-    public async Task ArrivalDataAckHandler_LateAckOnClosedCycle_KeepsTerminalStatus()
+    [Theory]
+    [InlineData(ArrivalCycleStatus.Closed)]
+    [InlineData(ArrivalCycleStatus.Planning)]
+    [InlineData(ArrivalCycleStatus.PickDispatched)]
+    public async Task ArrivalDataAckHandler_LateAckOnAdvancedCycle_KeepsStatus(ArrivalCycleStatus status)
     {
         var conveyor = new DeviceId("CONVEYOR-01");
         var now = DateTimeOffset.UtcNow;
-        var cycle = ConveyorArrivalCycle.RecordDataReady(
-            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
-            PalletRoute.Upper, Guid.NewGuid(), "BOX-A-ORIGINAL", 12m, 11m, 600m, 400m, 300m, null, now);
-        cycle.Close(now);
+        var cycle = ConveyorArrivalCycle.Rehydrate(
+            Guid.NewGuid(), conveyor.Value, "Station3028.Arrival", "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-A-ORIGINAL", 12m, 11m, 600m, 400m, 300m, null,
+            status, null, null, 1, now, null, now, null, null, now, now);
         var repository = new RejectingInspectionRepository { Arrival = cycle };
         var io = new RecordingDeviceIo();
         io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
@@ -795,7 +798,7 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
         Assert.Equal("ArrivalDataOwnershipLost", result.ProtocolCode);
         Assert.DoesNotContain(io.Writes, write => write.Key == ConveyorProfile.Station3028.DataAck.Key.Key);
-        Assert.Equal(ArrivalCycleStatus.Closed, cycle.Status);
+        Assert.Equal(status, cycle.Status);
         Assert.Null(cycle.BlockedReason);
     }
 
@@ -1089,15 +1092,23 @@ public sealed class Station3011And3012InteractionTests
     {
         var conveyor = new DeviceId("CONVEYOR-01");
         var io = new RecordingDeviceIo();
+        var now = DateTimeOffset.UtcNow;
+        var winner = ConveyorArrivalCycle.RecordDataReady(
+            Guid.NewGuid(), conveyor.Value, ConveyorProfile.Station3028.DataReady.Key.Key, "3028",
+            PalletRoute.Upper, Guid.NewGuid(), "BOX-B-NEW", 12.5m, 11.5m, 600m, 400m, 300m, null, now);
+        io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
+        io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-B-NEW";
+        var repository = new RejectingInspectionRepository();
         var coordinator = new RecordingProductionCoordinator();
         using var provider = new ServiceCollection()
             .AddSingleton<IDeviceIo>(io)
-            .AddSingleton<IInspectionRepository>(new RejectingInspectionRepository())
+            .AddSingleton<IInspectionRepository>(repository)
+            .AddSingleton<IConveyorCheckpointReader>(new WritebackCheckpoint { Completed = true })
             .BuildServiceProvider();
         using var worker = new InspectionOrchestrationWorker(provider, coordinator,
             Options.Create(new InspectionRuntimeOptions()), Options.Create(new InspectionHardwareOptions()),
             NullLogger<InspectionOrchestrationWorker>.Instance);
-        var newCycleId = Guid.NewGuid();
+        var newCycleId = winner.CycleId;
         var supersededCycleId = Guid.NewGuid();
         var dispatch = CreateDispatch("Conveyor.V1:Operation.RecollectPickArrival",
             JsonSerializer.Serialize(new
@@ -1132,6 +1143,29 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal("BOX-B-NEW", signal.Barcode);
         Assert.Equal(12.5m, signal.GrossWeightKg);
         Assert.Equal(300m, signal.BoxHeightMm);
+
+        // 第二次读取先于第一次落库完成，第二个周期被幂等丢弃。
+        var late = CreateDispatch(dispatch.OperationKey,
+            dispatch.PayloadJson.Replace(newCycleId.ToString(), Guid.NewGuid().ToString(), StringComparison.Ordinal));
+        await worker.OnSideEffectCompletedAsync(late, result with
+        {
+            DispatchId = late.DispatchId, EffectId = late.EffectId, CommandId = late.CommandId,
+        }, CancellationToken.None);
+        repository.Arrivals[(winner.StationPoint, winner.CycleId)] = winner;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+        var signals = coordinator.Submitted.Select(item =>
+            JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!).ToArray();
+        Assert.Contains(signals, item => item.Kind == InspectionSignalKinds.PickArrivalAck && item.CycleId == winner.CycleId);
+        Assert.Equal(2, signals.Count(item => item.Kind == InspectionSignalKinds.PickArrivalData));
     }
 
     /// <summary>
@@ -1527,8 +1561,10 @@ public sealed class Station3011And3012InteractionTests
     /// P1：现场箱号与本周期记录冲突时必须阻断周期并给出处置依据，
     /// 不得静默跳过，也不得误写确认。
     /// </summary>
-    [Fact]
-    public async Task IdentityConflict_BlocksCycleWithOperatorGuidance()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdentityConflict_RequiresReadyAfterBarcode(bool revoke)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var conveyor = new DeviceId("CONVEYOR-01");
@@ -1538,6 +1574,16 @@ public sealed class Station3011And3012InteractionTests
             PalletRoute.Upper, Guid.NewGuid(), "BOX-A-ORIGINAL", 12m, 11m, 600m, 400m, 300m, null, now);
         var repository = new RejectingInspectionRepository { Arrival = cycle };
         var io = new RecordingDeviceIo();
+        var barcodeReads = 0;
+        io.BeforeReadAsync = (point, _) =>
+        {
+            if (point == ConveyorProfile.Station3028.Barcode.Key && revoke)
+            {
+                barcodeReads++;
+                io.HighReads.Remove(ConveyorProfile.Station3028.DataReady.Key);
+            }
+            return Task.CompletedTask;
+        };
         io.HighReads.Add(ConveyorProfile.Station3028.DataReady.Key);
         // 现场已是另一箱。
         io.StringReads[ConveyorProfile.Station3028.Barcode.Key.Key] = "BOX-B-NEW";
@@ -1567,6 +1613,12 @@ public sealed class Station3011And3012InteractionTests
         Assert.DoesNotContain(coordinator.Submitted,
             item => JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!.Kind
                 == InspectionSignalKinds.PickArrivalAck);
+        if (revoke)
+        {
+            Assert.Equal(1, barcodeReads);
+            Assert.Equal(ArrivalCycleStatus.AwaitingPick, cycle.Status);
+            return;
+        }
         // 必须阻断并留下可读依据，供操作员处置。
         Assert.Equal(ArrivalCycleStatus.Blocked, cycle.Status);
         Assert.Equal("PickArrivalIdentityConflict", cycle.BlockedReason);
@@ -2304,7 +2356,7 @@ public sealed class Station3011And3012InteractionTests
         public bool UseContinuousConveyorSubscription { get; init; }
         public Channel<DeviceChange> ContinuousConveyorChanges { get; } = Channel.CreateUnbounded<DeviceChange>();
         public Channel<DeviceChange> IndependentPlcChanges { get; } = Channel.CreateUnbounded<DeviceChange>();
-        public Func<DevicePointKey, CancellationToken, Task>? BeforeReadAsync { get; init; }
+        public Func<DevicePointKey, CancellationToken, Task>? BeforeReadAsync { get; set; }
         public Func<DevicePointKey, DeviceQuality>? ReadQuality { get; init; }
         public Action? OnIndependentPlcSubscribe { get; init; }
         private bool _independentPlcSubscribed;

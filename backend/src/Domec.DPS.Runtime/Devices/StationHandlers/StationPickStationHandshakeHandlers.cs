@@ -607,8 +607,7 @@ internal sealed class StationArrivalDataAckHandler(
                     $"抓取位 {stationId} 数据确认对应的到位周期已不可用，已停止过期确认写入。",
                     "ArrivalDataOwnershipLost");
             }
-            if (cycle.Status is ArrivalCycleStatus.Closed or ArrivalCycleStatus.Blocked
-                or ArrivalCycleStatus.PickDone or ArrivalCycleStatus.PickChannelReleased)
+            if (cycle.Status is not (ArrivalCycleStatus.AwaitingData or ArrivalCycleStatus.AwaitingPick))
             {
                 var statusLabel = cycle.Status switch
                 {
@@ -616,6 +615,8 @@ internal sealed class StationArrivalDataAckHandler(
                     ArrivalCycleStatus.Blocked => "已阻断",
                     ArrivalCycleStatus.PickDone => "已完成取料",
                     ArrivalCycleStatus.PickChannelReleased => "通道已释放",
+                    ArrivalCycleStatus.Planning => "规划中",
+                    ArrivalCycleStatus.PickDispatched => "已派发取料",
                     _ => "终态",
                 };
                 return DeviceIoSideEffectDispatcher.PreDispatchRejected(dispatch,
