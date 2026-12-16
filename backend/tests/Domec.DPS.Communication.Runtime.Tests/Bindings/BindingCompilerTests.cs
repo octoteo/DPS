@@ -256,7 +256,7 @@ public sealed class BindingCompilerTests
 
         var compiled = compiler.Compile(robotEntry, binding);
         Assert.NotNull(compiled);
-        Assert.Equal(256, compiled.Points.Count);
+        Assert.Equal(275, compiled.Points.Count);
         Assert.Equal(new DeviceId("ROBOT-01"), compiled.DeviceId);
     }
 

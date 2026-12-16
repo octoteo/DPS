@@ -194,7 +194,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
             // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0058）。
-            Assert.Equal(57, rowCount);
+            Assert.Equal(58, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -204,7 +204,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(57, rowCountAfterRemigrate);
+            Assert.Equal(58, rowCountAfterRemigrate);
         }
     }
 
