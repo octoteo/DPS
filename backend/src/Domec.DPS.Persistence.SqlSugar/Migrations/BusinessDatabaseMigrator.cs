@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0049";
+    public const string CurrentVersion = "0054";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -169,6 +169,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "route", "routing_policy_version", "routed_at",
                 "blocked_reason", "block_detail",
                 "created_by", "created_at", "identified_at", "updated_at", "ended_at", "version", "reserved_pallet_station_id",
+                "reserved_pallet_cycle_id",
             ],
             ["mes_outbox_events"] =
             [
@@ -183,12 +184,28 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "task_id", "barcode", "area", "robot_id", "pick_req_seq", "task_seq",
                 "status", "version", "failure_detail", "created_at", "updated_at", "finished_at",
+                "pick_coord_x", "pick_coord_y", "pick_coord_z", "pick_coord_r", "suction_cups",
+                "box_length_mm", "box_width_mm", "box_height_mm", "station_id",
+                "arrival_station_point", "arrival_cycle_id", "planned_place_json",
             ],
             ["place_tasks"] =
             [
                 "task_id", "barcode", "area", "robot_id", "pallet_station_id", "global_sequence",
                 "layer_number", "placement_id", "task_seq", "status", "version", "failure_detail",
                 "created_at", "updated_at", "finished_at",
+                "pre_place_coord_x", "pre_place_coord_y", "pre_place_coord_z", "pre_place_coord_r",
+                "target_coord_x", "target_coord_y", "target_coord_z", "target_coord_r",
+                "suction_cups", "pallet_code", "total_layers", "total_boxes", "pallet_cycle_id",
+                "layer_sequence",
+            ],
+            ["conveyor_arrival_cycles"] =
+            [
+                "arrival_cycle_id", "device_id", "station_point", "station_id", "area", "cycle_id",
+                "barcode", "gross_weight_kg", "net_weight_kg",
+                "box_length_mm", "box_width_mm", "box_height_mm", "quality_flag",
+                "data_ready_at", "data_acked_at", "pick_requested_at", "pick_acknowledged_at", "pick_done_at",
+                "status", "blocked_reason", "block_detail",
+                "created_at", "updated_at", "version",
             ],
             ["recovery_cases"] =
             [
@@ -214,6 +231,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "calibration_id", "target_type", "target_id", "area", "station_id",
                 "x", "y", "z", "r", "version", "updated_by", "created_at", "updated_at",
                 "remark",
+                "frame_kind", "inward_u_deg", "inward_v_deg", "approach_r_deg", "entry_swap_lw",
             ],
         };
 
@@ -270,8 +288,14 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_inspection_events_occurred",
         "ix_pick_tasks_robot_status",
         "ix_pick_tasks_barcode",
+        "ix_pick_tasks_station_status",
         "ix_place_tasks_robot_status",
         "ix_place_tasks_barcode",
+        "ix_place_tasks_pallet_cycle",
+        "ux_conveyor_arrival_cycle",
+        "ix_conveyor_arrival_status",
+        "ix_conveyor_arrival_barcode",
+        "ix_barcode_labels_reserved_station",
         "ix_recovery_cases_target",
         "ix_recovery_cases_status_updated",
         "ix_control_leases_target_status",
@@ -2316,6 +2340,11 @@ internal sealed class BusinessDatabaseMigrator(
             ]),
         new("0048", "Replace production batches with station scheduling", ReadEmbeddedMigration("0048_production_management_replace_batches.sql")),
         new("0049", "Link production orders with pallet master data and document numbers", ReadEmbeddedMigration("0049_production_orders_and_pallet_binding.sql")),
+        new("0050", "Persist robot task coordinates and upgrade pick stations to locating-face frames", ReadEmbeddedMigration("0050_pick_station_frame_and_robot_task_coordinates.sql")),
+            new("0051", "Link pick tasks to arrival cycles and persist place layer sequence", ReadEmbeddedMigration("0051_pick_arrival_link_and_layer_sequence.sql")),
+            new("0052", "Bind the pallet cycle reserved at S2 routing", ReadEmbeddedMigration("0052_label_reserved_pallet_cycle.sql")),
+            new("0053", "Persist the place plan locked before pick dispatch", ReadEmbeddedMigration("0053_pick_task_place_plan.sql")),
+            new("0054", "Allow PickChannelReleased in conveyor arrival cycle status", ReadEmbeddedMigration("0054_conveyor_arrival_status_pick_channel_released.sql")),
     ];
 
     private static string ReadEmbeddedMigration(string fileName)

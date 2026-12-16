@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 230
+// Schemas: 232
 
 export type paths = {
   '/api/v1/materials': {
@@ -4222,6 +4222,11 @@ export type components = {
       endedAt: null | string
       /** Format: int64 */
       version: number | string
+      reservedPalletStationId?: null | string
+      /** Format: int32 */
+      targetBoxSequence?: null | number | string
+      pickStationBlockDetail?: null | string
+      pickStationBlockReason?: null | string
     }
     BomAddItemPayload: {
       /** Format: uuid */
@@ -4454,6 +4459,15 @@ export type components = {
       /** Format: double */
       r: number | string
       notes?: null | string
+      /** @enum {unknown} */
+      frameKind?: 'LegacyTeachPoint' | 'LocatingFaces' | null
+      /** Format: double */
+      inwardUDeg?: null | number | string
+      /** Format: double */
+      inwardVDeg?: null | number | string
+      /** Format: double */
+      approachRDeg?: null | number | string
+      entrySwapLengthWidth?: null | boolean
     }
     CalibrationSnapshotResponse: {
       stations: components['schemas']['PalletStationCalibrationResponse'][]
@@ -5871,6 +5885,11 @@ export type components = {
        */
       decimals: number | string
     }
+    /**
+     * @default LegacyTeachPoint
+     * @enum {unknown}
+     */
+    PickFrameKind: 'LegacyTeachPoint' | 'LocatingFaces'
     PickPointCalibrationResponse: {
       area: string
       /** Format: double */
@@ -5887,6 +5906,14 @@ export type components = {
       updatedAt: string
       updatedBy: null | string
       notes: null | string
+      frameKind?: components['schemas']['PickFrameKind']
+      /** Format: double */
+      inwardUDeg?: null | number | string
+      /** Format: double */
+      inwardVDeg?: null | number | string
+      /** Format: double */
+      approachRDeg?: null | number | string
+      entrySwapLengthWidth?: null | boolean
     }
     ProblemDetails: {
       type?: null | string
@@ -6140,6 +6167,13 @@ export type components = {
       contentHash: null | string
       /** Format: date-time */
       updatedAt: string
+    }
+    RecollectPickArrivalPayload: {
+      barcode: string
+      /** @enum {unknown} */
+      area: 'Upper' | 'Lower' | 'Manual'
+      /** @default false */
+      physicalBoxConfirmed: boolean
     }
     RecoveryCasePageResponse: {
       items: components['schemas']['RecoveryCaseResponse'][]
@@ -6691,6 +6725,10 @@ export type BarcodeLabelResponse = {
   updatedAt: string
   endedAt: string | null
   version: number | string
+  reservedPalletStationId?: string | null
+  targetBoxSequence?: number | string | null
+  pickStationBlockDetail?: string | null
+  pickStationBlockReason?: string | null
 }
 
 export type BomAddItemPayload = {
@@ -6866,6 +6904,11 @@ export type CalibrationSavePayload = {
   z: number | string
   r: number | string
   notes?: string | null
+  frameKind?: 'LegacyTeachPoint' | 'LocatingFaces' | null
+  inwardUDeg?: number | string | null
+  inwardVDeg?: number | string | null
+  approachRDeg?: number | string | null
+  entrySwapLengthWidth?: boolean | null
 }
 
 export type CalibrationSnapshotResponse = {
@@ -8018,6 +8061,8 @@ export type PeripheralTriggerResponse = {
   decimals?: number | string
 }
 
+export type PickFrameKind = 'LegacyTeachPoint' | 'LocatingFaces'
+
 export type PickPointCalibrationResponse = {
   area: string
   pickX: number | string
@@ -8028,6 +8073,11 @@ export type PickPointCalibrationResponse = {
   updatedAt: string
   updatedBy: string | null
   notes: string | null
+  frameKind?: PickFrameKind
+  inwardUDeg?: number | string | null
+  inwardVDeg?: number | string | null
+  approachRDeg?: number | string | null
+  entrySwapLengthWidth?: boolean | null
 }
 
 export type ProblemDetails = {
@@ -8230,6 +8280,12 @@ export type RecipeVersionSummaryResponse = {
   productionEligibility: ProductionEligibilityResponse
   contentHash: string | null
   updatedAt: string
+}
+
+export type RecollectPickArrivalPayload = {
+  barcode: string
+  area: 'Upper' | 'Lower' | 'Manual'
+  physicalBoxConfirmed?: boolean
 }
 
 export type RecoveryCasePageResponse = {

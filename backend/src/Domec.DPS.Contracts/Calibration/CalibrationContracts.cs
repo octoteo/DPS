@@ -9,6 +9,14 @@ public enum CalibrationTargetType
     PickPoint,
 }
 
+/// <summary>抓取位坐标基准语义（契约投影；领域枚举不得泄漏到 Contracts）。</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PickFrameKind>))]
+public enum PickFrameKind
+{
+    LegacyTeachPoint,
+    LocatingFaces,
+}
+
 public sealed record PalletStationCalibrationResponse(
     string StationId,
     string Area,
@@ -31,7 +39,13 @@ public sealed record PickPointCalibrationResponse(
     long Version,
     DateTimeOffset UpdatedAt,
     string? UpdatedBy,
-    string? Notes);
+    string? Notes,
+    // 定位面语义：页面据此回显已确认状态，并允许录入箱内方向与入口姿态。
+    PickFrameKind FrameKind = PickFrameKind.LegacyTeachPoint,
+    decimal? InwardUDeg = null,
+    decimal? InwardVDeg = null,
+    decimal? ApproachRDeg = null,
+    bool? EntrySwapLengthWidth = null);
 
 public sealed record CalibrationSnapshotResponse(
     IReadOnlyList<PalletStationCalibrationResponse> Stations,
@@ -45,4 +59,10 @@ public sealed record CalibrationSavePayload(
     decimal Y,
     decimal Z,
     decimal R,
-    string? Notes = null);
+    string? Notes = null,
+    // 定位面确认字段：frameKind=LocatingFaces 时必须同时给出两个箱内方向与入口姿态。
+    PickFrameKind? FrameKind = null,
+    decimal? InwardUDeg = null,
+    decimal? InwardVDeg = null,
+    decimal? ApproachRDeg = null,
+    bool? EntrySwapLengthWidth = null);

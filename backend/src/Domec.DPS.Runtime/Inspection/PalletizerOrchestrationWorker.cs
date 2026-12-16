@@ -370,7 +370,11 @@ public sealed class PalletizerOrchestrationWorker(
                     InspectionSignalKinds.PickDone,
                     Decision: "Ok",
                     Area: area), pickTask.Id, cancellationToken).ConfigureAwait(false);
-                await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
+                // 真实抓取位在持箱提交、输送线回写后统一复位，避免迟到的复位清掉放料请求。
+                if (!pickTask.ArrivalCycleId.HasValue)
+                {
+                    await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
+                }
                 break;
 
             case 20: // 放料完成

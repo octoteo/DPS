@@ -61,7 +61,7 @@ public sealed class PalletKinematicsChallengeTests
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
         var ex = Assert.Throws<DomainRuleException>(() =>
-            PalletKinematics.CalculatePlacement(origin, position, invalidSafeDeltaZ));
+            PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: invalidSafeDeltaZ));
         Assert.Equal("InvalidSafeDeltaZ", ex.Code);
     }
 
@@ -71,9 +71,11 @@ public sealed class PalletKinematicsChallengeTests
         var origin = new StationOrigin(1000m, 2000m, 300m, 0m);
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, PalletKinematics.MinSafeDeltaZ);
-        Assert.Equal(500m, result.PrePlaceCoord.Z);
-        Assert.Equal(350m, result.TargetCoord.Z);
+        // 目标 Z = 300 + 50 + 100 = 450；预放 = 450 + 最小抬升 150 = 600
+        var result = PalletKinematics.CalculatePlacement(
+            origin, position, boxHeightMm: 100m, safeDeltaZ: PalletKinematics.MinSafeDeltaZ);
+        Assert.Equal(600m, result.PrePlaceCoord.Z);
+        Assert.Equal(450m, result.TargetCoord.Z);
     }
 
     // =========================================================================
@@ -86,10 +88,37 @@ public sealed class PalletKinematicsChallengeTests
         var origin = new StationOrigin(1000m, 2000m, 300m, 0m);
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, -50m, BoxRotation.Deg0, "Front");
 
-        var result = PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ: 200m);
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 200m, safeDeltaZ: 200m);
 
-        Assert.Equal(250m, result.TargetCoord.Z);
-        Assert.Equal(450m, result.PrePlaceCoord.Z);
+        // 层底面 -50，箱高 200 ⇒ 目标 Z = 300 - 50 + 200 = 450
+        Assert.Equal(450m, result.TargetCoord.Z);
+        Assert.Equal(650m, result.PrePlaceCoord.Z);
+    }
+
+    [Fact]
+    public void CalculatePlacement_RejectsZeroBoxHeight_PreventingBaseDiveOntoPallet()
+    {
+        // 缺口径曾按箱底高度下探：机械手会把整箱压进托盘承载面。
+        var origin = new StationOrigin(1000m, 2000m, 300m, 0m);
+        var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 200m, 0m, BoxRotation.Deg0, "Front");
+
+        var ex = Assert.Throws<DomainRuleException>(() =>
+            PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 0m, safeDeltaZ: 200m));
+        Assert.Equal("BoxHeightRequired", ex.Code);
+    }
+
+    [Fact]
+    public void CalculatePlacement_AddsBoxHeightOnTopOfLayerBaseZ()
+    {
+        // 第二层：配方层底面 Z=400mm，箱高 300mm ⇒ 目标 Z = 300 + 400 + 300 = 1000mm
+        var origin = new StationOrigin(0m, 0m, 300m, 0m);
+        var position = new PalletPositionSnapshot(
+            5, 2, Guid.NewGuid(), 1, 0m, 0m, 400m, BoxRotation.Deg0, "Front");
+
+        var result = PalletKinematics.CalculatePlacement(origin, position, boxHeightMm: 300m, safeDeltaZ: 150m);
+
+        Assert.Equal(1000m, result.TargetCoord.Z);
+        Assert.Equal(1150m, result.PrePlaceCoord.Z);
     }
 
     // =========================================================================

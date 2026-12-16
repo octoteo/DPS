@@ -260,8 +260,38 @@ internal static class ProductionEndpoints
         var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
         var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
 
+        // 目标箱位来自本箱已提交的放料任务：未派发放料时保持 null，前端据此显示「等待锁定」。
+        var items = new List<BarcodeLabelResponse>(result.Items.Count);
+        foreach (var label in result.Items)
+        {
+            var view = ProductionContractMapper.BarcodeLabel(label);
+            var placeTasks = await repository
+                .ReadPlaceTasksByBarcodeAsync(label.Id, cancellationToken)
+                .ConfigureAwait(false);
+            var current = placeTasks
+                .Where(task => task.Status is DomainProduction.RobotTaskStatus.Submitted
+                    or DomainProduction.RobotTaskStatus.Executing
+                    or DomainProduction.RobotTaskStatus.Done)
+                .OrderByDescending(task => task.CreatedAt)
+                .FirstOrDefault();
+            // 抓取位侧阻断（如缺定位面标定）不在标签自身字段上，必须单独投影，否则现场看到空白。
+            var arrival = await repository
+                .FindCurrentArrivalCycleByBarcodeAsync(label.Id, cancellationToken)
+                .ConfigureAwait(false);
+            items.Add(view with
+            {
+                TargetBoxSequence = current?.GlobalSequence,
+                PickStationBlockDetail = arrival is { Status: DomainProduction.ArrivalCycleStatus.Blocked }
+                    ? arrival.BlockDetail ?? arrival.BlockedReason
+                    : null,
+                PickStationBlockReason = arrival is { Status: DomainProduction.ArrivalCycleStatus.Blocked }
+                    ? arrival.BlockedReason
+                    : null,
+            });
+        }
+
         return Results.Ok(new BarcodeLabelPageResponse(
-            result.Items.Select(ProductionContractMapper.BarcodeLabel).ToArray(),
+            items,
             result.Page,
             result.PageSize,
             result.Total,
@@ -571,7 +601,10 @@ internal static class ProductionContractMapper
         label.IdentifiedAt,
         label.UpdatedAt,
         label.EndedAt,
-        label.Version);
+        label.Version)
+    {
+        ReservedPalletStationId = label.ReservedPalletStationId,
+    };
 
     internal static T Parse<T>(Enum value) where T : struct, Enum =>
         Enum.Parse<T>(value.ToString(), ignoreCase: false);

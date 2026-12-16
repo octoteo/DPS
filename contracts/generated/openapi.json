@@ -6,7 +6,7 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:15189/"
+      "url": "http://localhost/"
     }
   ],
   "paths": {
@@ -4140,6 +4140,33 @@
               "string"
             ],
             "format": "int64"
+          },
+          "reservedPalletStationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetBoxSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pickStationBlockDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pickStationBlockReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5026,6 +5053,46 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "frameKind": {
+            "enum": [
+              "LegacyTeachPoint",
+              "LocatingFaces",
+              null
+            ]
+          },
+          "inwardUDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "inwardVDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "approachRDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entrySwapLengthWidth": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -10614,6 +10681,13 @@
           }
         }
       },
+      "PickFrameKind": {
+        "enum": [
+          "LegacyTeachPoint",
+          "LocatingFaces"
+        ],
+        "default": "LegacyTeachPoint"
+      },
       "PickPointCalibrationResponse": {
         "required": [
           "area",
@@ -10685,6 +10759,42 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "frameKind": {
+            "$ref": "#/components/schemas/PickFrameKind"
+          },
+          "inwardUDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "inwardVDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "approachRDeg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entrySwapLengthWidth": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -11744,6 +11854,29 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "RecollectPickArrivalPayload": {
+        "required": [
+          "barcode",
+          "area"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "area": {
+            "enum": [
+              "Upper",
+              "Lower",
+              "Manual"
+            ]
+          },
+          "physicalBoxConfirmed": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -13604,6 +13737,7 @@
     "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
     "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
+    "Inspection.RecollectPickArrival": "#/components/schemas/RecollectPickArrivalPayload",
     "User.Disable": "#/components/schemas/UserDisablePayload",
     "Alarm.Acknowledge": "#/components/schemas/AlarmAcknowledgePayload",
     "Alarm.Reset": "#/components/schemas/AlarmResetPayload",

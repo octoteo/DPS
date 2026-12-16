@@ -246,13 +246,17 @@
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/InspectionCommandExecutors.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
+        "backend/src/Domec.DPS.Runtime/Devices/StationHandlers/StationPickStationHandshakeHandlers.cs",
         "backend/src/Domec.DPS.Runtime/Devices/DeviceIoSideEffectDispatcher.cs",
         "backend/src/Domec.DPS.Communication.Abstractions/Devices/PlcHandshakeProfile.cs",
+        "contracts/generated/openapi.json",
+        "frontend/src/modules/inspection/InspectionsView.vue",
         "docs/work-items/pick-place-runtime"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Domain.Tests/RobotTaskTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Runtime.Tests/Station3011And3012InteractionTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/RobotTaskApiTests.cs"
       ],
       "tbcIds": [

@@ -1,4 +1,4 @@
-﻿using Domec.DPS.Domain.Common;
+using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -41,7 +41,7 @@ public sealed class SqlSugarPalletStationCalibrationRepositoryTests : IAsyncLife
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
 
-        Assert.Equal("0049", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0054", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         var repository = provider.GetRequiredService<IPalletStationCalibrationRepository>();
         var all = await repository.ReadAllAsync(CancellationToken.None);

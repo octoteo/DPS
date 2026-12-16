@@ -141,6 +141,67 @@ public sealed class CalibrationApiTests
         Assert.True(staleResponse.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity);
     }
 
+    /// <summary>
+    /// 定位面确认入口：页面必须能提交两个箱内方向与入口姿态，并在快照中回显确认状态。
+    /// 未确认的历史示教点不得阻止页面完成确认（否则命令 5 永远被拦）。
+    /// </summary>
+    [Fact]
+    public async Task PickPointLocatingFacesCanBeConfirmedThroughThePagePayload()
+    {
+        using var factory = new DpsWebApplicationFactory(
+            extraConfiguration: new Dictionary<string, string?>
+            {
+                ["Runtime:Projection:OperatingMode"] = "Manual",
+                ["Runtime:Projection:RuntimeState"] = "Ready",
+            });
+        const string editorName = "calibration-locating-editor";
+        const string editorPassword = "Calibration-Locating-Passw0rd!";
+        await factory.SeedOperatorAsync(
+            editorName,
+            editorPassword,
+            includeProductionRead: false,
+            includeSystemRead: false,
+            includeCalibrationRead: true,
+            includeCalibrationEdit: true);
+        using var editor = Client(factory);
+        await LoginAsync(editor, editorName, editorPassword);
+        await SetAntiforgeryAsync(editor);
+        using var reauth = await editor.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest(editorPassword));
+        Assert.Equal(HttpStatusCode.OK, reauth.StatusCode);
+        await SetAntiforgeryAsync(editor);
+
+        var before = await editor.GetFromJsonAsync<PickPointCalibrationResponse>("/api/v1/calibration/pick-points/A");
+        Assert.NotNull(before);
+        // 升级后原有记录属于历史示教点，页面据此显示「未确认」。
+        Assert.Equal(PickFrameKind.LegacyTeachPoint, before.FrameKind);
+
+        var commandId = Guid.NewGuid();
+        var response = await editor.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.CalibrationSave}",
+            Request(commandId, before.Version, new CalibrationSavePayload(
+                CalibrationTargetType.PickPoint,
+                "A",
+                1000m, 2000m, 850m, 0m,
+                "现场按挡停面与侧靠面确认",
+                PickFrameKind.LocatingFaces,
+                0m, 90m, 0m, false)));
+        var responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, responseBody);
+
+        var finalStatus = await WaitForTerminalAsync(editor, commandId);
+        Assert.Equal(CommandState.Completed, finalStatus.State);
+
+        var confirmed = await editor.GetFromJsonAsync<PickPointCalibrationResponse>("/api/v1/calibration/pick-points/A");
+        Assert.NotNull(confirmed);
+        Assert.Equal(PickFrameKind.LocatingFaces, confirmed.FrameKind);
+        Assert.Equal(0m, confirmed.InwardUDeg);
+        Assert.Equal(90m, confirmed.InwardVDeg);
+        Assert.Equal(0m, confirmed.ApproachRDeg);
+        Assert.False(confirmed.EntrySwapLengthWidth);
+    }
+
     private static HttpClient Client(DpsWebApplicationFactory factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
 

@@ -59,6 +59,17 @@ internal sealed class CommandRecoveryService(
             }
         }
 
+        // 派发 Worker 启动前收尾旧计划。已领取但未完成的指令仍按上面的结果未知处理。
+        while (await sideEffects.TryClaimStalePalletizerAsync(
+            versionClock.ServerEpoch, now, cancellationToken).ConfigureAwait(false) is { } stale)
+        {
+            await coordinator.RecordSideEffectResultAsync(new SideEffectDispatchResult(
+                stale.DispatchId, stale.DispatchId, stale.EffectId, stale.CommandId,
+                SideEffectOutcome.NotDispatched, now, "RestartRequiresReadmission",
+                "重启前的码垛指令尚未派发，已停止执行。请核对实物、工位和机械手状态后重新准入。"),
+                cancellationToken).ConfigureAwait(false);
+        }
+
         while (true)
         {
             var interrupted = await commandStore.GetRecoveryCandidatesAsync(

@@ -79,9 +79,27 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
         return ValueTask.FromResult(new SideEffectStageResult(SideEffectStageKind.Created, plan.SideEffect.EffectId));
     }
 
+    private static readonly string[] RequireReadmission =
+    [
+        "PalletizerRobot.V1:Operation.WritePickTask", "PalletizerRobot.V1:Operation.WritePlaceTask",
+        "PlcHandshake.V1:Operation.WritePickTask", "PlcHandshake.V1:Operation.WritePlaceTask",
+        "Conveyor.V1:Operation.StationPickDoneWriteback", "Conveyor.V1:Operation.PickChannelAdmission",
+        "Conveyor.V1:Operation.StationArrivalDataAck", "Conveyor.V1:Operation.StationArrivalHandshakeReset",
+        "Conveyor.V1:Operation.RecollectPickArrival",
+    ];
+
+    public ValueTask<DeviceSideEffectDispatch?> TryClaimStalePalletizerAsync(
+        string serverEpoch, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ClaimPending(serverEpoch, now, true, cancellationToken);
+
     public ValueTask<DeviceSideEffectDispatch?> TryClaimPendingAsync(
+        string serverEpoch, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ClaimPending(serverEpoch, now, false, cancellationToken);
+
+    private ValueTask<DeviceSideEffectDispatch?> ClaimPending(
         string serverEpoch,
         DateTimeOffset now,
+        bool onlyPalletizer,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -90,10 +108,12 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
         DeviceSideEffectDispatch? dispatch = null;
         var transaction = database.Ado.UseTran(() =>
         {
-            var pending = database.Queryable<DeviceOutboxEntity>()
-                .Where(row => row.State == Pending)
-                .OrderBy(row => row.CreatedAt, OrderByType.Asc)
-                .First();
+            var query = database.Queryable<DeviceOutboxEntity>().Where(row => row.State == Pending);
+            if (onlyPalletizer)
+            {
+                query = query.In(row => row.OperationKey, RequireReadmission);
+            }
+            var pending = query.OrderBy(row => row.CreatedAt, OrderByType.Asc).First();
             if (pending is null)
             {
                 return;
@@ -262,19 +282,25 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
                 throw new InvalidOperationException($"Dispatch journal '{result.DispatchId}' changed while completing.");
             }
 
-            if (!isNotDispatched)
+            // 旧握手失效时应结束原命令，由新的现场核对触发后续处置。
+            // 其他未派发结果沿用现有命令投影规则。
+            if (!isNotDispatched || SideEffectOutcomeExtensions.RequiresPalletizerReadmission(result))
             {
                 var commandEntity = CommandRecordEntity.FromDomain(command);
                 var updatedCommand = database.Updateable(commandEntity)
                     .Where(row => row.CommandId == commandEntity.CommandId && row.Version == command.Version - 1)
                     .ExecuteCommand();
-                if (updatedCommand != 1)
+                if (updatedCommand != 1 && !(isNotDispatched && database.Queryable<CommandRecordEntity>()
+                    .Any(row => row.CommandId == commandEntity.CommandId && row.Version == commandEntity.Version &&
+                                row.Status == commandEntity.Status)))
                 {
                     throw new InvalidOperationException(
                         $"Command version conflict for {command.Id}. Expected persisted version {command.Version - 1}.");
                 }
 
-                var intentStatus = result.Outcome == SideEffectOutcome.Succeeded ? Completed : result.Outcome.ToString();
+                // 意图已收尾，未派发原因由日志保留，命令终态为失败。
+                var intentStatus = isNotDispatched || result.Outcome == SideEffectOutcome.Succeeded
+                    ? Completed : result.Outcome.ToString();
                 var updatedIntent = database.Ado.ExecuteCommand(
                     """
                     UPDATE production_intents

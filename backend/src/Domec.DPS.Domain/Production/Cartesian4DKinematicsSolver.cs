@@ -18,8 +18,9 @@ public sealed class Cartesian4DKinematicsSolver : IKinematicsSolver
     public KinematicsResult CalculatePlacement(
         StationOrigin origin,
         PalletPositionSnapshot position,
+        decimal boxHeightMm,
         decimal safeDeltaZ = PalletKinematics.DefaultSafeDeltaZ) =>
-        PalletKinematics.CalculatePlacement(origin, position, safeDeltaZ);
+        PalletKinematics.CalculatePlacement(origin, position, boxHeightMm, safeDeltaZ);
 
     public (SpatialPoint4D PrePlace, SpatialPoint4D Target) Transform(
         decimal x0, decimal y0, decimal z0, decimal r0,

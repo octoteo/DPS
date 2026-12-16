@@ -61,6 +61,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(PalletRequestClearPayload), null, cancellationToken).ConfigureAwait(false);
         var palletConfirmClearedPayload = await context.GetOrCreateSchemaAsync(
             typeof(PalletConfirmClearedPayload), null, cancellationToken).ConfigureAwait(false);
+        var recollectPickArrivalPayload = await context.GetOrCreateSchemaAsync(
+            typeof(RecollectPickArrivalPayload), null, cancellationToken).ConfigureAwait(false);
         var userDisablePayload = await context.GetOrCreateSchemaAsync(
             typeof(UserDisablePayload), null, cancellationToken).ConfigureAwait(false);
         var alarmAcknowledgePayload = await context.GetOrCreateSchemaAsync(
@@ -173,6 +175,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["PalletStartCyclePayload"] = palletStartCyclePayload;
         document.Components.Schemas["PalletRequestClearPayload"] = palletRequestClearPayload;
         document.Components.Schemas["PalletConfirmClearedPayload"] = palletConfirmClearedPayload;
+        document.Components.Schemas["RecollectPickArrivalPayload"] = recollectPickArrivalPayload;
         document.Components.Schemas["UserDisablePayload"] = userDisablePayload;
         document.Components.Schemas["AlarmAcknowledgePayload"] = alarmAcknowledgePayload;
         document.Components.Schemas["AlarmResetPayload"] = alarmResetPayload;
@@ -216,6 +219,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.PalletStartCycle] = "#/components/schemas/PalletStartCyclePayload",
             [CommandTypes.PalletRequestClear] = "#/components/schemas/PalletRequestClearPayload",
             [CommandTypes.PalletConfirmCleared] = "#/components/schemas/PalletConfirmClearedPayload",
+            [CommandTypes.InspectionRecollectPickArrival] = "#/components/schemas/RecollectPickArrivalPayload",
             [CommandTypes.UserDisable] = "#/components/schemas/UserDisablePayload",
             [CommandTypes.AlarmAcknowledge] = "#/components/schemas/AlarmAcknowledgePayload",
             [CommandTypes.AlarmReset] = "#/components/schemas/AlarmResetPayload",

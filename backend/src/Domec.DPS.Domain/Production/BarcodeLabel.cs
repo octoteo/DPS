@@ -38,6 +38,12 @@ public sealed class BarcodeLabel
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public string? ReservedPalletStationId { get; private set; }
+
+    /// <summary>
+    /// S2 分流时绑定的托盘周期。
+    /// 同一工位换托后周期会变化，放料前必须用它识别「绑定托已换掉」而不是静默沿用新托。
+    /// </summary>
+    public Guid? ReservedPalletCycleId { get; private set; }
     public RecipeProductionSnapshot? Recipe { get; private set; }
     public string? WeightUnit { get; private set; }
     public DeviceQuality WeightQuality { get; private set; }
@@ -724,7 +730,12 @@ public sealed class BarcodeLabel
         return true;
     }
 
-    public void ApplyRouteDecision(PalletRoute route, string routingPolicyVersion, DateTimeOffset now, string? reservedPalletStationId = null)
+    public void ApplyRouteDecision(
+        PalletRoute route,
+        string routingPolicyVersion,
+        DateTimeOffset now,
+        string? reservedPalletStationId = null,
+        Guid? reservedPalletCycleId = null)
     {
         if (LineStage != LinePassStage.Routing)
         {
@@ -734,6 +745,7 @@ public sealed class BarcodeLabel
         }
         Route = route;
         ReservedPalletStationId = reservedPalletStationId;
+        ReservedPalletCycleId = reservedPalletCycleId;
         RoutingPolicyVersion = routingPolicyVersion;
         LineStage = LinePassStage.RouteCommitted;
         UpdatedAt = now;
@@ -816,7 +828,18 @@ public sealed class BarcodeLabel
         Version++;
     }
 
-    public void BeginPlacing(DateTimeOffset now, string? stationId = null)
+    public void ConfirmStillHeld(DateTimeOffset now)
+    {
+        if (LineStage != LinePassStage.Placing)
+        {
+            throw new DomainRuleException("PlacingStageRequired", "当前纸箱未处于放料阶段，请刷新后核对实际持箱状态。");
+        }
+        LineStage = LinePassStage.HeldByRobot;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    public void BeginPlacing(DateTimeOffset now, string? stationId = null, Guid? palletCycleId = null)
     {
         if (LineStage != LinePassStage.HeldByRobot)
         {
@@ -824,7 +847,11 @@ public sealed class BarcodeLabel
                 "HeldByRobotRequired",
                 $"Barcode '{Id}' is in stage {LineStage} and cannot begin placing.");
         }
-        ReservedPalletStationId = stationId ?? ReservedPalletStationId;
+        if (stationId is not null)
+        {
+            ReservedPalletStationId = stationId;
+            ReservedPalletCycleId = palletCycleId;
+        }
         LineStage = LinePassStage.Placing;
         UpdatedAt = now;
         Version++;
@@ -840,6 +867,7 @@ public sealed class BarcodeLabel
         }
         LineStage = LinePassStage.Placed;
         ReservedPalletStationId = null;
+        ReservedPalletCycleId = null;
         Status = LabelStatus.Completed;
         EndedAt = now;
         UpdatedAt = now;
@@ -851,6 +879,15 @@ public sealed class BarcodeLabel
             Recipe?.PackagingMaterialLengthMm ?? 0m,
             Recipe?.PackagingMaterialWidthMm ?? 0m,
             WeightKg ?? Recipe?.NominalPackedUnitWeightKg ?? 0m);
+
+    /// <summary>
+    /// 本箱用于整箱坐标规划的长宽高。取自配方固化快照中的包装物料规格；
+    /// 三项未同时有效时返回 null，由调用方在派发前阻断，禁止猜测尺寸。
+    /// </summary>
+    public BoxDimensions? BoxDimensions => BoxDimensions.TryCreate(
+        Recipe?.PackagingMaterialLengthMm,
+        Recipe?.PackagingMaterialWidthMm,
+        Recipe?.PackagingMaterialHeightMm);
 
     public static BarcodeLabel Rehydrate(
         string barcode,
@@ -891,7 +928,8 @@ public sealed class BarcodeLabel
         DateTimeOffset updatedAt,
         DateTimeOffset? endedAt,
         long version,
-        string? reservedPalletStationId = null)
+        string? reservedPalletStationId = null,
+        Guid? reservedPalletCycleId = null)
     {
         return new BarcodeLabel
         {
@@ -913,6 +951,7 @@ public sealed class BarcodeLabel
             Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
 
             ReservedPalletStationId = reservedPalletStationId,
+            ReservedPalletCycleId = reservedPalletCycleId,
             Recipe = recipe,
             WeightUnit = weightUnit,
             WeightQuality = weightQuality,

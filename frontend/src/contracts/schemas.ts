@@ -993,6 +993,11 @@ export const BarcodeLabelSchema = z
     routedAt: timestamp.nullable(),
     blockedReason: LabelBlockReasonSchema.nullable(),
     blockDetail: z.string().nullable(),
+    // S2 扫码时分配的具体托盘工位；放料前改派以事件留痕。
+    reservedPalletStationId: z.string().nullable(),
+    targetBoxSequence: z.number().int().positive().nullable(),
+    pickStationBlockDetail: z.string().nullable(),
+    pickStationBlockReason: z.string().nullable(),
     createdBy: z.string().nullable(),
     createdAt: timestamp,
     identifiedAt: timestamp.nullable(),
@@ -1540,6 +1545,11 @@ export const CalibrationSavePayloadSchema = z.object({
   z: z.number(),
   r: z.number(),
   notes: z.string().nullable().optional(),
+  frameKind: z.enum(['LegacyTeachPoint', 'LocatingFaces']).nullable().optional(),
+  inwardUDeg: z.number().nullable().optional(),
+  inwardVDeg: z.number().nullable().optional(),
+  approachRDeg: z.number().nullable().optional(),
+  entrySwapLengthWidth: z.boolean().nullable().optional(),
 })
 
 export const DeviceSuctionCupStatusSchema = z.object({

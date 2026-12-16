@@ -45,4 +45,11 @@ public sealed record CalibrationSaveIntent(
     decimal Y,
     decimal Z,
     decimal R,
-    string? Notes = null);
+    string? Notes = null,
+    // 抓取位坐标基准语义；缺省保持历史示教点，不影响既有工位标定。
+    // 可空：客户端未提交该字段时保持历史示教点语义，避免反序列化拒绝。
+    PickFrameKind? FrameKind = null,
+    decimal? InwardUDeg = null,
+    decimal? InwardVDeg = null,
+    decimal? ApproachRDeg = null,
+    bool? EntrySwapLengthWidth = null);
