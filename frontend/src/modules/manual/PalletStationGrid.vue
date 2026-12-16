@@ -6,7 +6,7 @@ import type { PalletStationState, PalletStation } from '@/contracts/production'
 export interface StationViewModel {
   stationId: string
   area: 'A' | 'B'
-  observedPalletPresent: boolean | null
+  observedPalletPresent: boolean
   palletCode: string
   status: PalletStationState
   blockedReason?: string | null
@@ -53,7 +53,7 @@ const stations = ref<StationViewModel[]>(
     return {
       stationId,
       area,
-      observedPalletPresent: null,
+      observedPalletPresent: false,
       palletCode: '',
       status: 'Empty',
       blockedReason: null,
@@ -80,7 +80,7 @@ watch(
       if (target) {
         target.status = ps.state
         target.blockedReason = ps.blockedReason ?? null
-        target.observedPalletPresent = ps.observedPalletPresent ?? null
+        target.observedPalletPresent = ps.observedPalletPresent === true
         if (ps.currentCycle) {
           target.palletCode = ps.currentCycle.palletCycleId
           target.currentLayer = ps.currentCycle.currentLayer
@@ -213,15 +213,7 @@ function statusChinese(status: PalletStationState): string {
               }"
             >
               <span class="sensor-dot" />
-              <span>
-                {{
-                  st.observedPalletPresent === true
-                    ? '托盘在位'
-                    : st.observedPalletPresent === false
-                      ? '托盘缺位'
-                      : '状态未知'
-                }}
-              </span>
+              <span>{{ st.observedPalletPresent ? '托盘在位' : '托盘不在位' }}</span>
             </div>
 
             <div class="signal-lamps-group">
@@ -274,11 +266,11 @@ function statusChinese(status: PalletStationState): string {
               type="button"
               class="st-action-btn st-action-btn--confirm"
               :class="{ 'st-action-btn--highlight': st.status === 'Clearing' }"
-              :disabled="disabled || st.status === 'Blocked' || st.status !== 'Clearing'"
-              title="仅在清托中确认现场旧托盘已移走并完成清线"
+              :disabled="disabled || st.status === 'Blocked'"
+              title="模拟按下现场工位确认按钮"
               @click="handleConfirmSignal(st)"
             >
-              确认旧托盘已移走
+              人工确认
             </button>
             <button
               type="button"

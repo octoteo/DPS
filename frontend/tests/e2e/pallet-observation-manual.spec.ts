@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test.describe('手动控制台现场垛状态观察', () => {
-  test('三态来自现场观察且维护按钮不发生横向溢出', async ({ page }) => {
+  test('托盘在位按垛状态二值显示且人工确认按钮不发生横向溢出', async ({ page }) => {
     await page.goto('/manual')
     await page.waitForLoadState('networkidle')
 
@@ -10,12 +10,13 @@ test.describe('手动控制台现场垛状态观察', () => {
 
     const chips = panel.locator('.sensor-chip')
     await expect(chips.nth(0)).toHaveText('托盘在位')
-    await expect(chips.nth(1)).toHaveText('托盘缺位')
-    await expect(chips.nth(2)).toHaveText('状态未知')
+    await expect(chips.nth(1)).toHaveText('托盘不在位')
+    await expect(chips.nth(2)).toHaveText('托盘不在位')
 
     const confirmButton = panel.locator('.st-action-btn--confirm').first()
-    await expect(confirmButton).toBeDisabled()
-    await expect(confirmButton).toHaveText('确认旧托盘已移走')
+    await expect(confirmButton).toBeEnabled()
+    await expect(confirmButton).toHaveText('人工确认')
+    await expect(confirmButton).toHaveAttribute('title', '模拟按下现场工位确认按钮')
 
     const layout = await page.evaluate(() => {
       const root = document.documentElement

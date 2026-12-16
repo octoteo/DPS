@@ -34,7 +34,7 @@ describe('PalletStationGrid 现场垛状态观察', () => {
     expect(wrapper.findAll('.sensor-chip')[0]?.text()).toBe('托盘在位')
   })
 
-  it('未知读数不冒充缺位，业务周期存在也不能推导在位', () => {
+  it('托盘在位按垛状态二值显示，业务周期存在也不能推导在位', () => {
     const wrapper = mount(PalletStationGrid, {
       props: {
         zone: 'A',
@@ -45,11 +45,11 @@ describe('PalletStationGrid 现场垛状态观察', () => {
       },
     })
 
-    expect(wrapper.findAll('.sensor-chip')[0]?.text()).toBe('状态未知')
-    expect(wrapper.findAll('.sensor-chip')[1]?.text()).toBe('托盘缺位')
+    expect(wrapper.findAll('.sensor-chip')[0]?.text()).toBe('托盘不在位')
+    expect(wrapper.findAll('.sensor-chip')[1]?.text()).toBe('托盘不在位')
   })
 
-  it('确认旧托盘已移走只在清托中可用', async () => {
+  it('恢复人工确认按钮的原文案和可用范围', async () => {
     const wrapper = mount(PalletStationGrid, {
       props: {
         zone: 'A',
@@ -61,9 +61,10 @@ describe('PalletStationGrid 现场垛状态观察', () => {
     })
 
     const buttons = wrapper.findAll('.st-action-btn--confirm')
-    expect(buttons[0]?.attributes('disabled')).toBeDefined()
+    expect(buttons[0]?.attributes('disabled')).toBeUndefined()
+    expect(buttons[0]?.text()).toBe('人工确认')
+    expect(buttons[0]?.attributes('title')).toBe('模拟按下现场工位确认按钮')
     expect(buttons[1]?.attributes('disabled')).toBeUndefined()
-    expect(buttons[1]?.text()).toBe('确认旧托盘已移走')
 
     await buttons[1]?.trigger('click')
     expect(wrapper.emitted('confirm-station')?.[0]).toEqual(['A102'])
