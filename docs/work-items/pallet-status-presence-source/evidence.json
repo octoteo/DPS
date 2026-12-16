@@ -2,8 +2,8 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "pallet-status-presence-source",
-    "testedCommit":  "7b6689d4f1af75733b2748ce317e9a85d0f56d3f",
-    "capturedAtUtc":  "2026-12-16T04:19:27.0392123Z",
+    "testedCommit":  "41caab4a36aa05ea2a72723e993f892120a6e188",
+    "capturedAtUtc":  "2026-12-16T08:20:58.7486830Z",
     "cleanWorktree":  true,
     "profile":  "Full",
     "overallStatus":  "PASS",
@@ -14,7 +14,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "backend",
@@ -22,7 +22,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "frontend",
@@ -30,7 +30,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 2.7.0-engineering-build 4.0.0-candidate",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "documents",
@@ -38,7 +38,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "contracts",
@@ -46,7 +46,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "architecture",
@@ -54,7 +54,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "migration",
@@ -62,7 +62,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "system",
@@ -70,7 +70,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "secrets",
@@ -78,7 +78,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     },
                     {
                         "lane":  "tbc-engineering",
@@ -86,7 +86,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T040234Z/verify.log"
+                        "logPath":  "artifacts/evidence/pallet-status-presence-source-20261216T080950Z/verify.log"
                     }
                 ]
 }
