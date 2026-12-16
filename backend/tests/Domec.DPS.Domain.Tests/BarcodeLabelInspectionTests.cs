@@ -187,6 +187,54 @@ public sealed class BoxFlowInspectionTests
         Assert.Equal(Snapshot.ContentHash, label.Recipe!.ContentHash);
     }
 
+    [Fact]
+    public void Scan_backfill_treats_material_code_and_name_independently()
+    {
+        var missingName = BarcodeLabel.CreatePreRegistered("BOX-NAME-FILL", LabelSource.Manual, Now, finishedMaterialCode: "FG-A");
+        missingName.ActivateFromScan(null, "raw", Now.AddMinutes(1), finishedMaterialCode: "FG-A", finishedMaterialName: "解析名称");
+        Assert.Equal("FG-A", missingName.FinishedMaterialCode);
+        Assert.Equal("解析名称", missingName.FinishedMaterialName);
+
+        var keepName = BarcodeLabel.CreatePreRegistered("BOX-NAME-KEEP", LabelSource.Manual, Now, finishedMaterialName: "人工名称");
+        keepName.ActivateFromScan(null, "raw", Now.AddMinutes(1), finishedMaterialCode: "FG-B", finishedMaterialName: "解析名称");
+        Assert.Equal("FG-B", keepName.FinishedMaterialCode);
+        Assert.Equal("人工名称", keepName.FinishedMaterialName);
+    }
+
+    [Fact]
+    public void Scan_activation_persists_weights_and_metadata_only_when_missing()
+    {
+        var metadata = new Dictionary<string, string> { ["物料编码"] = "1100011099" };
+        var label = BarcodeLabel.CreatePreRegistered("BOX-WEIGHT-FILL", LabelSource.Manual, Now);
+
+        label.ActivateFromScan(
+            null,
+            "raw",
+            Now.AddMinutes(1),
+            grossWeightKg: 17.9m,
+            netWeightKg: 16.9m,
+            metadata: metadata);
+
+        Assert.Equal(17.9m, label.GrossWeightKg);
+        Assert.Equal(16.9m, label.NetWeightKg);
+        Assert.Equal("1100011099", label.Metadata["物料编码"]);
+
+        var preset = BarcodeLabel.CreatePreRegistered(
+            "BOX-WEIGHT-KEEP",
+            LabelSource.Manual,
+            Now,
+            grossWeightKg: 20m);
+        preset.ActivateFromScan(
+            null,
+            "raw",
+            Now.AddMinutes(1),
+            grossWeightKg: 17.9m,
+            netWeightKg: 16.9m);
+
+        Assert.Equal(20m, preset.GrossWeightKg);
+        Assert.Equal(16.9m, preset.NetWeightKg);
+    }
+
     private static WeightPolicyV1 Policy(decimal tolerancePercent) =>
         WeightPolicyV1.Create("WeightPolicy-V1", tolerancePercent);
 

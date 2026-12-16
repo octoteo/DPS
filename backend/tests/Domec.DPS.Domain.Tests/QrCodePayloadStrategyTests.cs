@@ -313,6 +313,40 @@ public sealed class QrCodePayloadStrategyTests
         var singleBarePrefix = QrCodePayloadParser.Parse("BOX-ONLY;毛重:5.5;净重:4.5");
         Assert.Null(singleBarePrefix.WorkOrderCode);
         Assert.Equal("BOX-ONLY", singleBarePrefix.Barcode);
+
+        var positionalWeightWithTag = QrCodePayloadParser.Parse("BOX-SEMI-004;6.6;5.5;批次:L001");
+        Assert.Null(positionalWeightWithTag.WorkOrderCode);
+        Assert.Equal("BOX-SEMI-004", positionalWeightWithTag.Barcode);
+        Assert.Equal("L001", positionalWeightWithTag.LotNumber);
+
+        var numericBarcodeWithPositionalWeights = QrCodePayloadParser.Parse("1100011099;12.5;10.2;批次:L001");
+        Assert.Null(numericBarcodeWithPositionalWeights.WorkOrderCode);
+        Assert.Equal("1100011099", numericBarcodeWithPositionalWeights.Barcode);
+    }
+
+    [Fact]
+    public void Parse_CompactSiteFormats_ExtractProductionOrderAndMaterialCodeWithoutAllTags()
+    {
+        var taglessPair = QrCodePayloadParser.Parse("1100894569;RF2660290480306");
+        Assert.Equal("1100894569", taglessPair.WorkOrderCode);
+        Assert.Equal("RF2660290480306", taglessPair.Barcode);
+        Assert.Null(taglessPair.GrossWeightKg);
+        Assert.Null(taglessPair.MaterialCode);
+
+        var orderBarcodeMaterial = QrCodePayloadParser.Parse("1100894569;RF2660290480306;物料编码:1100011099");
+        Assert.Equal("1100894569", orderBarcodeMaterial.WorkOrderCode);
+        Assert.Equal("RF2660290480306", orderBarcodeMaterial.Barcode);
+        Assert.Equal("1100011099", orderBarcodeMaterial.MaterialCode);
+
+        var barcodeMaterial = QrCodePayloadParser.Parse("RF2660290480306;物料编码:1100011099");
+        Assert.Null(barcodeMaterial.WorkOrderCode);
+        Assert.Equal("RF2660290480306", barcodeMaterial.Barcode);
+        Assert.Equal("1100011099", barcodeMaterial.MaterialCode);
+
+        var fullWidth = QrCodePayloadParser.Parse("1100894569；RF2660290480306；物料编码：1100011099");
+        Assert.Equal("1100894569", fullWidth.WorkOrderCode);
+        Assert.Equal("RF2660290480306", fullWidth.Barcode);
+        Assert.Equal("1100011099", fullWidth.MaterialCode);
     }
 
     [Fact]

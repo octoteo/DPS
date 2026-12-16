@@ -271,16 +271,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     : existing.FinishedMaterialCode;
                 RecipeProductionSnapshot? resolvedRecipe = existing.Recipe;
                 string? resolvedMaterialName = null;
-                if (resolvedRecipe is null && !string.IsNullOrWhiteSpace(effectiveMaterialCode) &&
+                if ((resolvedRecipe is null || string.IsNullOrWhiteSpace(existing.FinishedMaterialName)) &&
+                    !string.IsNullOrWhiteSpace(effectiveMaterialCode) &&
                     materialRepository is not null && recipeRepository is not null)
                 {
-                    (resolvedMaterialName, resolvedRecipe) = await LabelMaterialResolver.ResolveAsync(
+                    var (materialName, materialRecipe) = await LabelMaterialResolver.ResolveAsync(
                         effectiveMaterialCode,
                         null,
                         materialRepository,
                         recipeRepository,
                         cancellationToken,
                         bomRepository).ConfigureAwait(false);
+                    resolvedMaterialName = materialName;
+                    if (resolvedRecipe is null)
+                    {
+                        resolvedRecipe = materialRecipe;
+                    }
                 }
                 if (existing.Status == LabelStatus.Created)
                 {
@@ -288,9 +294,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         resolvedRecipe,
                         payload.RawText,
                         UtcNow(),
-                        payload.WorkOrderCode,
-                        effectiveMaterialCode,
-                        resolvedMaterialName);
+                        workOrderCode: payload.WorkOrderCode,
+                        finishedMaterialCode: effectiveMaterialCode,
+                        finishedMaterialName: resolvedMaterialName,
+                        grossWeightKg: payload.GrossWeightKg ?? intent.GrossWeightKg,
+                        netWeightKg: payload.NetWeightKg ?? intent.NetWeightKg,
+                        metadata: payload.Metadata);
                 }
                 else
                 {
@@ -453,8 +462,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var flow = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
-        if (flow is null || !flow.IsUnfinished)
+        if (flow is null || !flow.IsUnfinished ||
+            string.Equals(flow.MaterialBindingStatus, "Bound", StringComparison.OrdinalIgnoreCase))
         {
+            // 已完成物料绑定（含重扫本地绑定）的标签忽略迟到的 MES 富化结果，防止覆盖本地物料/配方
             return CommandExecutionResult.Completed();
         }
 

@@ -198,7 +198,10 @@ public sealed class BarcodeLabel
         DateTimeOffset now,
         string? workOrderCode = null,
         string? finishedMaterialCode = null,
-        string? finishedMaterialName = null)
+        string? finishedMaterialName = null,
+        decimal? grossWeightKg = null,
+        decimal? netWeightKg = null,
+        IReadOnlyDictionary<string, string>? metadata = null)
     {
         if (Status != LabelStatus.Created || LineStage != LinePassStage.Idle)
         {
@@ -207,8 +210,22 @@ public sealed class BarcodeLabel
                 $"Barcode '{Id}' is already in status '{Status}' (Stage: '{LineStage}') and cannot be scanned again.");
         }
 
+        ValidateNonNegativeWeights(grossWeightKg, netWeightKg, null);
         ValidateRecipe(resolvedRecipe);
         BackfillScannedMasterData(workOrderCode, finishedMaterialCode, finishedMaterialName);
+
+        if (grossWeightKg is > 0 && GrossWeightKg is not > 0)
+        {
+            GrossWeightKg = grossWeightKg;
+        }
+        if (netWeightKg is > 0 && NetWeightKg is not > 0)
+        {
+            NetWeightKg = netWeightKg;
+        }
+        if (metadata is { Count: > 0 })
+        {
+            Metadata = metadata;
+        }
 
         if (Recipe is null && resolvedRecipe is not null)
         {
@@ -312,11 +329,14 @@ public sealed class BarcodeLabel
         if (string.IsNullOrWhiteSpace(FinishedMaterialCode) && !string.IsNullOrWhiteSpace(finishedMaterialCode))
         {
             FinishedMaterialCode = finishedMaterialCode.Trim();
-            if (!string.IsNullOrWhiteSpace(finishedMaterialName))
-            {
-                FinishedMaterialName = finishedMaterialName.Trim();
-            }
             MaterialBindingStatus = "Bound";
+        }
+
+        if (!string.IsNullOrWhiteSpace(FinishedMaterialCode) &&
+            string.IsNullOrWhiteSpace(FinishedMaterialName) &&
+            !string.IsNullOrWhiteSpace(finishedMaterialName))
+        {
+            FinishedMaterialName = finishedMaterialName.Trim();
         }
     }
 
