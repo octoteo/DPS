@@ -15,25 +15,24 @@ using Microsoft.Extensions.Options;
 namespace Domec.DPS.Runtime.Devices;
 
 /// <summary>
-/// 20 托盘工位「托盘在位」物理感应回读观察器。
+/// 20 托盘工位「托盘在位」垛状态只读观察器。
 ///
-/// 业务背景（Why）：此前 <c>pallet_stations.is_pallet_present</c> 只能由操作员在界面手工置位，
-/// 而 PLC 侧 A101~A110 / B101~B110 共 20 个「托盘感应」输入点在 Runtime 内只写不读，
-/// 导致现场实际已放托盘但系统仍显示「未就绪」，生产开单无法进行。
+/// 业务背景（Why）：现场以 PLC 维护的 <c>上位机读写变量.垛状态[1..20]</c> 作为托盘在位事实。
+/// DPS 只读这 20 个元素，不再用物理托盘感应作业务判断，也不再覆盖写入垛状态。
 ///
 /// 设计约束：
 /// 1. 严格 Single Writer：状态落库必须经 <see cref="IProductionCoordinator"/> 提交
 ///    <c>Station.SetPalletPresence</c> 命令，由命令执行队列唯一串行写入；本类绝不直接调用仓储写方法。
-/// 2. 通信失败不误清托盘：读取异常或质量非 Good 时跳过该工位并保留既有值。此约束尤其关键——
+/// 2. 通信失败不误清托盘：读取异常、质量非 Good 或失鲜时保留既有开工资格，现场观察记为未知。此约束尤其关键——
 ///    <see cref="IDeviceWriteChannel.ReadPointAsync"/> 在异常时会回退为 default + Good，
 ///    因此这里直接使用 <see cref="IDeviceIo"/>，确保「读不到 ≠ 无托盘」。
 /// 3. 无变化不写库：仅当读值与已持久化状态不一致时才提交命令，避免 500ms 轮询刷爆命令台账。
-/// 4. 非空闲工位跳过：工位已有在途托盘作业（State != Empty）时，在位语义由作业流程主导，
-///    强行同步会与开工/清线/换托流程冲突。
+/// 4. 非空闲工位只刷新现场观察：工位已有在途托盘作业（State != Empty）时，开工资格由作业流程主导，
+///    不能由外部读数直接改写业务状态。
 /// </summary>
 public sealed partial class PalletPresenceObserver : BackgroundService
 {
-    /// <summary>轮询周期。500ms 与现场按钮/感应的人工可感知节奏匹配，且远低于 OPC UA 会话压力阈值。</summary>
+    /// <summary>轮询周期。500ms 供现场监视刷新，且远低于 OPC UA 会话压力阈值。</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
@@ -53,7 +52,7 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     /// <summary>回读命令的固定操作员标识，用于命令台账追溯「来源为设备回读而非人工操作」。</summary>
     private const string ActorUserId = "system:pallet-presence";
 
-    private const string Reason = "PLC 托盘在位感应回读自动同步";
+    private const string Reason = "PLC 垛状态回读自动同步";
 
     /// <summary>连续失败累计达到该值才告警一次，避免单点抖动刷屏。</summary>
     private const int DegradedFailureThreshold = 40;
@@ -62,24 +61,28 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     private readonly IProductionCoordinator _coordinator;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PalletPresenceObserver> _logger;
+    private readonly IPalletPresenceObservationStore _observationStore;
 
     /// <summary>工位编号 → 所属物理 PLC 逻辑设备（A 区 ROBOT-01，B 区 ROBOT-02）。</summary>
     private readonly Dictionary<string, DeviceId> _stationDevices;
 
     private int _consecutiveReadFailures;
     private int _degraded;
+    private int _mappingMismatchLogged;
 
     public PalletPresenceObserver(
         IServiceProvider provider,
         IProductionCoordinator coordinator,
         IOptions<InspectionRuntimeOptions> options,
         ILogger<PalletPresenceObserver> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPalletPresenceObservationStore? observationStore = null)
     {
         _provider = provider;
         _coordinator = coordinator;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _observationStore = observationStore ?? new PalletPresenceObservationStore(_timeProvider);
 
         var robot1 = new DeviceId(ResolveDeviceId(options.Value?.RobotDeviceId, "ROBOT-01"));
         var robot2 = new DeviceId(ResolveDeviceId(options.Value?.Robot2DeviceId, "ROBOT-02"));
@@ -130,7 +133,7 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     }
 
     /// <summary>
-    /// 执行一次全量回读：读取 20 个感应点，逐个与持久化状态比对，仅在差异时提交同步命令。
+    /// 执行一次全量回读：读取 20 个垛状态元素，记录现场观察，并仅在允许的状态下提交业务同步命令。
     /// </summary>
     internal async Task SynchronizeOnceAsync(CancellationToken cancellationToken)
     {
@@ -170,22 +173,31 @@ public sealed partial class PalletPresenceObserver : BackgroundService
                 continue;
             }
 
-            // 工位非空闲：在位的写入权归开工/清线/换托流程，回读不得介入。
-            if (station.State != PalletStationState.Empty)
+            // 业务状态只能按数据库登记的标准下标绑定到同一个物理槽位，不能仅凭工位名称猜点位。
+            if (!PalletStationIndexMap.TryGetIndex(station.Id, out var index) ||
+                station.Configuration.PlcIndex != index)
             {
+                if (Interlocked.Exchange(ref _mappingMismatchLogged, 1) == 0)
+                {
+                    LogMappingMismatch(_logger, station.Id, station.Configuration.PlcIndex, index);
+                }
+                _observationStore.Record(stationId, null, _timeProvider.GetUtcNow());
                 continue;
             }
 
-            if (forklift is not null && !forklift.IsStationInService(station.Id))
-            {
-                continue;
-            }
-
-            var sensed = await TryReadPresenceAsync(deviceIo, deviceId, stationId, cancellationToken)
+            var sensed = await TryReadPresenceAsync(deviceIo, deviceId, index, cancellationToken)
                 .ConfigureAwait(false);
+            _observationStore.Record(stationId, sensed, _timeProvider.GetUtcNow());
             if (sensed is null)
             {
                 readFailures++;
+                continue;
+            }
+
+            // 非空闲或换托流程中的工位仍更新现场观察，但业务开工资格由各自流程主导。
+            if (station.State != PalletStationState.Empty ||
+                (forklift is not null && !forklift.IsStationInService(station.Id)))
+            {
                 continue;
             }
 
@@ -206,18 +218,20 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     private static async ValueTask<bool?> TryReadPresenceAsync(
         IDeviceIo deviceIo,
         DeviceId deviceId,
-        string stationId,
+        int index,
         CancellationToken cancellationToken)
     {
         try
         {
-            var point = PalletStationIndexMap.GetPalletPresentPoint(stationId);
+            var point = PalletizerRobotProfile.HostPalletStatus.Get(index);
             var value = await deviceIo
                 .ReadAsync(deviceId, point, PresenceReadOptions, cancellationToken)
                 .ConfigureAwait(false);
 
-            // 质量不合格等同于「读不到」，保持既有状态，防止通信抖动误清托盘。
-            return value.Quality == DeviceQuality.Good ? value.Value : null;
+            // 质量不合格或失鲜等同于「读不到」，既不置位也不清位。
+            return value.Quality == DeviceQuality.Good && value.Freshness == DeviceFreshness.Fresh
+                ? value.Value
+                : null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -294,13 +308,13 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     private static string ResolveDeviceId(string? configured, string fallback) =>
         string.IsNullOrWhiteSpace(configured) ? fallback : configured.Trim();
 
-    [LoggerMessage(1070, LogLevel.Information, "托盘在位感应回读观察器启动，周期 500ms，覆盖 {StationCount} 个工位。")]
+    [LoggerMessage(1070, LogLevel.Information, "垛状态读取观察器启动，周期 500ms，覆盖 {StationCount} 个工位。")]
     private static partial void LogStarted(ILogger logger, int stationCount);
 
-    [LoggerMessage(1071, LogLevel.Information, "托盘在位感应回读观察器已停止。")]
+    [LoggerMessage(1071, LogLevel.Information, "垛状态读取观察器已停止。")]
     private static partial void LogStopped(ILogger logger);
 
-    [LoggerMessage(1072, LogLevel.Warning, "未注册设备 I/O，托盘在位感应回读观察器跳过启动（不伪造托盘在位事实）。")]
+    [LoggerMessage(1072, LogLevel.Warning, "未注册设备 I/O，垛状态读取观察器跳过启动（不伪造托盘在位事实）。")]
     private static partial void LogSkippedNoDeviceIo(ILogger logger);
 
     [LoggerMessage(1073, LogLevel.Information, "已提交托盘在位同步命令：工位 {StationId} → 在位 {IsPresent}（重复 {Duplicate}）。")]
@@ -309,12 +323,15 @@ public sealed partial class PalletPresenceObserver : BackgroundService
     [LoggerMessage(1074, LogLevel.Warning, "提交工位 {StationId} 托盘在位同步命令（目标 {IsPresent}）被拒绝，将在下一周期重试: {Error}")]
     private static partial void LogSubmitFailed(ILogger logger, string stationId, bool isPresent, string error);
 
-    [LoggerMessage(1075, LogLevel.Warning, "托盘感应点位连续读取失败累计 {Failures} 次，工位在位状态暂按既有值保持。")]
+    [LoggerMessage(1075, LogLevel.Warning, "垛状态连续读取失败累计 {Failures} 次，工位已确认在位暂按既有值保持，现场观察显示未知。")]
     private static partial void LogReadDegraded(ILogger logger, int failures);
 
-    [LoggerMessage(1076, LogLevel.Information, "托盘感应点位读取已恢复正常。")]
+    [LoggerMessage(1076, LogLevel.Information, "垛状态读取已恢复正常。")]
     private static partial void LogReadRecovered(ILogger logger);
 
-    [LoggerMessage(1077, LogLevel.Error, "托盘在位感应回读周期发生未捕获异常，等待下一周期自愈。")]
+    [LoggerMessage(1077, LogLevel.Error, "垛状态读取周期发生未捕获异常，等待下一周期自愈。")]
     private static partial void LogCycleFailure(ILogger logger, Exception exception);
+
+    [LoggerMessage(1078, LogLevel.Warning, "工位 {StationId} 的设备下标配置 {ConfiguredIndex} 与标准垛状态下标 {ExpectedIndex} 不一致，已跳过读取和同步。")]
+    private static partial void LogMappingMismatch(ILogger logger, string stationId, int? configuredIndex, int expectedIndex);
 }

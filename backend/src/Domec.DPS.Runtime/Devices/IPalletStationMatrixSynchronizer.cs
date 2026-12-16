@@ -3,11 +3,11 @@ using Domec.DPS.Domain.Production;
 namespace Domec.DPS.Runtime.Devices;
 
 /// <summary>
-/// 20 工位状态矩阵快照模型（6 大一维数组，长度固定为 21，1-based 索引）。
+/// 20 工位状态矩阵快照模型（5 大一维数组，长度固定为 21，1-based 索引）。
+/// 垛状态由 PLC 维护并由 DPS 只读，不属于 DPS 输出快照。
 /// </summary>
 public sealed record StationMatrixSnapshot(
     string[] Codes,
-    bool[] Statuses,
     int[] TotalLayers,
     int[] TotalBoxes,
     int[] CurrentLayers,
@@ -15,7 +15,7 @@ public sealed record StationMatrixSnapshot(
 
 /// <summary>
 /// 20 托盘工位基线状态矩阵同步器接口 (Feature 13)。
-/// 负责在系统启动及单箱码放、层满推进、换托离线等状态迁移时，将 6 大状态数组原子同步至 PLC。
+/// 负责在系统启动及单箱码放、层满推进等状态迁移时，将其余 5 组输出数组同步至 PLC。
 /// </summary>
 public interface IPalletStationMatrixSynchronizer
 {
@@ -37,12 +37,7 @@ public interface IPalletStationMatrixSynchronizer
     ValueTask SyncStationDeltaAsync(string stationId, int currentBox, int currentLayer, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 更新指定工位的在线/离线状态（true = 在线运行中, false = 换托离线保护中）。
-    /// </summary>
-    ValueTask UpdateStationStatusAsync(string stationId, bool inService, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// 换托复位完成，清零指定工位的层数与箱数计数，恢复在线状态并同步至 PLC。
+    /// 换托复位完成，清零指定工位的层数与箱数计数并同步至 PLC；不改写 PLC 维护的垛状态。
     /// </summary>
     ValueTask ResetStationCountersAsync(string stationId, CancellationToken cancellationToken = default);
 

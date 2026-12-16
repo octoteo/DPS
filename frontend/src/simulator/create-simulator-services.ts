@@ -1789,6 +1789,7 @@ class SimulatorState {
       plcIndex: index + 1,
       isEnabled: true,
       isPalletPresent: false,
+      observedPalletPresent: index === 0 ? true : index === 1 ? false : null,
       dispatchMode: 'Auto',
       lockedMaterialCode: null,
       state: 'Empty' as const,
@@ -4268,6 +4269,7 @@ class SimulatorCommands implements CommandPort {
       }
     }
     station.isPalletPresent = payload.isPalletPresent
+    station.observedPalletPresent = payload.isPalletPresent
     station.stateVersion += 1
     this.state.emitStation(station)
     return null

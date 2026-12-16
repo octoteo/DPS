@@ -11,6 +11,7 @@
     <EmbeddedResource Include="Migrations\0055_pallet_master_constraints.sql" />
     <EmbeddedResource Include="Migrations\0056_pallet_station_binding.sql" />
     <EmbeddedResource Include="Migrations\0057_production_order_edit_and_delete.sql" />
+    <EmbeddedResource Include="Migrations\0058_pallet_status_readonly_points.sql" />
     <ProjectReference Include="..\Domec.DPS.Application\Domec.DPS.Application.csproj" />
     <ProjectReference Include="..\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
     <ProjectReference Include="..\Domec.DPS.Communication.Abstractions\Domec.DPS.Communication.Abstractions.csproj" />

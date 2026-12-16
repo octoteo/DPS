@@ -127,7 +127,8 @@ public sealed record PalletStationResponse(
     bool IsPalletPresent,
     PalletDispatchMode DispatchMode,
     string? LockedMaterialCode,
-    PalletBindingSnapshotResponse? Pallet = null);
+    PalletBindingSnapshotResponse? Pallet = null,
+    bool? ObservedPalletPresent = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<PalletRouteDomain>))]
 public enum PalletRouteDomain { Upper, Lower, ManualOrAgv }

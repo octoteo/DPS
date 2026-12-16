@@ -27,7 +27,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
 
     // 矩阵尺寸来自当前设备契约，逻辑扩展工位不会占用 PLC 槽位。
     private readonly string[] _codes = new string[PalletStationIndexMap.MatrixLength];
-    private readonly bool[] _statuses = new bool[PalletStationIndexMap.MatrixLength];
     private readonly int[] _totalLayers = new int[PalletStationIndexMap.MatrixLength];
     private readonly int[] _totalBoxes = new int[PalletStationIndexMap.MatrixLength];
     private readonly int[] _currentLayers = new int[PalletStationIndexMap.MatrixLength];
@@ -114,7 +113,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
                 {
                     var id = PalletStationIndexMap.GetStationId(i);
                     _codes[i] = id;
-                    _statuses[i] = true;
                 }
 
                 snapshot = CloneSnapshotCore();
@@ -184,27 +182,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask UpdateStationStatusAsync(
-        string stationId,
-        bool inService,
-        CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(stationId) || !PalletStationIndexMap.TryGetIndex(stationId, out var index))
-        {
-            return ValueTask.CompletedTask; // 非专机 20 工位，安全跳过
-        }
-
-        StationMatrixSnapshot snapshot;
-        lock (_stateLock)
-        {
-            _statuses[index] = inService;
-            snapshot = CloneSnapshotCore();
-        }
-
-        _writeQueue.Writer.TryWrite(snapshot);
-        return ValueTask.CompletedTask;
-    }
-
     public ValueTask ResetStationCountersAsync(
         string stationId,
         CancellationToken cancellationToken = default)
@@ -219,7 +196,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         {
             _currentBoxes[index] = 0;
             _currentLayers[index] = 0;
-            _statuses[index] = true;
             snapshot = CloneSnapshotCore();
         }
 
@@ -239,7 +215,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
     {
         return new StationMatrixSnapshot(
             (string[])_codes.Clone(),
-            (bool[])_statuses.Clone(),
             (int[])_totalLayers.Clone(),
             (int[])_totalBoxes.Clone(),
             (int[])_currentLayers.Clone(),
@@ -250,8 +225,6 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
     {
         var cycle = station.State == PalletStationState.Empty ? null : station.CurrentCycle;
         _codes[index] = cycle?.Recipe.RecipeCode ?? station.Id;
-        _statuses[index] = station.Configuration.IsEnabled && station.IsPalletPresent &&
-            station.State is PalletStationState.Active or PalletStationState.Full;
         _totalLayers[index] = cycle?.Recipe.LayerCount ?? (cycle?.Recipe.Positions.Count > 0 ? cycle.Recipe.Positions.Max(p => p.LayerNumber) : 0);
         _totalBoxes[index] = cycle?.Recipe.TotalBoxes ?? (cycle?.Recipe.Positions.Count ?? 0);
         _currentLayers[index] = cycle?.Placements.Count > 0 ? cycle.Placements.Max(p => p.LayerNumber) : 0;
@@ -304,9 +277,8 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         var plcDeviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
         var cmd = Guid.NewGuid();
 
-        // 按设备契约批量同步六组物理工位状态数组。
+        // 垛状态由 PLC 维护；DPS 只输出其余五组数组，不能再覆盖现场在位事实。
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletCodes, snapshot.Codes, cmd, cancellationToken).ConfigureAwait(false);
-        await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletStatuses, snapshot.Statuses, cmd, cancellationToken).ConfigureAwait(false);
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletTotalLayers, snapshot.TotalLayers, cmd, cancellationToken).ConfigureAwait(false);
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletTotalBoxes, snapshot.TotalBoxes, cmd, cancellationToken).ConfigureAwait(false);
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletCurrentLayers, snapshot.CurrentLayers, cmd, cancellationToken).ConfigureAwait(false);

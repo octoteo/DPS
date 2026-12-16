@@ -838,11 +838,11 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'PalletStation.Statuses',
     nodeId: 'ns=3;s="上位机读写变量"."垛状态"',
-    displayName: '垛状态',
+    displayName: '垛状态（现场只读）',
     category: '垛台矩阵状态',
     area: 'Common',
     dataType: 'Boolean[]',
-    access: 'WriteOnly',
+    access: 'ReadOnly',
   },
   {
     key: 'PalletStation.TotalLayers',
@@ -1323,7 +1323,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A101.PalletPresent',
     nodeId: 'ns=3;s="A101托盘感应"',
-    displayName: 'A101托盘感应',
+    displayName: 'A101托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1359,7 +1359,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A102.PalletPresent',
     nodeId: 'ns=3;s="A102托盘感应"',
-    displayName: 'A102托盘感应',
+    displayName: 'A102托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1395,7 +1395,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A103.PalletPresent',
     nodeId: 'ns=3;s="A103托盘感应"',
-    displayName: 'A103托盘感应',
+    displayName: 'A103托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1431,7 +1431,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A104.PalletPresent',
     nodeId: 'ns=3;s="A104托盘感应"',
-    displayName: 'A104托盘感应',
+    displayName: 'A104托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1467,7 +1467,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A105.PalletPresent',
     nodeId: 'ns=3;s="A105托盘感应"',
-    displayName: 'A105托盘感应',
+    displayName: 'A105托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1503,7 +1503,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A106.PalletPresent',
     nodeId: 'ns=3;s="A106托盘感应"',
-    displayName: 'A106托盘感应',
+    displayName: 'A106托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1539,7 +1539,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A107.PalletPresent',
     nodeId: 'ns=3;s="A107托盘感应"',
-    displayName: 'A107托盘感应',
+    displayName: 'A107托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1575,7 +1575,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A108.PalletPresent',
     nodeId: 'ns=3;s="A108托盘感应"',
-    displayName: 'A108托盘感应',
+    displayName: 'A108托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1611,7 +1611,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A109.PalletPresent',
     nodeId: 'ns=3;s="A109托盘感应"',
-    displayName: 'A109托盘感应',
+    displayName: 'A109托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1647,7 +1647,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.A.Input.A110.PalletPresent',
     nodeId: 'ns=3;s="A110托盘感应"',
-    displayName: 'A110托盘感应',
+    displayName: 'A110托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'A',
     dataType: 'Boolean',
@@ -1899,7 +1899,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B101.PalletPresent',
     nodeId: 'ns=3;s="B101托盘感应"',
-    displayName: 'B101托盘感应',
+    displayName: 'B101托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -1935,7 +1935,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B102.PalletPresent',
     nodeId: 'ns=3;s="B102托盘感应"',
-    displayName: 'B102托盘感应',
+    displayName: 'B102托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -1971,7 +1971,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B103.PalletPresent',
     nodeId: 'ns=3;s="B103托盘感应"',
-    displayName: 'B103托盘感应',
+    displayName: 'B103托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2007,7 +2007,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B104.PalletPresent',
     nodeId: 'ns=3;s="B104托盘感应"',
-    displayName: 'B104托盘感应',
+    displayName: 'B104托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2043,7 +2043,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B105.PalletPresent',
     nodeId: 'ns=3;s="B105托盘感应"',
-    displayName: 'B105托盘感应',
+    displayName: 'B105托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2079,7 +2079,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B106.PalletPresent',
     nodeId: 'ns=3;s="B106托盘感应"',
-    displayName: 'B106托盘感应',
+    displayName: 'B106托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2115,7 +2115,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B107.PalletPresent',
     nodeId: 'ns=3;s="B107托盘感应"',
-    displayName: 'B107托盘感应',
+    displayName: 'B107托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2151,7 +2151,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B108.PalletPresent',
     nodeId: 'ns=3;s="B108托盘感应"',
-    displayName: 'B108托盘感应',
+    displayName: 'B108托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2187,7 +2187,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B109.PalletPresent',
     nodeId: 'ns=3;s="B109托盘感应"',
-    displayName: 'B109托盘感应',
+    displayName: 'B109托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',
@@ -2223,7 +2223,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   {
     key: 'IO.B.Input.B110.PalletPresent',
     nodeId: 'ns=3;s="B110托盘感应"',
-    displayName: 'B110托盘感应',
+    displayName: 'B110托盘感应（仅诊断）',
     category: '数字量I/O',
     area: 'B',
     dataType: 'Boolean',

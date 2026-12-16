@@ -298,10 +298,6 @@ public static class PalletizerRobotProfile
         public static readonly DevicePoint<string[]> PalletCodes =
             new(new DevicePointKey(ProfileId, "PalletStation.Codes"), DeviceAccess.WriteOnly);
 
-        /// <summary>1~20 垛状态数组。</summary>
-        public static readonly DevicePoint<bool[]> PalletStatuses =
-            new(new DevicePointKey(ProfileId, "PalletStation.Statuses"), DeviceAccess.WriteOnly);
-
         /// <summary>1~20 垛总层数数组。</summary>
         public static readonly DevicePoint<int[]> PalletTotalLayers =
             new(new DevicePointKey(ProfileId, "PalletStation.TotalLayers"), DeviceAccess.WriteOnly);
@@ -317,6 +313,25 @@ public static class PalletizerRobotProfile
         /// <summary>1~20 垛当前箱数数组。</summary>
         public static readonly DevicePoint<int[]> PalletCurrentBoxes =
             new(new DevicePointKey(ProfileId, "PalletStation.CurrentBoxes"), DeviceAccess.WriteOnly);
+    }
+
+    /// <summary>
+    /// PLC 维护的 20 个垛状态元素，按 1~20 下标一一对应工位；DPS 只读，不覆盖写入。
+    /// 1~10 为 A101~A110，11~20 为 B101~B110。
+    /// </summary>
+    public static class HostPalletStatus
+    {
+        public static readonly IReadOnlyList<DevicePoint<bool>> Elements =
+            Enumerable.Range(1, 20)
+                .Select(index => new DevicePoint<bool>(
+                    new DevicePointKey(ProfileId, $"Host.PalletStatus.{index:D2}"),
+                    DeviceAccess.ReadObserve))
+                .ToArray();
+
+        public static DevicePoint<bool> Get(int index) =>
+            index is >= 1 and <= 20
+                ? Elements[index - 1]
+                : throw new ArgumentOutOfRangeException(nameof(index), "垛状态下标必须为 1~20。");
     }
 
     /// <summary>PLC 状态变量区（遥测、坐标、报警与弹窗）。</summary>
@@ -2058,7 +2073,26 @@ public static class PalletizerRobotProfile
         // 上位机读写变量
         ["Watchdog.Heartbeat"] = "ns=3;s=\"上位机读写变量\".\"上位机在线状态\"",
         ["PalletStation.Codes"] = "ns=3;s=\"上位机读写变量\".\"垛编号\"",
-        ["PalletStation.Statuses"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"",
+        ["Host.PalletStatus.01"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[1]",
+        ["Host.PalletStatus.02"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[2]",
+        ["Host.PalletStatus.03"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[3]",
+        ["Host.PalletStatus.04"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[4]",
+        ["Host.PalletStatus.05"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[5]",
+        ["Host.PalletStatus.06"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[6]",
+        ["Host.PalletStatus.07"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[7]",
+        ["Host.PalletStatus.08"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[8]",
+        ["Host.PalletStatus.09"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[9]",
+        ["Host.PalletStatus.10"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[10]",
+        ["Host.PalletStatus.11"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[11]",
+        ["Host.PalletStatus.12"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[12]",
+        ["Host.PalletStatus.13"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[13]",
+        ["Host.PalletStatus.14"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[14]",
+        ["Host.PalletStatus.15"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[15]",
+        ["Host.PalletStatus.16"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[16]",
+        ["Host.PalletStatus.17"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[17]",
+        ["Host.PalletStatus.18"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[18]",
+        ["Host.PalletStatus.19"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[19]",
+        ["Host.PalletStatus.20"] = "ns=3;s=\"上位机读写变量\".\"垛状态\"[20]",
         ["PalletStation.TotalLayers"] = "ns=3;s=\"上位机读写变量\".\"垛总层数\"",
         ["PalletStation.TotalBoxes"] = "ns=3;s=\"上位机读写变量\".\"垛总箱数\"",
         ["PalletStation.CurrentLayers"] = "ns=3;s=\"上位机读写变量\".\"垛当前层数\"",
@@ -2585,7 +2619,26 @@ public static class PalletizerRobotProfile
             // 上位机读写
             new DevicePointDefinition("Watchdog.Heartbeat", DeviceAccess.WriteOnly, typeof(short)),
             new DevicePointDefinition("PalletStation.Codes", DeviceAccess.WriteOnly, typeof(string[])),
-            new DevicePointDefinition("PalletStation.Statuses", DeviceAccess.WriteOnly, typeof(bool[])),
+            new DevicePointDefinition("Host.PalletStatus.01", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.02", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.03", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.04", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.05", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.06", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.07", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.08", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.09", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.10", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.11", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.12", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.13", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.14", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.15", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.16", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.17", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.18", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.19", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Host.PalletStatus.20", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("PalletStation.TotalLayers", DeviceAccess.WriteOnly, typeof(int[])),
             new DevicePointDefinition("PalletStation.TotalBoxes", DeviceAccess.WriteOnly, typeof(int[])),
             new DevicePointDefinition("PalletStation.CurrentLayers", DeviceAccess.WriteOnly, typeof(int[])),

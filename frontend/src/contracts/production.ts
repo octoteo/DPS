@@ -150,6 +150,8 @@ export interface PalletStation {
   dispatchMode: PalletDispatchMode
   lockedMaterialCode: string | null
   pallet?: PalletBindingSnapshot | null | undefined
+  /** PLC 垛状态的只读现场观察；null 或缺失表示暂无合格且新鲜的读数。 */
+  observedPalletPresent?: boolean | null | undefined
 }
 
 export type PalletRouteDomain = 'Upper' | 'Lower' | 'ManualOrAgv'

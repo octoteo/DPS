@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Pallets;
+using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Materials;
 using Domec.DPS.Domain.Materials;
@@ -58,6 +59,15 @@ public sealed class ProductionApiTests
         await SubmitAndWaitAsync(client, CommandTypes.StationSetPalletPresence, station.StateVersion, "人工确认空盘在位",
             new StationSetPalletPresencePayload("C101", true));
         station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.True(station.IsPalletPresent);
+        Assert.Null(station.ObservedPalletPresent);
+        var observationStore = factory.Services.GetRequiredService<IPalletPresenceObservationStore>();
+        observationStore.Record("C101", true, TimeProvider.System.GetUtcNow());
+        station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.True(station.ObservedPalletPresent);
+        observationStore.Record("C101", false, TimeProvider.System.GetUtcNow());
+        station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.False(station.ObservedPalletPresent);
         Assert.True(station.IsPalletPresent);
         if (legacyRecipe)
         {

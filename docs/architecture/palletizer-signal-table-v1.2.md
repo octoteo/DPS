@@ -6,7 +6,7 @@
 > 1. **西门子命名空间同态权威基准**：全量点位统一采用现场真实西门子 S7-1500 PLC 的 `ns=3;s="..."` 命名空间契约（包含 DB 块分层与符号名转义），彻底废弃早期设计遗留的 `ns=2` 临时映射。  
 > 2. **运行时零耗时**：系统在生产/调试运行时**绝不动态解析 Excel 表格**。本表所列点位均已在编译期固化在 C# 强类型静态契约（`PalletizerRobotProfile`）与前端元数据中，内存寻址为 $O(1)$ 常数时间，耗时为 0 毫秒。
 > 3. **审查与现场联调基准**：供架构审查、现场物理 PLC 联调及 EdgeLink 工业仿真器（端口 4840）对齐核对。
-> 4. **单物理 PLC 双机械手点位正交划分基准**：现场 1 号码垛机械手 (`ROBOT-01`，二层 A 区) 与 2 号码垛机械手 (`ROBOT-02`，一层 B 区) 物理上共用 1 台西门子 S7-1500 PLC 主控（IP `192.168.105.20:4840`，本地仿真为 `127.0.0.1:4840`），共享底层的单 OPC UA 会话与连接故障域。软件层划分为三大集合：A区专属（238点，仅绑定 ROBOT-01）、B区专属（238点，仅绑定 ROBOT-02）及公共共享（18点，垛台矩阵与看门狗，两台设备均绑定，总计各 256 点）；看门狗脉冲由 `ROBOT-01` 维持 1Hz 写入，`ROBOT-02` 被动订阅同步（详见 [ADR-0010](../adr/0010-single-plc-dual-robot-partitioning.md) 与 [AGENTS.md 不变量第14条](../../AGENTS.md)）。
+> 4. **单物理 PLC 双机械手点位正交划分基准**：现场 1 号码垛机械手 (`ROBOT-01`，二层 A 区) 与 2 号码垛机械手 (`ROBOT-02`，一层 B 区) 物理上共用 1 台西门子 S7-1500 PLC 主控（IP `192.168.105.20:4840`，本地仿真为 `127.0.0.1:4840`），共享底层的单 OPC UA 会话与连接故障域。软件层划分为三大集合：A区专属（238点，仅绑定 ROBOT-01）、B区专属（238点，仅绑定 ROBOT-02）及公共共享（37点，含 20 个垛状态只读元素、其余垛台矩阵点位与看门狗，两台设备均绑定，总计各 275 点）；看门狗脉冲由 `ROBOT-01` 维持 1Hz 写入，`ROBOT-02` 被动订阅同步（详见 [ADR-0010](../adr/0010-single-plc-dual-robot-partitioning.md) 与 [AGENTS.md 不变量第14条](../../AGENTS.md)）。
 
 ---
 
@@ -132,7 +132,7 @@
 | 44 | `Task.B.ErrorCode` | `ns=3;s="任务交互"."B区命令回复"."PLC反馈错误"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | PLC 原始底层错误代码 (0: 无错误; 1~15 对应现场各轴与真空故障) |
 
 ## 2. 工作表二：上位机读写表
-> 包含上位机在线看门狗（Watchdog）与 1~20 号垛台状态矩阵（A101~A110 为 1~10，B101~B110 为 11~20）。
+> 包含上位机在线看门狗（Watchdog）与 1~20 号垛台状态矩阵（A101~A110 为 1~10，B101~B110 为 11~20）。其中“垛状态”由 PLC 按物理托盘在位维护，DPS 只读，不再覆盖写入；其余五组数组仍由 DPS 输出。原始“托盘感应”点位仅作工程诊断，不参与业务判断。
 
 ### 2.1 上位机看门狗与 20 工位垛台状态矩阵
 
@@ -140,121 +140,121 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `Watchdog.Heartbeat` | `ns=3;s="上位机读写变量"."上位机在线状态"` | Int16 | WriteOnly | 公共共享 (ROBOT-01/02) | 上位机以 1Hz 频率写入心跳常数 1，证明上位机在线；PLC 毫秒级清零 |
 | 2 | `PalletStation.1.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[1]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 当前垛编号 (STRING[10]) |
-| 3 | `PalletStation.1.Status` | `ns=3;s="上位机读写变量"."垛状态"[1]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 垛就绪/在位状态 |
+| 3 | `Host.PalletStatus.01` | `ns=3;s="上位机读写变量"."垛状态"[1]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A101 的 PLC 垛状态托盘在位（上位机只读） |
 | 4 | `PalletStation.1.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[1]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 垛配方总层数 |
 | 5 | `PalletStation.1.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[1]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 垛配方总箱数 |
 | 6 | `PalletStation.1.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[1]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 实际已码层数 |
 | 7 | `PalletStation.1.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[1]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 实际已码箱数 |
 | 8 | `PalletStation.2.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[2]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 当前垛编号 (STRING[10]) |
-| 9 | `PalletStation.2.Status` | `ns=3;s="上位机读写变量"."垛状态"[2]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 垛就绪/在位状态 |
+| 9 | `Host.PalletStatus.02` | `ns=3;s="上位机读写变量"."垛状态"[2]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A102 的 PLC 垛状态托盘在位（上位机只读） |
 | 10 | `PalletStation.2.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[2]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 垛配方总层数 |
 | 11 | `PalletStation.2.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[2]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 垛配方总箱数 |
 | 12 | `PalletStation.2.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[2]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 实际已码层数 |
 | 13 | `PalletStation.2.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[2]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A102 实际已码箱数 |
 | 14 | `PalletStation.3.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[3]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 当前垛编号 (STRING[10]) |
-| 15 | `PalletStation.3.Status` | `ns=3;s="上位机读写变量"."垛状态"[3]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 垛就绪/在位状态 |
+| 15 | `Host.PalletStatus.03` | `ns=3;s="上位机读写变量"."垛状态"[3]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A103 的 PLC 垛状态托盘在位（上位机只读） |
 | 16 | `PalletStation.3.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[3]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 垛配方总层数 |
 | 17 | `PalletStation.3.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[3]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 垛配方总箱数 |
 | 18 | `PalletStation.3.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[3]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 实际已码层数 |
 | 19 | `PalletStation.3.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[3]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A103 实际已码箱数 |
 | 20 | `PalletStation.4.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[4]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 当前垛编号 (STRING[10]) |
-| 21 | `PalletStation.4.Status` | `ns=3;s="上位机读写变量"."垛状态"[4]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 垛就绪/在位状态 |
+| 21 | `Host.PalletStatus.04` | `ns=3;s="上位机读写变量"."垛状态"[4]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A104 的 PLC 垛状态托盘在位（上位机只读） |
 | 22 | `PalletStation.4.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[4]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 垛配方总层数 |
 | 23 | `PalletStation.4.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[4]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 垛配方总箱数 |
 | 24 | `PalletStation.4.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[4]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 实际已码层数 |
 | 25 | `PalletStation.4.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[4]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A104 实际已码箱数 |
 | 26 | `PalletStation.5.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[5]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 当前垛编号 (STRING[10]) |
-| 27 | `PalletStation.5.Status` | `ns=3;s="上位机读写变量"."垛状态"[5]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 垛就绪/在位状态 |
+| 27 | `Host.PalletStatus.05` | `ns=3;s="上位机读写变量"."垛状态"[5]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A105 的 PLC 垛状态托盘在位（上位机只读） |
 | 28 | `PalletStation.5.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[5]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 垛配方总层数 |
 | 29 | `PalletStation.5.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[5]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 垛配方总箱数 |
 | 30 | `PalletStation.5.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[5]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 实际已码层数 |
 | 31 | `PalletStation.5.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[5]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A105 实际已码箱数 |
 | 32 | `PalletStation.6.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[6]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 当前垛编号 (STRING[10]) |
-| 33 | `PalletStation.6.Status` | `ns=3;s="上位机读写变量"."垛状态"[6]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 垛就绪/在位状态 |
+| 33 | `Host.PalletStatus.06` | `ns=3;s="上位机读写变量"."垛状态"[6]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A106 的 PLC 垛状态托盘在位（上位机只读） |
 | 34 | `PalletStation.6.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[6]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 垛配方总层数 |
 | 35 | `PalletStation.6.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[6]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 垛配方总箱数 |
 | 36 | `PalletStation.6.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[6]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 实际已码层数 |
 | 37 | `PalletStation.6.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[6]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A106 实际已码箱数 |
 | 38 | `PalletStation.7.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[7]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 当前垛编号 (STRING[10]) |
-| 39 | `PalletStation.7.Status` | `ns=3;s="上位机读写变量"."垛状态"[7]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 垛就绪/在位状态 |
+| 39 | `Host.PalletStatus.07` | `ns=3;s="上位机读写变量"."垛状态"[7]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A107 的 PLC 垛状态托盘在位（上位机只读） |
 | 40 | `PalletStation.7.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[7]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 垛配方总层数 |
 | 41 | `PalletStation.7.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[7]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 垛配方总箱数 |
 | 42 | `PalletStation.7.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[7]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 实际已码层数 |
 | 43 | `PalletStation.7.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[7]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A107 实际已码箱数 |
 | 44 | `PalletStation.8.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[8]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 当前垛编号 (STRING[10]) |
-| 45 | `PalletStation.8.Status` | `ns=3;s="上位机读写变量"."垛状态"[8]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 垛就绪/在位状态 |
+| 45 | `Host.PalletStatus.08` | `ns=3;s="上位机读写变量"."垛状态"[8]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A108 的 PLC 垛状态托盘在位（上位机只读） |
 | 46 | `PalletStation.8.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[8]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 垛配方总层数 |
 | 47 | `PalletStation.8.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[8]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 垛配方总箱数 |
 | 48 | `PalletStation.8.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[8]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 实际已码层数 |
 | 49 | `PalletStation.8.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[8]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A108 实际已码箱数 |
 | 50 | `PalletStation.9.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[9]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 当前垛编号 (STRING[10]) |
-| 51 | `PalletStation.9.Status` | `ns=3;s="上位机读写变量"."垛状态"[9]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 垛就绪/在位状态 |
+| 51 | `Host.PalletStatus.09` | `ns=3;s="上位机读写变量"."垛状态"[9]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A109 的 PLC 垛状态托盘在位（上位机只读） |
 | 52 | `PalletStation.9.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[9]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 垛配方总层数 |
 | 53 | `PalletStation.9.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[9]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 垛配方总箱数 |
 | 54 | `PalletStation.9.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[9]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 实际已码层数 |
 | 55 | `PalletStation.9.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[9]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A109 实际已码箱数 |
 | 56 | `PalletStation.10.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[10]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 当前垛编号 (STRING[10]) |
-| 57 | `PalletStation.10.Status` | `ns=3;s="上位机读写变量"."垛状态"[10]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 垛就绪/在位状态 |
+| 57 | `Host.PalletStatus.10` | `ns=3;s="上位机读写变量"."垛状态"[10]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 A110 的 PLC 垛状态托盘在位（上位机只读） |
 | 58 | `PalletStation.10.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[10]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 垛配方总层数 |
 | 59 | `PalletStation.10.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[10]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 垛配方总箱数 |
 | 60 | `PalletStation.10.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[10]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 实际已码层数 |
 | 61 | `PalletStation.10.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[10]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A110 实际已码箱数 |
 | 62 | `PalletStation.11.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[11]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 当前垛编号 (STRING[10]) |
-| 63 | `PalletStation.11.Status` | `ns=3;s="上位机读写变量"."垛状态"[11]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 垛就绪/在位状态 |
+| 63 | `Host.PalletStatus.11` | `ns=3;s="上位机读写变量"."垛状态"[11]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B101 的 PLC 垛状态托盘在位（上位机只读） |
 | 64 | `PalletStation.11.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[11]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 垛配方总层数 |
 | 65 | `PalletStation.11.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[11]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 垛配方总箱数 |
 | 66 | `PalletStation.11.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[11]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 实际已码层数 |
 | 67 | `PalletStation.11.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[11]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B101 实际已码箱数 |
 | 68 | `PalletStation.12.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[12]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 当前垛编号 (STRING[10]) |
-| 69 | `PalletStation.12.Status` | `ns=3;s="上位机读写变量"."垛状态"[12]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 垛就绪/在位状态 |
+| 69 | `Host.PalletStatus.12` | `ns=3;s="上位机读写变量"."垛状态"[12]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B102 的 PLC 垛状态托盘在位（上位机只读） |
 | 70 | `PalletStation.12.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[12]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 垛配方总层数 |
 | 71 | `PalletStation.12.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[12]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 垛配方总箱数 |
 | 72 | `PalletStation.12.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[12]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 实际已码层数 |
 | 73 | `PalletStation.12.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[12]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B102 实际已码箱数 |
 | 74 | `PalletStation.13.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[13]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 当前垛编号 (STRING[10]) |
-| 75 | `PalletStation.13.Status` | `ns=3;s="上位机读写变量"."垛状态"[13]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 垛就绪/在位状态 |
+| 75 | `Host.PalletStatus.13` | `ns=3;s="上位机读写变量"."垛状态"[13]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B103 的 PLC 垛状态托盘在位（上位机只读） |
 | 76 | `PalletStation.13.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[13]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 垛配方总层数 |
 | 77 | `PalletStation.13.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[13]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 垛配方总箱数 |
 | 78 | `PalletStation.13.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[13]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 实际已码层数 |
 | 79 | `PalletStation.13.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[13]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B103 实际已码箱数 |
 | 80 | `PalletStation.14.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[14]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 当前垛编号 (STRING[10]) |
-| 81 | `PalletStation.14.Status` | `ns=3;s="上位机读写变量"."垛状态"[14]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 垛就绪/在位状态 |
+| 81 | `Host.PalletStatus.14` | `ns=3;s="上位机读写变量"."垛状态"[14]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B104 的 PLC 垛状态托盘在位（上位机只读） |
 | 82 | `PalletStation.14.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[14]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 垛配方总层数 |
 | 83 | `PalletStation.14.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[14]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 垛配方总箱数 |
 | 84 | `PalletStation.14.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[14]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 实际已码层数 |
 | 85 | `PalletStation.14.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[14]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B104 实际已码箱数 |
 | 86 | `PalletStation.15.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[15]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 当前垛编号 (STRING[10]) |
-| 87 | `PalletStation.15.Status` | `ns=3;s="上位机读写变量"."垛状态"[15]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 垛就绪/在位状态 |
+| 87 | `Host.PalletStatus.15` | `ns=3;s="上位机读写变量"."垛状态"[15]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B105 的 PLC 垛状态托盘在位（上位机只读） |
 | 88 | `PalletStation.15.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[15]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 垛配方总层数 |
 | 89 | `PalletStation.15.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[15]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 垛配方总箱数 |
 | 90 | `PalletStation.15.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[15]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 实际已码层数 |
 | 91 | `PalletStation.15.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[15]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B105 实际已码箱数 |
 | 92 | `PalletStation.16.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[16]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 当前垛编号 (STRING[10]) |
-| 93 | `PalletStation.16.Status` | `ns=3;s="上位机读写变量"."垛状态"[16]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 垛就绪/在位状态 |
+| 93 | `Host.PalletStatus.16` | `ns=3;s="上位机读写变量"."垛状态"[16]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B106 的 PLC 垛状态托盘在位（上位机只读） |
 | 94 | `PalletStation.16.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[16]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 垛配方总层数 |
 | 95 | `PalletStation.16.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[16]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 垛配方总箱数 |
 | 96 | `PalletStation.16.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[16]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 实际已码层数 |
 | 97 | `PalletStation.16.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[16]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B106 实际已码箱数 |
 | 98 | `PalletStation.17.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[17]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 当前垛编号 (STRING[10]) |
-| 99 | `PalletStation.17.Status` | `ns=3;s="上位机读写变量"."垛状态"[17]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 垛就绪/在位状态 |
+| 99 | `Host.PalletStatus.17` | `ns=3;s="上位机读写变量"."垛状态"[17]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B107 的 PLC 垛状态托盘在位（上位机只读） |
 | 100 | `PalletStation.17.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[17]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 垛配方总层数 |
 | 101 | `PalletStation.17.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[17]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 垛配方总箱数 |
 | 102 | `PalletStation.17.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[17]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 实际已码层数 |
 | 103 | `PalletStation.17.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[17]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B107 实际已码箱数 |
 | 104 | `PalletStation.18.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[18]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 当前垛编号 (STRING[10]) |
-| 105 | `PalletStation.18.Status` | `ns=3;s="上位机读写变量"."垛状态"[18]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 垛就绪/在位状态 |
+| 105 | `Host.PalletStatus.18` | `ns=3;s="上位机读写变量"."垛状态"[18]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B108 的 PLC 垛状态托盘在位（上位机只读） |
 | 106 | `PalletStation.18.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[18]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 垛配方总层数 |
 | 107 | `PalletStation.18.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[18]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 垛配方总箱数 |
 | 108 | `PalletStation.18.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[18]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 实际已码层数 |
 | 109 | `PalletStation.18.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[18]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B108 实际已码箱数 |
 | 110 | `PalletStation.19.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[19]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 当前垛编号 (STRING[10]) |
-| 111 | `PalletStation.19.Status` | `ns=3;s="上位机读写变量"."垛状态"[19]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 垛就绪/在位状态 |
+| 111 | `Host.PalletStatus.19` | `ns=3;s="上位机读写变量"."垛状态"[19]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B109 的 PLC 垛状态托盘在位（上位机只读） |
 | 112 | `PalletStation.19.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[19]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 垛配方总层数 |
 | 113 | `PalletStation.19.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[19]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 垛配方总箱数 |
 | 114 | `PalletStation.19.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[19]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 实际已码层数 |
 | 115 | `PalletStation.19.CurrentBox` | `ns=3;s="上位机读写变量"."垛当前箱数"[19]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B109 实际已码箱数 |
 | 116 | `PalletStation.20.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[20]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B110 当前垛编号 (STRING[10]) |
-| 117 | `PalletStation.20.Status` | `ns=3;s="上位机读写变量"."垛状态"[20]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B110 垛就绪/在位状态 |
+| 117 | `Host.PalletStatus.20` | `ns=3;s="上位机读写变量"."垛状态"[20]` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | 工位 B110 的 PLC 垛状态托盘在位（上位机只读） |
 | 118 | `PalletStation.20.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[20]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B110 垛配方总层数 |
 | 119 | `PalletStation.20.TotalBoxes` | `ns=3;s="上位机读写变量"."垛总箱数"[20]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B110 垛配方总箱数 |
 | 120 | `PalletStation.20.CurrentLayer` | `ns=3;s="上位机读写变量"."垛当前层数"[20]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 B110 实际已码层数 |

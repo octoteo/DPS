@@ -8,51 +8,51 @@ namespace Domec.DPS.Runtime.Devices;
 /// </summary>
 public static class PalletStationIndexMap
 {
-    private sealed record PhysicalStation(string Id, DevicePoint<bool> GreenLight, DevicePoint<bool> Presence,
+    private sealed record PhysicalStation(string Id, DevicePoint<bool> GreenLight,
         DevicePoint<bool> ConfirmButton, DevicePoint<bool> ClearButton);
 
     private static readonly PhysicalStation[] Stations =
     [
         new("A101", PalletizerRobotProfile.IOAOutput.A101ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A101PalletPresent, PalletizerRobotProfile.IOAInput.A101Confirm, PalletizerRobotProfile.IOAInput.A101ClearPallet),
+            PalletizerRobotProfile.IOAInput.A101Confirm, PalletizerRobotProfile.IOAInput.A101ClearPallet),
         new("A102", PalletizerRobotProfile.IOAOutput.A102ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A102PalletPresent, PalletizerRobotProfile.IOAInput.A102Confirm, PalletizerRobotProfile.IOAInput.A102ClearPallet),
+            PalletizerRobotProfile.IOAInput.A102Confirm, PalletizerRobotProfile.IOAInput.A102ClearPallet),
         new("A103", PalletizerRobotProfile.IOAOutput.A103ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A103PalletPresent, PalletizerRobotProfile.IOAInput.A103Confirm, PalletizerRobotProfile.IOAInput.A103ClearPallet),
+            PalletizerRobotProfile.IOAInput.A103Confirm, PalletizerRobotProfile.IOAInput.A103ClearPallet),
         new("A104", PalletizerRobotProfile.IOAOutput.A104ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A104PalletPresent, PalletizerRobotProfile.IOAInput.A104Confirm, PalletizerRobotProfile.IOAInput.A104ClearPallet),
+            PalletizerRobotProfile.IOAInput.A104Confirm, PalletizerRobotProfile.IOAInput.A104ClearPallet),
         new("A105", PalletizerRobotProfile.IOAOutput.A105ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A105PalletPresent, PalletizerRobotProfile.IOAInput.A105Confirm, PalletizerRobotProfile.IOAInput.A105ClearPallet),
+            PalletizerRobotProfile.IOAInput.A105Confirm, PalletizerRobotProfile.IOAInput.A105ClearPallet),
         new("A106", PalletizerRobotProfile.IOAOutput.A106ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A106PalletPresent, PalletizerRobotProfile.IOAInput.A106Confirm, PalletizerRobotProfile.IOAInput.A106ClearPallet),
+            PalletizerRobotProfile.IOAInput.A106Confirm, PalletizerRobotProfile.IOAInput.A106ClearPallet),
         new("A107", PalletizerRobotProfile.IOAOutput.A107ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A107PalletPresent, PalletizerRobotProfile.IOAInput.A107Confirm, PalletizerRobotProfile.IOAInput.A107ClearPallet),
+            PalletizerRobotProfile.IOAInput.A107Confirm, PalletizerRobotProfile.IOAInput.A107ClearPallet),
         new("A108", PalletizerRobotProfile.IOAOutput.A108ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A108PalletPresent, PalletizerRobotProfile.IOAInput.A108Confirm, PalletizerRobotProfile.IOAInput.A108ClearPallet),
+            PalletizerRobotProfile.IOAInput.A108Confirm, PalletizerRobotProfile.IOAInput.A108ClearPallet),
         new("A109", PalletizerRobotProfile.IOAOutput.A109ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A109PalletPresent, PalletizerRobotProfile.IOAInput.A109Confirm, PalletizerRobotProfile.IOAInput.A109ClearPallet),
+            PalletizerRobotProfile.IOAInput.A109Confirm, PalletizerRobotProfile.IOAInput.A109ClearPallet),
         new("A110", PalletizerRobotProfile.IOAOutput.A110ButtonGreenLight,
-            PalletizerRobotProfile.IOAInput.A110PalletPresent, PalletizerRobotProfile.IOAInput.A110Confirm, PalletizerRobotProfile.IOAInput.A110ClearPallet),
+            PalletizerRobotProfile.IOAInput.A110Confirm, PalletizerRobotProfile.IOAInput.A110ClearPallet),
         new("B101", PalletizerRobotProfile.IOBOutput.B101ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B101PalletPresent, PalletizerRobotProfile.IOBInput.B101Confirm, PalletizerRobotProfile.IOBInput.B101ClearPallet),
+            PalletizerRobotProfile.IOBInput.B101Confirm, PalletizerRobotProfile.IOBInput.B101ClearPallet),
         new("B102", PalletizerRobotProfile.IOBOutput.B102ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B102PalletPresent, PalletizerRobotProfile.IOBInput.B102Confirm, PalletizerRobotProfile.IOBInput.B102ClearPallet),
+            PalletizerRobotProfile.IOBInput.B102Confirm, PalletizerRobotProfile.IOBInput.B102ClearPallet),
         new("B103", PalletizerRobotProfile.IOBOutput.B103ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B103PalletPresent, PalletizerRobotProfile.IOBInput.B103Confirm, PalletizerRobotProfile.IOBInput.B103ClearPallet),
+            PalletizerRobotProfile.IOBInput.B103Confirm, PalletizerRobotProfile.IOBInput.B103ClearPallet),
         new("B104", PalletizerRobotProfile.IOBOutput.B104ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B104PalletPresent, PalletizerRobotProfile.IOBInput.B104Confirm, PalletizerRobotProfile.IOBInput.B104ClearPallet),
+            PalletizerRobotProfile.IOBInput.B104Confirm, PalletizerRobotProfile.IOBInput.B104ClearPallet),
         new("B105", PalletizerRobotProfile.IOBOutput.B105ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B105PalletPresent, PalletizerRobotProfile.IOBInput.B105Confirm, PalletizerRobotProfile.IOBInput.B105ClearPallet),
+            PalletizerRobotProfile.IOBInput.B105Confirm, PalletizerRobotProfile.IOBInput.B105ClearPallet),
         new("B106", PalletizerRobotProfile.IOBOutput.B106ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B106PalletPresent, PalletizerRobotProfile.IOBInput.B106Confirm, PalletizerRobotProfile.IOBInput.B106ClearPallet),
+            PalletizerRobotProfile.IOBInput.B106Confirm, PalletizerRobotProfile.IOBInput.B106ClearPallet),
         new("B107", PalletizerRobotProfile.IOBOutput.B107ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B107PalletPresent, PalletizerRobotProfile.IOBInput.B107Confirm, PalletizerRobotProfile.IOBInput.B107ClearPallet),
+            PalletizerRobotProfile.IOBInput.B107Confirm, PalletizerRobotProfile.IOBInput.B107ClearPallet),
         new("B108", PalletizerRobotProfile.IOBOutput.B108ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B108PalletPresent, PalletizerRobotProfile.IOBInput.B108Confirm, PalletizerRobotProfile.IOBInput.B108ClearPallet),
+            PalletizerRobotProfile.IOBInput.B108Confirm, PalletizerRobotProfile.IOBInput.B108ClearPallet),
         new("B109", PalletizerRobotProfile.IOBOutput.B109ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B109PalletPresent, PalletizerRobotProfile.IOBInput.B109Confirm, PalletizerRobotProfile.IOBInput.B109ClearPallet),
+            PalletizerRobotProfile.IOBInput.B109Confirm, PalletizerRobotProfile.IOBInput.B109ClearPallet),
         new("B110", PalletizerRobotProfile.IOBOutput.B110ButtonGreenLight,
-            PalletizerRobotProfile.IOBInput.B110PalletPresent, PalletizerRobotProfile.IOBInput.B110Confirm, PalletizerRobotProfile.IOBInput.B110ClearPallet),
+            PalletizerRobotProfile.IOBInput.B110Confirm, PalletizerRobotProfile.IOBInput.B110ClearPallet),
     ];
 
     public static readonly IReadOnlyList<string> AllStationIds = Stations.Select(station => station.Id).ToArray();
@@ -107,10 +107,10 @@ public static class PalletStationIndexMap
         Stations[GetIndex(stationId) - 1].GreenLight;
 
     /// <summary>
-    /// 获取工位对应的托盘在位感应点位。
+    /// 获取工位对应的 PLC 垛状态元素。下标 1~10 为 A101~A110，11~20 为 B101~B110。
     /// </summary>
-    public static DevicePoint<bool> GetPalletPresentPoint(string stationId) =>
-        Stations[GetIndex(stationId) - 1].Presence;
+    public static DevicePoint<bool> GetPalletStatusPoint(string stationId) =>
+        PalletizerRobotProfile.HostPalletStatus.Get(GetIndex(stationId));
 
     /// <summary>
     /// 获取工位对应的现场确认按钮点位。

@@ -268,10 +268,10 @@ flowchart TD
    - `ROBOT-01` 与 `ROBOT-02` 共享同一个底层 `ConnectionRuntime`（OPC UA 客户端会话），节约工控 PLC 连接与内存开销；
    - 物理断线为公共故障，两台设备同步转为 `Faulted/Reconnecting`；各区专属运动故障与状态机转换严格相互隔离。
 2. **符号点位正交三分类**：
-   - 全量 494 测点统一采用西门子同态符号地址 `ns=3;s="..."` 规范；
+   - 全量 513 测点统一采用西门子同态符号地址 `ns=3;s="..."` 规范；
    - **A 区专属（238 点）**：`Task.A.*`、`IO.A.*`、`Param.X1/Y1/Z1/R1.*`、`Manual.A.*` 等，仅绑定至 `ROBOT-01`；
    - **B 区专属（238 点）**：`Task.B.*`、`IO.B.*`、`Param.X2/Y2/Z2/R2.*`、`Manual.B.*` 等，仅绑定至 `ROBOT-02`；
-   - **公共共享（18 点）**：`Watchdog.*`、`PalletStation.*`、`Status.*` 等，两台设备共享绑定。
+   - **公共共享（37 点）**：`Watchdog.*`、`PalletStation.*`、20 个只读 `Host.PalletStatus.*`、`Status.*` 等，两台设备共享绑定。其中“垛状态”元素由 PLC 维护，DPS 只读，不覆盖写入。
 3. **绑定编译器正交专属豁免**：
    - `BindingValidator` 规则识别工区标识，针对单区机器人豁免对方专属点位绑定校验，放行单区绑定，保障系统原子整图就绪（All-or-Nothing）。
 4. **单写者看门狗仲裁**：

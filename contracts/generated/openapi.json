@@ -10609,6 +10609,12 @@
                 "$ref": "#/components/schemas/PalletBindingSnapshotResponse"
               }
             ]
+          },
+          "observedPalletPresent": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },

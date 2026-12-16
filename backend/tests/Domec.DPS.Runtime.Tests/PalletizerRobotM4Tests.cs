@@ -206,7 +206,7 @@ public sealed class PalletizerRobotM4Tests
     // =========================================================================
 
     [Fact]
-    public async Task StationMatrix_StartupFullSync_WritesAll6ArraysOfLength21()
+    public async Task StationMatrix_StartupFullSync_WritesFiveOutputArraysOfLength21()
     {
         var channel = new M4MockDeviceWriteChannel();
         var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "PLC-01" });
@@ -221,16 +221,14 @@ public sealed class PalletizerRobotM4Tests
 
         await synchronizer.SyncAllStationsAsync();
 
-        // 验证 6 组一维数组均已写入 PLC
+        // 垛状态归 PLC 所有，DPS 只写其余 5 组输出数组。
         var codes = channel.GetLatest(PalletizerRobotProfile.Host.PalletCodes);
-        var statuses = channel.GetLatest(PalletizerRobotProfile.Host.PalletStatuses);
         var totalLayers = channel.GetLatest(PalletizerRobotProfile.Host.PalletTotalLayers);
         var totalBoxes = channel.GetLatest(PalletizerRobotProfile.Host.PalletTotalBoxes);
         var currentLayers = channel.GetLatest(PalletizerRobotProfile.Host.PalletCurrentLayers);
         var currentBoxes = channel.GetLatest(PalletizerRobotProfile.Host.PalletCurrentBoxes);
 
         Assert.NotNull(codes);
-        Assert.NotNull(statuses);
         Assert.NotNull(totalLayers);
         Assert.NotNull(totalBoxes);
         Assert.NotNull(currentLayers);
@@ -238,7 +236,6 @@ public sealed class PalletizerRobotM4Tests
 
         // 数组长度严格为 21 (1-based, 0 下标保留)
         Assert.Equal(21, codes.Length);
-        Assert.Equal(21, statuses.Length);
         Assert.Equal(21, totalLayers.Length);
         Assert.Equal(21, totalBoxes.Length);
         Assert.Equal(21, currentLayers.Length);
@@ -246,7 +243,9 @@ public sealed class PalletizerRobotM4Tests
 
         // 下标 0 保留为空值/默认值
         Assert.Equal(string.Empty, codes[0]);
-        Assert.False(statuses[0]);
+        Assert.Equal(5, channel.WriteLog.Count);
+        Assert.DoesNotContain(channel.WriteLog, write =>
+            write.Key.Key.Contains("Statuses", StringComparison.Ordinal));
         Assert.Equal(0, totalLayers[0]);
         Assert.Equal(0, totalBoxes[0]);
         Assert.Equal(0, currentLayers[0]);
@@ -292,7 +291,7 @@ public sealed class PalletizerRobotM4Tests
     }
 
     [Fact]
-    public async Task StationMatrix_StatusMapping_MapsDomainStatesCorrectly()
+    public async Task StationMatrix_DoesNotOwnOrWriteStackStatus()
     {
         var channel = new M4MockDeviceWriteChannel();
         var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "PLC-01" });
@@ -307,19 +306,15 @@ public sealed class PalletizerRobotM4Tests
 
         await synchronizer.SyncAllStationsAsync();
 
-        // 将 A101 状态置为 false (换托离线)
-        await synchronizer.UpdateStationStatusAsync("A101", false);
-        var snapshot = synchronizer.GetMatrixSnapshot();
-        Assert.False(snapshot.Statuses[1]);
-
-        // 恢复 A101 状态为 true (在线)
-        await synchronizer.UpdateStationStatusAsync("A101", true);
-        snapshot = synchronizer.GetMatrixSnapshot();
-        Assert.True(snapshot.Statuses[1]);
+        Assert.Equal(5, channel.WriteLog.Count);
+        Assert.DoesNotContain(channel.WriteLog, write =>
+            write.Key.Key.Contains("Statuses", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(StationMatrixSnapshot).GetProperties(), property =>
+            property.Name == "Statuses");
     }
 
     [Fact]
-    public async Task StationMatrix_ResetStationCounters_ClearsCountersAndRestoresStatus()
+    public async Task StationMatrix_ResetStationCounters_ClearsCountersWithoutChangingStatus()
     {
         var channel = new M4MockDeviceWriteChannel();
         var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "PLC-01" });
@@ -340,7 +335,6 @@ public sealed class PalletizerRobotM4Tests
 
         Assert.Equal(0, snapshot.CurrentBoxes[1]);
         Assert.Equal(0, snapshot.CurrentLayers[1]);
-        Assert.True(snapshot.Statuses[1]);
     }
 
     [Theory]
@@ -408,9 +402,7 @@ public sealed class PalletizerRobotM4Tests
         Assert.True(permitGranted);
         Assert.Equal(ForkliftStationLifecycleState.OfflinePermitted, safetyService.GetStationState("A101"));
 
-        // 验证矩阵 Statuses[1] 置为 false，且按钮绿灯点亮
-        var snapshot = synchronizer.GetMatrixSnapshot();
-        Assert.False(snapshot.Statuses[1]);
+        // 按钮绿灯点亮；PLC 维护的垛状态不归 DPS 写入。
         var buttonLight = channel.GetLatest(PalletStationIndexMap.GetButtonGreenLightPoint("A101"));
         Assert.True(buttonLight);
 
@@ -429,12 +421,11 @@ public sealed class PalletizerRobotM4Tests
         Assert.True(resetResult.IsSuccess);
         Assert.Null(resetResult.ErrorCode);
 
-        // 验证生命周期回重 InService，计数清零，按钮绿灯熄灭，矩阵状态恢复为 true
+        // 验证生命周期回重 InService，计数清零，按钮绿灯熄灭；垛状态仍不归 DPS 写入。
         Assert.Equal(ForkliftStationLifecycleState.InService, safetyService.GetStationState("A101"));
         Assert.True(safetyService.CanRobotEnterStation("A101"));
 
-        snapshot = synchronizer.GetMatrixSnapshot();
-        Assert.True(snapshot.Statuses[1]);
+        var snapshot = synchronizer.GetMatrixSnapshot();
         Assert.Equal(0, snapshot.CurrentBoxes[1]);
         Assert.Equal(0, snapshot.CurrentLayers[1]);
 
@@ -479,7 +470,7 @@ public sealed class PalletizerRobotM4Tests
 
         Assert.False(confirmResult.IsSuccess);
         Assert.Equal(PalletizerErrorCodes.PalletSensorMissing, confirmResult.ErrorCode);
-        Assert.Contains("物理托盘在位感应未触发", confirmResult.Message);
+        Assert.Contains("垛状态未确认托盘在位", confirmResult.Message);
 
         // 状态依然锁定在 ChangingPallet，绝不推进至 InService
         Assert.Equal(ForkliftStationLifecycleState.ChangingPallet, safetyService.GetStationState("A101"));

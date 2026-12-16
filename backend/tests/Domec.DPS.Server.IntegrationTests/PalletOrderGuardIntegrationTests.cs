@@ -924,13 +924,10 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask UpdateStationStatusAsync(string stationId, bool inService, CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
-
         public ValueTask ResetStationCountersAsync(string stationId, CancellationToken cancellationToken = default)
             => ValueTask.CompletedTask;
 
         public StationMatrixSnapshot GetMatrixSnapshot()
-            => new(new string[21], new bool[21], new int[21], new int[21], new int[21], new int[21]);
+            => new(new string[21], new int[21], new int[21], new int[21], new int[21]);
     }
 }

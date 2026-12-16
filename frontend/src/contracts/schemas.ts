@@ -659,6 +659,7 @@ export const PalletStationSchema = z
     dispatchMode: z.enum(['Auto', 'Locked']),
     lockedMaterialCode: nonEmptyText.nullable(),
     pallet: PalletBindingSnapshotSchema.nullable().optional(),
+    observedPalletPresent: z.boolean().nullable().optional(),
   })
   .strict()
 

@@ -38,6 +38,7 @@ public sealed class PalletPresenceObserverTests
     {
         public Dictionary<string, bool> Values { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, DeviceQuality> Qualities { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, DeviceFreshness> Freshnesses { get; } = new(StringComparer.Ordinal);
         public HashSet<string> ThrowingPoints { get; } = new(StringComparer.Ordinal);
         public List<string> ReadPointKeys { get; } = [];
 
@@ -65,10 +66,11 @@ public sealed class PalletPresenceObserverTests
 
             object? raw = Values.TryGetValue(key, out var flag) ? flag : default(T);
             var quality = Qualities.TryGetValue(key, out var q) ? q : DeviceQuality.Good;
+            var freshness = Freshnesses.TryGetValue(key, out var f) ? f : DeviceFreshness.Fresh;
             var typed = raw is T value ? value : default;
 
             return ValueTask.FromResult(new DeviceValue<T>(
-                typed, quality, DeviceFreshness.Fresh, Now, Now, 1, 1, null));
+                typed, quality, freshness, Now, Now, 1, 1, null));
         }
 
         public DeviceWriteResult Write<T>(
@@ -170,7 +172,7 @@ public sealed class PalletPresenceObserverTests
             ValueTask.CompletedTask;
     }
 
-    private static PalletStation CreateStation(string id, bool isPresent, bool enabled = true) =>
+    private static PalletStation CreateStation(string id, bool isPresent, bool enabled = true, int? plcIndex = null) =>
         PalletStation.Rehydrate(
             id,
             PalletStationState.Empty,
@@ -183,7 +185,7 @@ public sealed class PalletPresenceObserverTests
                 PalletRouteDomain.Upper,
                 "A区",
                 DisplayOrder: 1,
-                PlcIndex: PalletStationIndexMap.GetIndex(id),
+                PlcIndex: plcIndex ?? PalletStationIndexMap.GetIndex(id),
                 IsEnabled: enabled,
                 PalletDispatchMode.Auto,
                 LockedMaterialCode: null,
@@ -193,7 +195,8 @@ public sealed class PalletPresenceObserverTests
     private static PalletPresenceObserver CreateObserver(
         StubDeviceIo deviceIo,
         RecordingCoordinator coordinator,
-        StubProductionRepository repository)
+        StubProductionRepository repository,
+        IPalletPresenceObservationStore? observationStore = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IDeviceIo>(deviceIo);
@@ -205,7 +208,8 @@ public sealed class PalletPresenceObserverTests
             coordinator,
             Options.Create(new InspectionRuntimeOptions()),
             NullLogger<PalletPresenceObserver>.Instance,
-            TimeProvider.System);
+            TimeProvider.System,
+            observationStore);
     }
 
     private static Task RunOnceAsync(PalletPresenceObserver observer) =>
@@ -217,7 +221,7 @@ public sealed class PalletPresenceObserverTests
     public async Task RisingPresenceSubmitsSyncCommand()
     {
         var deviceIo = new StubDeviceIo();
-        deviceIo.Values[PalletStationIndexMap.GetPalletPresentPoint("A101").Key.Key] = true;
+        deviceIo.Values[PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key] = true;
         var coordinator = new RecordingCoordinator();
         var observer = CreateObserver(deviceIo, coordinator, new StubProductionRepository(CreateStation("A101", false)));
 
@@ -234,7 +238,7 @@ public sealed class PalletPresenceObserverTests
     public async Task UnchangedPresenceSubmitsNothing()
     {
         var deviceIo = new StubDeviceIo();
-        deviceIo.Values[PalletStationIndexMap.GetPalletPresentPoint("A101").Key.Key] = true;
+        deviceIo.Values[PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key] = true;
         var coordinator = new RecordingCoordinator();
         var observer = CreateObserver(deviceIo, coordinator, new StubProductionRepository(CreateStation("A101", true)));
 
@@ -248,7 +252,7 @@ public sealed class PalletPresenceObserverTests
     {
         // 通信抖动导致质量不合格时，绝不能把「读不到」当成「无托盘」。
         var deviceIo = new StubDeviceIo();
-        var key = PalletStationIndexMap.GetPalletPresentPoint("A101").Key.Key;
+        var key = PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key;
         deviceIo.Values[key] = false;
         deviceIo.Qualities[key] = DeviceQuality.Bad;
         var coordinator = new RecordingCoordinator();
@@ -263,8 +267,8 @@ public sealed class PalletPresenceObserverTests
     public async Task ReadFailureDoesNotClearPresenceAndDoesNotBlockOtherStations()
     {
         var deviceIo = new StubDeviceIo();
-        var brokenKey = PalletStationIndexMap.GetPalletPresentPoint("A101").Key.Key;
-        var healthyKey = PalletStationIndexMap.GetPalletPresentPoint("A102").Key.Key;
+        var brokenKey = PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key;
+        var healthyKey = PalletStationIndexMap.GetPalletStatusPoint("A102").Key.Key;
         deviceIo.ThrowingPoints.Add(brokenKey);
         deviceIo.Values[healthyKey] = true;
         var coordinator = new RecordingCoordinator();
@@ -287,7 +291,7 @@ public sealed class PalletPresenceObserverTests
     {
         // 工位处于 Active（已开工）时，在位语义由作业流程主导，回读不得介入。
         var deviceIo = new StubDeviceIo();
-        deviceIo.Values[PalletStationIndexMap.GetPalletPresentPoint("A101").Key.Key] = false;
+        deviceIo.Values[PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key] = false;
         var coordinator = new RecordingCoordinator();
         var active = CreateStation("A101", true);
         typeof(PalletStation)
@@ -298,5 +302,105 @@ public sealed class PalletPresenceObserverTests
         await RunOnceAsync(observer);
 
         Assert.Empty(coordinator.Submissions);
+    }
+
+    [Fact]
+    public async Task NonEmptyStationStillRefreshesLiveObservationWithoutChangingConfirmedPresence()
+    {
+        var deviceIo = new StubDeviceIo();
+        var key = PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key;
+        deviceIo.Values[key] = false;
+        var coordinator = new RecordingCoordinator();
+        var store = new PalletPresenceObservationStore(TimeProvider.System);
+        var active = CreateStation("A101", true);
+        typeof(PalletStation)
+            .GetProperty(nameof(PalletStation.State))!
+            .SetValue(active, PalletStationState.Active);
+        var observer = CreateObserver(deviceIo, coordinator, new StubProductionRepository(active), store);
+
+        await RunOnceAsync(observer);
+
+        Assert.False(store.GetObservedPresent("A101"));
+        Assert.True(active.IsPalletPresent);
+        Assert.Empty(coordinator.Submissions);
+    }
+
+    [Fact]
+    public async Task StaleReadingIsUnknownAndDoesNotChangePresence()
+    {
+        var deviceIo = new StubDeviceIo();
+        var key = PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key;
+        deviceIo.Values[key] = true;
+        deviceIo.Freshnesses[key] = DeviceFreshness.Stale;
+        var coordinator = new RecordingCoordinator();
+        var store = new PalletPresenceObservationStore(TimeProvider.System);
+        var observer = CreateObserver(
+            deviceIo,
+            coordinator,
+            new StubProductionRepository(CreateStation("A101", false)),
+            store);
+
+        await RunOnceAsync(observer);
+
+        Assert.Null(store.GetObservedPresent("A101"));
+        Assert.Empty(coordinator.Submissions);
+    }
+
+    [Fact]
+    public async Task QualityFailureRecordsUnknownObservationAndKeepsConfirmedPresence()
+    {
+        var deviceIo = new StubDeviceIo();
+        var key = PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key;
+        deviceIo.Values[key] = false;
+        deviceIo.Qualities[key] = DeviceQuality.Bad;
+        var coordinator = new RecordingCoordinator();
+        var store = new PalletPresenceObservationStore(TimeProvider.System);
+        var observer = CreateObserver(
+            deviceIo,
+            coordinator,
+            new StubProductionRepository(CreateStation("A101", true)),
+            store);
+
+        await RunOnceAsync(observer);
+
+        Assert.Null(store.GetObservedPresent("A101"));
+        Assert.Empty(coordinator.Submissions);
+    }
+
+    [Fact]
+    public async Task ConflictingConfiguredIndexIsNotUsedForPresenceOrDisplay()
+    {
+        var deviceIo = new StubDeviceIo();
+        deviceIo.Values[PalletStationIndexMap.GetPalletStatusPoint("A101").Key.Key] = true;
+        var coordinator = new RecordingCoordinator();
+        var store = new PalletPresenceObservationStore(TimeProvider.System);
+        var observer = CreateObserver(
+            deviceIo,
+            coordinator,
+            new StubProductionRepository(CreateStation("A101", false, plcIndex: 2)),
+            store);
+
+        await RunOnceAsync(observer);
+
+        Assert.Null(store.GetObservedPresent("A101"));
+        Assert.Empty(coordinator.Submissions);
+        Assert.Empty(deviceIo.ReadPointKeys);
+    }
+
+    [Fact]
+    public void StatusPointsUseOneBasedIndexForBothZones()
+    {
+        for (var index = 1; index <= 20; index++)
+        {
+            var stationId = PalletStationIndexMap.GetStationId(index);
+            var point = PalletStationIndexMap.GetPalletStatusPoint(stationId);
+            Assert.Equal($"Host.PalletStatus.{index:D2}", point.Key.Key);
+            Assert.Contains($"[{index}]", PalletizerRobotProfile.DefaultOpcUaNodeIds[point.Key.Key]);
+        }
+
+        Assert.Equal("A101", PalletStationIndexMap.GetStationId(1));
+        Assert.Equal("A110", PalletStationIndexMap.GetStationId(10));
+        Assert.Equal("B101", PalletStationIndexMap.GetStationId(11));
+        Assert.Equal("B110", PalletStationIndexMap.GetStationId(20));
     }
 }

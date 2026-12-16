@@ -231,7 +231,7 @@ internal sealed class PalletConfirmClearedGateEvidenceProvider(
                 ? options.Value.RobotDeviceId : options.Value.Robot2DeviceId;
             try
             {
-                var value = await deviceIo.ReadAsync(new DeviceId(deviceId), PalletStationIndexMap.GetPalletPresentPoint(station.Id),
+                var value = await deviceIo.ReadAsync(new DeviceId(deviceId), PalletStationIndexMap.GetPalletStatusPoint(station.Id),
                     new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
                 if (value is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: false })
                     return CommandTargetGateEvidence.NotRequired;
@@ -242,7 +242,7 @@ internal sealed class PalletConfirmClearedGateEvidenceProvider(
             }
         }
         return new CommandTargetGateEvidence(false, true, "PalletClearDeviceEvidenceUnavailable",
-            "暂未收到托盘已离位的有效信号，请检查托盘和在位传感器。", "确认托盘移走且设备在线后重试。");
+            "暂未从工位垛状态确认托盘已离位，请检查现场托盘与设备通信后重试。", "确认托盘移走且设备在线后重试。");
     }
 }
 

@@ -6,7 +6,7 @@ import type { PalletStationState, PalletStation } from '@/contracts/production'
 export interface StationViewModel {
   stationId: string
   area: 'A' | 'B'
-  palletPresent: boolean
+  observedPalletPresent: boolean | null
   palletCode: string
   status: PalletStationState
   blockedReason?: string | null
@@ -53,7 +53,7 @@ const stations = ref<StationViewModel[]>(
     return {
       stationId,
       area,
-      palletPresent: false,
+      observedPalletPresent: null,
       palletCode: '',
       status: 'Empty',
       blockedReason: null,
@@ -80,16 +80,15 @@ watch(
       if (target) {
         target.status = ps.state
         target.blockedReason = ps.blockedReason ?? null
+        target.observedPalletPresent = ps.observedPalletPresent ?? null
         if (ps.currentCycle) {
           target.palletCode = ps.currentCycle.palletCycleId
-          target.palletPresent = true
           target.currentLayer = ps.currentCycle.currentLayer
           target.totalLayers = ps.currentCycle.recipe.layerCount
           target.currentBox = ps.currentCycle.totalPlacedCount
           target.totalBoxes = ps.currentCycle.recipe.totalBoxes
         } else {
           target.palletCode = ''
-          target.palletPresent = false
           target.currentLayer = 0
           target.totalLayers = 0
           target.currentBox = 0
@@ -206,9 +205,23 @@ function statusChinese(status: PalletStationState): string {
 
           <!-- 传感器与信号灯状态指示 -->
           <div class="st-indicators-row">
-            <div class="sensor-chip" :class="{ 'sensor-chip--ok': st.palletPresent }">
+            <div
+              class="sensor-chip"
+              :class="{
+                'sensor-chip--ok': st.observedPalletPresent === true,
+                'sensor-chip--missing': st.observedPalletPresent === false,
+              }"
+            >
               <span class="sensor-dot" />
-              <span>{{ st.palletPresent ? '托盘在位' : '托盘缺位' }}</span>
+              <span>
+                {{
+                  st.observedPalletPresent === true
+                    ? '托盘在位'
+                    : st.observedPalletPresent === false
+                      ? '托盘缺位'
+                      : '状态未知'
+                }}
+              </span>
             </div>
 
             <div class="signal-lamps-group">
@@ -261,13 +274,11 @@ function statusChinese(status: PalletStationState): string {
               type="button"
               class="st-action-btn st-action-btn--confirm"
               :class="{ 'st-action-btn--highlight': st.status === 'Clearing' }"
-              :disabled="disabled || st.status === 'Blocked'"
-              :title="
-                st.status === 'Clearing' ? '确认现场满垛已叉离且空托已就位' : '模拟按下现场工位确认按钮'
-              "
+              :disabled="disabled || st.status === 'Blocked' || st.status !== 'Clearing'"
+              title="仅在清托中确认现场旧托盘已移走并完成清线"
               @click="handleConfirmSignal(st)"
             >
-              {{ st.status === 'Clearing' ? '确认托盘就位' : '人工确认' }}
+              确认旧托盘已移走
             </button>
             <button
               type="button"
@@ -515,6 +526,15 @@ function statusChinese(status: PalletStationState): string {
 .sensor-chip--ok .sensor-dot {
   background: var(--dps-success);
   box-shadow: 0 0 6px var(--dps-success);
+}
+
+.sensor-chip--missing {
+  color: var(--dps-warning);
+  font-weight: 600;
+}
+
+.sensor-chip--missing .sensor-dot {
+  background: var(--dps-warning);
 }
 
 .signal-lamps-group {

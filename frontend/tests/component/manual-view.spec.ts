@@ -540,6 +540,26 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
   })
 
   it('pallet station grid: confirms cleared pallet via Pallet.ConfirmCleared with dual evidence', async () => {
+    mockQuery.palletStations.mockResolvedValueOnce([
+      {
+        palletStationId: 'A101',
+        state: 'Clearing',
+        stateVersion: 1,
+        currentCycle: null,
+        blockedReason: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        routeDomain: 'Upper',
+        zoneName: 'A区',
+        displayOrder: 1,
+        plcIndex: 1,
+        isEnabled: true,
+        isPalletPresent: true,
+        dispatchMode: 'Auto',
+        lockedMaterialCode: null,
+        observedPalletPresent: false,
+      },
+    ])
     const wrapper = mountView()
     await flushPromises()
 

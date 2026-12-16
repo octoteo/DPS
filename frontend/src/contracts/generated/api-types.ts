@@ -5911,6 +5911,7 @@ export type components = {
       dispatchMode: components['schemas']['PalletDispatchMode']
       lockedMaterialCode: null | string
       pallet?: null | components['schemas']['PalletBindingSnapshotResponse']
+      observedPalletPresent?: boolean | null
     }
     /** @enum {unknown} */
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
@@ -8147,6 +8148,7 @@ export type PalletStationResponse = {
   dispatchMode: PalletDispatchMode
   lockedMaterialCode: string | null
   pallet?: null | PalletBindingSnapshotResponse
+  observedPalletPresent?: boolean | null
 }
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'

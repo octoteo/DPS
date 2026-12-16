@@ -464,6 +464,7 @@ function showFeedback(msg: string, tone: 'success' | 'warning' | 'danger' = 'suc
 
 // 真实遥测轮询 (300ms 周期，彻底废除假数据累加器)
 let telemetryTimer: ReturnType<typeof setInterval> | null = null
+let stationTimer: ReturnType<typeof setInterval> | null = null
 
 async function pollTelemetry(): Promise<void> {
   try {
@@ -489,12 +490,17 @@ async function pollTelemetry(): Promise<void> {
 }
 
 // 真实工位查询
+let stationPollInFlight = false
 async function loadPalletStations(): Promise<void> {
+  if (stationPollInFlight) return
+  stationPollInFlight = true
   try {
     const res = await services.query.palletStations()
     palletStations.value = res
   } catch {
     // 降级使用内置 fallback
+  } finally {
+    stationPollInFlight = false
   }
 }
 
@@ -1062,12 +1068,19 @@ onMounted(() => {
   telemetryTimer = setInterval(() => {
     void pollTelemetry()
   }, 300)
+  stationTimer = setInterval(() => {
+    void loadPalletStations()
+  }, 1000)
 })
 
 onBeforeUnmount(() => {
   if (telemetryTimer) {
     clearInterval(telemetryTimer)
     telemetryTimer = null
+  }
+  if (stationTimer) {
+    clearInterval(stationTimer)
+    stationTimer = null
   }
 })
 </script>

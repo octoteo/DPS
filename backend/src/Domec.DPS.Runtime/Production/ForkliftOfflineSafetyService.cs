@@ -163,13 +163,7 @@ public sealed partial class ForkliftOfflineSafetyService
 
         _states[norm] = ForkliftStationLifecycleState.OfflinePermitted;
 
-        // 1. 同步状态矩阵 Statuses 为 false (离线)
-        if (_matrixSynchronizer is not null)
-        {
-            await _matrixSynchronizer.UpdateStationStatusAsync(norm, false, cancellationToken).ConfigureAwait(false);
-        }
-
-        // 2. 点亮现场工位按钮绿灯，指示叉车允许进入
+        // 点亮现场工位按钮绿灯，指示叉车允许进入；垛状态由 PLC 维护，DPS 不改写。
         if (_channel is not null)
         {
             var plc = _options?.Value?.RobotDeviceId ?? "ROBOT-01";
@@ -231,7 +225,7 @@ public sealed partial class ForkliftOfflineSafetyService
     /// <summary>
     /// 互锁 3：现场工位确认按钮闭环与复位。
     /// 严格核验托盘在位感应（palletPresentSensor == true，fail-closed 拦截）。
-    /// 核验通过后：清零当前层箱数、熄灭按钮绿灯、恢复工位在线 (Statuses[i] = true)，重回 InService。
+    /// 核验通过后：清零当前层箱数、熄灭按钮绿灯，重回 InService；不改写垛状态。
     /// </summary>
     public async ValueTask<(bool IsSuccess, int? ErrorCode, string Message)> ConfirmResetAsync(
         string stationId,
@@ -254,7 +248,7 @@ public sealed partial class ForkliftOfflineSafetyService
             {
                 LogPalletSensorMissing(_logger, norm);
             }
-            return (false, PalletizerErrorCodes.PalletSensorMissing, "物理托盘在位感应未触发，拒绝复位！");
+            return (false, PalletizerErrorCodes.PalletSensorMissing, "垛状态未确认托盘在位，拒绝复位！");
         }
 
         // 1. 复位矩阵层箱计数为 0，恢复状态为在线

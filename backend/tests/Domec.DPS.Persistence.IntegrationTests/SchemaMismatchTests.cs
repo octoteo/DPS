@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0057", exception.Message);
+        Assert.Contains("current is 0058", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0057 schema", exception.Message);
+        Assert.Contains("does not match the required 0058 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -170,7 +170,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
         // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion）。
-        const string currentVersion = "0057";
+        const string currentVersion = "0058";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -193,7 +193,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0057）。
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0058）。
             Assert.Equal(57, rowCount);
         }
 

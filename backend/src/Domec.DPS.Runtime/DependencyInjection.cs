@@ -126,6 +126,7 @@ public static class DependencyInjection
         services.AddSingleton<PalletStationMatrixSynchronizer>();
         services.AddSingleton<IPalletStationMatrixSynchronizer>(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
         services.AddHostedService(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
+        services.AddSingleton<IPalletPresenceObservationStore, PalletPresenceObservationStore>();
         services.AddSingleton<PalletPresenceObserver>();
         services.AddHostedService(provider => provider.GetRequiredService<PalletPresenceObserver>());
         // 通用设备心跳脉冲看门狗服务 (Universal Watchdog Pulse Service)

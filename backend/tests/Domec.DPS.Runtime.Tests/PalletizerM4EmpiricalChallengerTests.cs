@@ -233,7 +233,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
             // 点位映射均非空且合法
             Assert.NotNull(PalletStationIndexMap.GetButtonGreenLightPoint(stationId));
-            Assert.NotNull(PalletStationIndexMap.GetPalletPresentPoint(stationId));
+            Assert.NotNull(PalletStationIndexMap.GetPalletStatusPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetConfirmButtonPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetClearPalletPoint(stationId));
         }
@@ -249,7 +249,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
             Assert.Equal(stationId, PalletStationIndexMap.GetStationId(i));
 
             Assert.NotNull(PalletStationIndexMap.GetButtonGreenLightPoint(stationId));
-            Assert.NotNull(PalletStationIndexMap.GetPalletPresentPoint(stationId));
+            Assert.NotNull(PalletStationIndexMap.GetPalletStatusPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetConfirmButtonPoint(stationId));
             Assert.NotNull(PalletStationIndexMap.GetClearPalletPoint(stationId));
         }
@@ -274,9 +274,8 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         var snapshot = synchronizer.GetMatrixSnapshot();
 
-        // 验证全部 6 大数组长度均为 21
+        // 垛状态由 PLC 维护，DPS 只输出其余 5 组数组。
         Assert.Equal(21, snapshot.Codes.Length);
-        Assert.Equal(21, snapshot.Statuses.Length);
         Assert.Equal(21, snapshot.TotalLayers.Length);
         Assert.Equal(21, snapshot.TotalBoxes.Length);
         Assert.Equal(21, snapshot.CurrentLayers.Length);
@@ -284,7 +283,6 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         // 验证下标 0 严格保留且为空闲基准值
         Assert.Equal(string.Empty, snapshot.Codes[0]);
-        Assert.False(snapshot.Statuses[0]);
         Assert.Equal(0, snapshot.TotalLayers[0]);
         Assert.Equal(0, snapshot.TotalBoxes[0]);
         Assert.Equal(0, snapshot.CurrentLayers[0]);
@@ -355,7 +353,7 @@ public sealed class PalletizerM4EmpiricalChallengerTests
         // 实证 1: Fail-Closed 互锁行为生效，确认复位失败，状态依然锁定在 ChangingPallet
         Assert.False(confirmResult.IsSuccess);
         Assert.Equal(ForkliftStationLifecycleState.ChangingPallet, safetyService.GetStationState("A103"));
-        Assert.Contains("物理托盘在位感应未触发", confirmResult.Message);
+        Assert.Contains("垛状态未确认托盘在位", confirmResult.Message);
 
         // 实证 2: 严格验证标准错误代码 PalletizerErrorCodes.PalletSensorMissing (181)
         Assert.Equal(181, confirmResult.ErrorCode);
@@ -405,11 +403,10 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
         await Task.WhenAll(tasks);
 
-        // 验证 20 工位全部安全重回 InService，矩阵全部在线
+        // 验证 20 工位全部安全重回 InService，层箱计数已复位；垛状态不归 DPS 写入。
         var snapshot = synchronizer.GetMatrixSnapshot();
         for (var i = 1; i <= 20; i++)
         {
-            Assert.True(snapshot.Statuses[i]);
             Assert.Equal(0, snapshot.CurrentBoxes[i]);
             Assert.Equal(0, snapshot.CurrentLayers[i]);
         }
@@ -466,7 +463,6 @@ public sealed class PalletizerM4EmpiricalChallengerTests
 
                 await synchronizer.SyncStationDeltaAsync(nonStation);
                 await synchronizer.SyncStationDeltaAsync(nonStation, currentBox: 5, currentLayer: 2);
-                await synchronizer.UpdateStationStatusAsync(nonStation, inService: false);
                 await synchronizer.ResetStationCountersAsync(nonStation);
 
                 // 2. 测试非 20 工位的叉车安全服务查询（必须安全放行，不抛出异常）
@@ -500,10 +496,8 @@ public sealed class PalletizerM4EmpiricalChallengerTests
         // 验证并发压测后，20 工位矩阵状态依然健康一致，未发生内存错乱或死锁
         var snapshot = synchronizer.GetMatrixSnapshot();
         Assert.Equal(21, snapshot.Codes.Length);
-        Assert.Equal(21, snapshot.Statuses.Length);
         for (var i = 1; i <= 20; i++)
         {
-            Assert.True(snapshot.Statuses[i]);
             Assert.True(snapshot.CurrentBoxes[i] > 0);
             Assert.True(snapshot.CurrentLayers[i] > 0);
         }

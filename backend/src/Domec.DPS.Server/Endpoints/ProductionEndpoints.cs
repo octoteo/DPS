@@ -193,6 +193,7 @@ internal static class ProductionEndpoints
         PalletStationState? state,
         string? search,
         IProductionRepository repository,
+        IPalletPresenceObservationStore observationStore,
         CancellationToken cancellationToken)
     {
         var stations = await repository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
@@ -203,16 +204,24 @@ internal static class ProductionEndpoints
                      station.CurrentCycle?.Material.Code.Contains(search, StringComparison.OrdinalIgnoreCase) == true ||
                      station.CurrentCycle?.Material.Name?.Contains(search, StringComparison.OrdinalIgnoreCase) == true))
                 .OrderBy(station => station.Configuration.DisplayOrder).ThenBy(station => station.Id, StringComparer.Ordinal)
-                .Select(station => ProductionContractMapper.PalletStation(station, includeLayout: false)).ToArray()));
+                .Select(station => ProductionContractMapper.PalletStation(
+                    station,
+                    includeLayout: false,
+                    observedPalletPresent: observationStore.GetObservedPresent(station.Id))).ToArray()));
     }
 
     private static async Task<IResult> ReadPalletStationAsync(
         string palletStationId,
         IProductionRepository repository,
+        IPalletPresenceObservationStore observationStore,
         CancellationToken cancellationToken)
     {
         var station = await repository.FindPalletStationAsync(palletStationId, cancellationToken).ConfigureAwait(false);
-        return station is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.PalletStation(station));
+        return station is null
+            ? Results.NotFound()
+            : Results.Ok(ProductionContractMapper.PalletStation(
+                station,
+                observedPalletPresent: observationStore.GetObservedPresent(station.Id)));
     }
 
     private static async Task<IResult> ReadLabelsAsync(
@@ -453,7 +462,10 @@ internal static class ProductionEndpoints
 
 internal static class ProductionContractMapper
 {
-    public static PalletStationResponse PalletStation(DomainProduction.PalletStation station, bool includeLayout = true) => new(
+    public static PalletStationResponse PalletStation(
+        DomainProduction.PalletStation station,
+        bool includeLayout = true,
+        bool? observedPalletPresent = null) => new(
         station.Id,
         Parse<PalletStationState>(station.State),
         station.StateVersion,
@@ -481,7 +493,8 @@ internal static class ProductionContractMapper
                 pallet.WidthMm,
                 pallet.HeightMm,
                 pallet.MaxLoadKg)
-            : null);
+            : null,
+        observedPalletPresent);
 
     public static PalletCycleResponse PalletCycle(DomainProduction.PalletCycle cycle, bool includeLayout) => new(
         cycle.Id,

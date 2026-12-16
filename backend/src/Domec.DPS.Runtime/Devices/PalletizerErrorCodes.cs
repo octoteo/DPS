@@ -65,7 +65,7 @@ public static class PalletizerErrorCodes
         [LayerIndexOutOfRange] = "目标层号超出配方总层数",
         [BoxIndexInvalid] = "目标箱号超出本层最大箱数",
         [PalletStationOffline] = "目标垛处于换托离线保护状态",
-        [PalletSensorMissing] = "物理托盘在位感应未触发",
+        [PalletSensorMissing] = "垛状态未确认托盘在位",
         [DuplicatePickCommand] = "重复收到取料命令",
         [DuplicatePlaceCommand] = "重复收到放料命令",
         [SuctionCupCountInvalid] = "吸盘开启数量配置无效（需1~3）",

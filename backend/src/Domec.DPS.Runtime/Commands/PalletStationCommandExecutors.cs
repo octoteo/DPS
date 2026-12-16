@@ -161,7 +161,6 @@ internal sealed class PalletRequestClearCommandExecutor(
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
     TimeProvider timeProvider,
-    IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null,
     ForkliftOfflineSafetyService? forkliftSafetyService = null,
     IInspectionRepository? inspectionRepository = null) : PalletStationCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
@@ -197,10 +196,6 @@ internal sealed class PalletRequestClearCommandExecutor(
             if (PalletStationIndexMap.TryGetIndex(station.Id, out _))
             {
                 forkliftSafetyService?.RequestOffline(station.Id, command.Reason);
-                if (stationMatrixSynchronizer is not null)
-                {
-                    await stationMatrixSynchronizer.UpdateStationStatusAsync(station.Id, false, cancellationToken).ConfigureAwait(false);
-                }
             }
 
             return CommandExecutionResult.Completed();
