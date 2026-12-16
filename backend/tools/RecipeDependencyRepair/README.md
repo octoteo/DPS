@@ -57,7 +57,7 @@
   复算已落库发布内容的哈希，识别旧脚本“改了 JSON 却保留旧 hash”的假对齐。
 
 自动修复只作用于每个 `recipe_id` 的最新修订且为 `Published` 的版本；历史被取代的已发布版本保持原样并标记为
-`Superseded`。若存在更新的 Draft/ReviewReady/Approved 修订，旧 Published 也按 `Superseded` 跳过，避免覆盖人工修订。
+`Superseded`。若存在更新的 Draft/ReviewReady/Approved 修订，若无更新的已发布修订，返回 `Blocked`。请核对人工草稿或中断的修订，完成发布后重新扫描。
 
 ## 使用方式（离线维护窗口）
 

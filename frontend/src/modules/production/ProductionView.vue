@@ -238,6 +238,14 @@ const deleteOrderTargets = ref<PalletCycle[]>([])
 const deletePhysical = ref(false)
 const deleteOrdersError = ref('')
 
+const editMaterialOptions = computed(() => {
+  const station = stations.value.find((s) => s.palletStationId === editOrderTarget.value?.palletStationId)
+  if (station?.dispatchMode !== 'Locked') return orderableOptions.value
+  return orderableOptions.value.filter(
+    (item) => item.value.toUpperCase() === station.lockedMaterialCode?.toUpperCase(),
+  )
+})
+
 const editGate = useCommandGate('Pallet.UpdateOrder', { targetStateEvidence: true })
 const deleteOrderGate = useCommandGate('Pallet.DeleteOrder', {
   targetStateEvidence: true,
@@ -1007,7 +1015,7 @@ watch(
               成品物料
               <SearchableSelect
                 v-model="editForm.finishedMaterialCode"
-                :options="orderableOptions"
+                :options="editMaterialOptions"
                 :disabled="orderableLoading || editOrderHasPlacements"
                 :empty-text="orderableLoading ? '正在加载可开单成品…' : '没有匹配的成品'"
                 :selected-label="selectedFinishedMaterialLabel"

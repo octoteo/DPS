@@ -207,7 +207,8 @@ internal sealed class PalletConfirmClearedGateEvidenceProvider(
 internal sealed class PalletUpdateOrderGateEvidenceProvider(
     IProductionRepository production,
     IPalletRepository palletRepository,
-    IMaterialRepository materialRepository)
+    IMaterialRepository materialRepository,
+    IInspectionRepository inspectionRepository)
     : ProductionGateEvidenceProviderBase
 {
     public override string CommandType => CommandTypes.PalletUpdateOrder;
@@ -250,6 +251,19 @@ internal sealed class PalletUpdateOrderGateEvidenceProvider(
         {
             return Deny("PalletCycleNotEditable",
                 $"单据当前状态为「{PalletCycle.DescribeStatus(cycle.Status)}」，不可变更托盘或成品。仅码放中或清线中的单据可编辑。");
+        }
+
+        if (wantsMaterialChange || wantsPalletChange)
+        {
+            try
+            {
+                await PalletOrderDeletion.EnsureEditableAsync(production, cycle, inspectionRepository,
+                    wantsMaterialChange ? requestedMaterialCode : null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DomainRuleException exception)
+            {
+                return Deny(exception.Code, exception.Message);
+            }
         }
 
         // 改绑托盘必须保持路线 A 的「工位即托盘」约束，与执行器同口径预检。

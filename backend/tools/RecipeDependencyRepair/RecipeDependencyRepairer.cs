@@ -273,6 +273,13 @@ public sealed class RecipeDependencyRepairer(
     {
         if (!finding.IsLatestRevision)
         {
+            if (finding.IsPublished && !ReadRows().Any(row => row.RecipeId == finding.RecipeId &&
+                row.Revision > finding.Revision && row.Lifecycle == nameof(RecipeLifecycle.Published)))
+            {
+                return Outcome(finding, "Blocked",
+                    "存在尚未发布的新修订，可能是人工草稿或上次修复中断。请在配方管理中核对并完成发布后重新扫描。",
+                    Append(finding.Reasons, "PendingRevision"));
+            }
             return Outcome(
                 finding,
                 "Superseded",

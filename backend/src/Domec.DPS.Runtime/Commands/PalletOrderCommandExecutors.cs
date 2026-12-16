@@ -30,7 +30,9 @@ internal sealed class PalletUpdateOrderCommandExecutor(
     TimeProvider timeProvider,
     IMaterialRepository materialRepository,
     IMaterialBomRepository bomRepository,
-    IPalletRepository palletRepository) : PalletStationCommandExecutorBase(
+    IPalletRepository palletRepository,
+    IInspectionRepository inspectionRepository,
+    IPalletStationMatrixSynchronizer matrix) : PalletStationCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.PalletUpdateOrder;
@@ -82,6 +84,12 @@ internal sealed class PalletUpdateOrderCommandExecutor(
             {
                 throw new DomainRuleException("PalletCycleNotEditable",
                     $"单据当前状态为「{PalletCycle.DescribeStatus(cycle.Status)}」，不可变更托盘或成品。仅码放中或清线中的单据可编辑。");
+            }
+
+            if (wantsMaterialChange || wantsPalletChange)
+            {
+                await PalletOrderDeletion.EnsureEditableAsync(ProductionRepository, cycle, inspectionRepository,
+                    wantsMaterialChange ? requestedMaterialCode : null, cancellationToken).ConfigureAwait(false);
             }
 
             // 1. 托盘改绑：必须与工位绑定保持同源（路线 A 工位即托盘），
@@ -138,6 +146,10 @@ internal sealed class PalletUpdateOrderCommandExecutor(
 
             await ProductionRepository.UpdatePalletCycleAsync(cycle, expected, NextCursor(), cancellationToken)
                 .ConfigureAwait(false);
+            if (wantsMaterialChange)
+            {
+                await matrix.SyncStationDeltaAsync(cycle.PalletStationId, cancellationToken).ConfigureAwait(false);
+            }
             return CommandExecutionResult.Completed();
         }
         catch (Exception exception) when (exception is JsonException or DomainRuleException)
@@ -429,6 +441,25 @@ internal static class PalletOrderDeletion
             return;
         }
 
+        await EnsureIdleAsync(cycle, inspectionRepository, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async ValueTask EnsureEditableAsync(
+        IProductionRepository repository, PalletCycle cycle, IInspectionRepository inspectionRepository,
+        string? materialCode, CancellationToken cancellationToken)
+    {
+        var station = await repository.FindPalletStationAsync(cycle.PalletStationId, cancellationToken)
+            .ConfigureAwait(false);
+        if (station?.CurrentCycle?.Id != cycle.Id)
+            throw new DomainRuleException("PalletCycleNotEditable", "该单据已不是工位当前作业，请刷新台账后重试。");
+        if (materialCode is not null && !station.AcceptsMaterial(materialCode))
+            throw new DomainRuleException("LockedMaterialMismatch", "工位已锁定其他成品，请核对工位调度设置。");
+        await EnsureIdleAsync(cycle, inspectionRepository, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async ValueTask EnsureIdleAsync(
+        PalletCycle cycle, IInspectionRepository inspectionRepository, CancellationToken cancellationToken)
+    {
         var stationId = cycle.PalletStationId?.Trim();
         if (string.IsNullOrWhiteSpace(stationId))
         {
@@ -440,14 +471,14 @@ internal static class PalletOrderDeletion
                 string.Equals(label.ReservedPalletStationId?.Trim(), stationId, StringComparison.OrdinalIgnoreCase)))
         {
             throw new DomainRuleException("PalletCycleHasActiveTasks",
-                $"工位「{stationId}」仍有未核对的在途放料纸箱（已预占该工位），禁止删除单据「{cycle.DocumentNo}」。请先确认放料任务结果或完成清线后再重试。");
+                $"工位「{stationId}」仍有未核对的在途放料纸箱（已预占该工位），禁止变更托盘、成品或删除单据「{cycle.DocumentNo}」。请先确认放料任务结果或完成清线后再重试。");
         }
 
         if (await inspectionRepository.HasUnfinishedPlaceTaskForStationAsync(stationId, cancellationToken)
             .ConfigureAwait(false))
         {
             throw new DomainRuleException("PalletCycleHasActiveTasks",
-                $"工位「{stationId}」仍存在未完成的机械手放料任务，禁止删除单据「{cycle.DocumentNo}」。请待任务结束后重试。");
+                $"工位「{stationId}」仍存在未完成的机械手放料任务，禁止变更托盘、成品或删除单据「{cycle.DocumentNo}」。请待任务结束后重试。");
         }
     }
 }

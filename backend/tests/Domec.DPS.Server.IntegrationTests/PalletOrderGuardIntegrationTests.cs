@@ -78,6 +78,70 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
 
     // ---------- 编辑：仅允许改绑工位当前绑定的启用托盘 ----------
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MaterialChangeSyncsNewRecipeOnlyAfterCommit(bool failOutbox)
+    {
+        var id = await SeedCycleAsync("A101", "PO202612160902");
+        await ProductionApiTests.SeedOrderMaterialAsync(_provider, layers: 3);
+        var intent = new PalletUpdateOrderIntent(id, null, "FG-API", null, false);
+        var command = Command(CommandTypes.PalletUpdateOrder, intent, 1);
+        if (failOutbox)
+        {
+            Database().Ado.ExecuteCommand("CREATE TRIGGER fail_edit BEFORE INSERT ON outbox_events BEGIN SELECT RAISE(ABORT,'failed'); END;");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => UpdateExecutor().ExecuteAsync(command, CancellationToken.None).AsTask());
+            Assert.Empty(_matrix.SyncCalls);
+            Assert.Equal(1, (await Production().FindPalletCycleAsync(id, CancellationToken.None))!.Version);
+            return;
+        }
+        var result = await UpdateExecutor().ExecuteAsync(command, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.Equal(["A101"], _matrix.SyncCalls);
+        var cycle = (await Production().FindPalletStationAsync("A101", CancellationToken.None))!.CurrentCycle!;
+        Assert.Equal("FG-API", cycle.Material.Code);
+        Assert.Equal(3, cycle.Recipe.LayerCount);
+        Assert.Equal(3, cycle.Recipe.TotalBoxes);
+    }
+
+    [Theory]
+    [InlineData("Reserved")]
+    [InlineData("Planned")]
+    [InlineData("Submitted")]
+    [InlineData("Executing")]
+    [InlineData("Unknown")]
+    [InlineData("Locked")]
+    public async Task EditChecksStationBeforeChangingOrderButAllowsRemarks(string state)
+    {
+        var id = await SeedCycleAsync("A101", "PO202612160901", withCyclePallet: false);
+        if (state == "Locked")
+            Database().Ado.ExecuteCommand("UPDATE pallet_stations SET dispatch_mode='Locked', locked_material_code='A' WHERE pallet_station_id='A101'");
+        else if (state == "Reserved")
+            await InsertBarcodeLabelAsync("BC-EDIT", "InProgress", "Routed", "A101");
+        else
+        {
+            await InsertBarcodeLabelAsync("BC-EDIT", "Completed", "Placed", null);
+            await InsertPlaceTaskAsync("BC-EDIT", "A101", state);
+        }
+
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
+        var code = state == "Locked" ? "LockedMaterialMismatch" : "PalletCycleHasActiveTasks";
+        var change = new PalletUpdateOrderIntent(id, null, "OTHER", null, false);
+        var pallet = Guid.Parse(await EnsurePalletAsync("A01"));
+        foreach (var intent in new[] { change, new PalletUpdateOrderIntent(id, pallet, null, null, false) })
+        {
+            if (state == "Locked" && intent.PalletId.HasValue) continue;
+            var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, 1), CancellationToken.None);
+            Assert.Equal(code, evidence.Code);
+            var result = await UpdateExecutor().ExecuteAsync(Command(CommandTypes.PalletUpdateOrder, intent, 1), CancellationToken.None);
+            Assert.Equal(code, result.FailureCode);
+        }
+        var remark = new PalletUpdateOrderIntent(id, null, null, "备注", false);
+        var saved = await UpdateExecutor().ExecuteAsync(Command(CommandTypes.PalletUpdateOrder, remark, 1), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, saved.FinalState);
+        Assert.Empty(_matrix.SyncCalls);
+    }
+
     [Fact]
     public async Task UpdateGateAndExecutor_AllowRebindingToStationBoundActivePallet()
     {
@@ -86,7 +150,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, palletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.True(evidence.TargetStateEvidence, $"{evidence.Code}: {evidence.DisabledReason}");
 
@@ -113,7 +177,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, otherPalletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("PalletStationPalletBindingMismatch", evidence.Code);
@@ -141,7 +205,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, palletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("PalletStationPalletBindingRequired", evidence.Code);
@@ -168,7 +232,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, inactivePalletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("ActivePalletRequiredForStart", evidence.Code);
@@ -190,7 +254,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, otherPalletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("PalletCycleHasPlacements", evidence.Code);
@@ -216,7 +280,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, palletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("PalletCycleNotEditable", evidence.Code);
@@ -238,7 +302,7 @@ public sealed class PalletOrderGuardIntegrationTests : IDisposable
         var cycle = (await Production().FindPalletCycleAsync(cycleId, CancellationToken.None))!;
         var intent = new PalletUpdateOrderIntent(cycleId, palletId, null, null, false);
 
-        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials());
+        var gate = new PalletUpdateOrderGateEvidenceProvider(Production(), Pallets(), Materials(), Inspection());
         var evidence = await gate.EvaluateAsync(GateRequest(CommandTypes.PalletUpdateOrder, intent, cycle.Version), CancellationToken.None);
         Assert.False(evidence.TargetStateEvidence);
         Assert.Equal("PalletCycleDeleted", evidence.Code);

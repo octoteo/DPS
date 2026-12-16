@@ -55,6 +55,35 @@ public sealed class RecipeDependencyRepairToolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task InterruptedRepairBlocksRetryUntilRevisionIsPublished()
+    {
+        var scenario = await SeedPublishedLegacyRecipeAsync();
+        var repairer = _provider.GetRequiredService<RecipeDependencyRepairer>();
+
+        // 模拟 2026-11-19 旧版导入：只把关系列改成新物料，definition/publication 与 hash 原封不动。
+        await using (var connection = await OpenConnectionAsync())
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                "UPDATE recipe_versions SET packaging_material_id = $pkg, finished_material_id = $fg " +
+                "WHERE recipe_version_id = $id";
+            command.Parameters.AddWithValue("$pkg", scenario.NewPackagingId.ToString("D"));
+            command.Parameters.AddWithValue("$fg", scenario.NewFinishedId.ToString("D"));
+            command.Parameters.AddWithValue("$id", scenario.SourceRecipeVersionId.ToString("D"));
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+
+        await using var db = await OpenConnectionAsync();
+        await using var trigger = db.CreateCommand();
+        trigger.CommandText = "CREATE TRIGGER interrupt_publish BEFORE UPDATE ON recipe_versions WHEN NEW.lifecycle='Published' BEGIN SELECT RAISE(ABORT,'interrupted'); END;";
+        await trigger.ExecuteNonQueryAsync();
+        Assert.Equal("Blocked", Assert.Single(await repairer.RepairAsync(null, true, "test", "中断")).Status);
+        Assert.Equal(2, (await ReadRawRecipeRowsAsync()).Count);
+        Assert.Equal("Blocked", Assert.Single(await repairer.RepairAsync(null, true, "test", "重试")).Status);
+        Assert.Equal(2, (await ReadRawRecipeRowsAsync()).Count);
+    }
+
+    [Fact]
     public async Task Legacy_relation_columns_aligned_but_json_still_old_are_detected_and_repaired_by_new_published_revision()
     {
         var scenario = await SeedPublishedLegacyRecipeAsync();

@@ -128,7 +128,12 @@ public sealed class ProductionApiTests
 
     private static async Task<RecipeVersion> SeedPublishedRecipeAsync(DpsWebApplicationFactory factory, string? ruleSetVersion = null)
     {
-        using var scope = factory.Services.CreateScope();
+        return await SeedOrderMaterialAsync(factory.Services, ruleSetVersion);
+    }
+
+    internal static async Task<RecipeVersion> SeedOrderMaterialAsync(IServiceProvider services, string? ruleSetVersion = null, int layers = 2)
+    {
+        using var scope = services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IRecipeRepository>();
         var clock = scope.ServiceProvider.GetRequiredService<IRuntimeVersionClock>();
         var now = DateTimeOffset.UtcNow;
@@ -153,7 +158,7 @@ public sealed class ProductionApiTests
             packagingId,
             10m,
             [new LayerPattern("A", [new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front")])],
-            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 2));
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, layers));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-API", "Finished", "FinishedGoods", "Active"),
             new PackagingMaterialRevisionSnapshot(
