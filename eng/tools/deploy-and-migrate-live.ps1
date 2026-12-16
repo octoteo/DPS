@@ -117,13 +117,6 @@ $prodConfig = @{
             MinimumBoxGapMm = 0
             MinimumSupportRatio = 0.75
             MaximumCenterOfMassOffsetMm = 500
-            PalletSpecification = @{
-                Version = "pallet-1210/v1"
-                UsableLengthMm = 1200
-                UsableWidthMm = 1000
-                MaximumHeightMm = 2000
-                MaximumLoadKg = 1500
-            }
         }
     }
 }

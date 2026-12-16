@@ -49,7 +49,7 @@ public sealed class PalletMasterDataApiTests
         using var forbiddenSave = await reader.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.PalletSave}",
             SaveRequest(Guid.NewGuid(), a01.Version, new PalletSavePayload(
-                a01.Id, "A01", "A区01号托盘", "A", PalletStatus.Active, 1200m, 1000m, 150m, 1500m, 2000m, null)));
+                a01.Id, "A01", "A区01号托盘", "A", PalletStatus.Active, 1400m, 1200m, 150m, 3000m, 2000m, null)));
         Assert.Equal(HttpStatusCode.Forbidden, forbiddenSave.StatusCode);
 
         const string editorName = "pallet-editor";
@@ -78,7 +78,7 @@ public sealed class PalletMasterDataApiTests
         using var activateResp = await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.PalletSave}",
             SaveRequest(activateId, a01.Version, new PalletSavePayload(
-                a01.Id, "A01", "A区01号标准托盘", "A", PalletStatus.Active, 1200m, 1000m, 150m, 1500m, 2000m, "现场确认规格")));
+                a01.Id, "A01", "A区01号标准托盘", "A", PalletStatus.Active, 1400m, 1200m, 150m, 3000m, 2000m, "现场确认规格")));
         Assert.Equal(HttpStatusCode.Accepted, activateResp.StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, activateId)).State);
 
@@ -86,14 +86,14 @@ public sealed class PalletMasterDataApiTests
         Assert.NotNull(updatedA01);
         Assert.Equal(2, updatedA01.Version);
         Assert.Equal(PalletStatus.Active, updatedA01.Status);
-        Assert.Equal(1200m, updatedA01.LengthMm);
-        Assert.Equal(1500m, updatedA01.MaxLoadKg);
+        Assert.Equal(1400m, updatedA01.LengthMm);
+        Assert.Equal(3000m, updatedA01.MaxLoadKg);
 
         // 3. 编码创建后不可修改
         using var immutableCode = await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.PalletSave}",
             SaveRequest(Guid.NewGuid(), updatedA01.Version, new PalletSavePayload(
-                updatedA01.Id, "A99", "A区01号标准托盘", "A", PalletStatus.Active, 1200m, 1000m, 150m, 1500m, 2000m, null)));
+                updatedA01.Id, "A99", "A区01号标准托盘", "A", PalletStatus.Active, 1400m, 1200m, 150m, 3000m, 2000m, null)));
         Assert.Equal(HttpStatusCode.Conflict, immutableCode.StatusCode);
         Assert.Equal("PalletCodeImmutable", await ProblemCodeAsync(immutableCode));
 
@@ -101,7 +101,7 @@ public sealed class PalletMasterDataApiTests
         using var versionConflict = await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.PalletSave}",
             SaveRequest(Guid.NewGuid(), 1, new PalletSavePayload(
-                updatedA01.Id, "A01", "过期更新", "A", PalletStatus.Active, 1200m, 1000m, 150m, 1500m, 2000m, null)));
+                updatedA01.Id, "A01", "过期更新", "A", PalletStatus.Active, 1400m, 1200m, 150m, 3000m, 2000m, null)));
         Assert.Equal(HttpStatusCode.Conflict, versionConflict.StatusCode);
         Assert.Equal("PalletVersionConflict", await ProblemCodeAsync(versionConflict));
 

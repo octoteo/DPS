@@ -214,7 +214,7 @@ describe('runtime Contract validation', () => {
       documentNo: 'PO202612140001',
       businessDate: '2026-12-14',
       palletId: '00000000-0000-0000-0000-000000000299',
-      palletCode: 'PLT-1210',
+      palletCode: 'PLT-1412',
       palletName: '标准木托盘',
       palletLengthMm: 1200,
       palletWidthMm: 1000,

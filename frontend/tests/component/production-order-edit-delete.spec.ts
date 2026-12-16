@@ -53,7 +53,7 @@ describe('生产单据编辑与删除交互', () => {
   })
 
   it('编辑单据在工位缺失、未绑定或绑定托盘不在启用列表时不回退展示其他托盘', async () => {
-    const boundActivePallet = makePallet(BOUND_PALLET_ID, 'PLT-1210')
+    const boundActivePallet = makePallet(BOUND_PALLET_ID, 'PLT-1412')
     const otherPallet = makePallet(OTHER_PALLET_ID, 'PLT-OTHER')
     const order = makeCycle('cycle-1')
     const scenarios = [
@@ -274,7 +274,7 @@ async function mountProductionView(options: MountProductionViewOptions = {}) {
     makeStation({ palletId: BOUND_PALLET_ID, currentCycle: orders[0] ?? null }),
   ]
   const activePallets = options.activePallets ?? [
-    makePallet(BOUND_PALLET_ID, 'PLT-1210'),
+    makePallet(BOUND_PALLET_ID, 'PLT-1412'),
     makePallet(OTHER_PALLET_ID, 'PLT-OTHER'),
   ]
   const reauthUntil = options.reauthUntil ?? null
@@ -423,7 +423,7 @@ function makeCycle(id: string, overrides: Partial<PalletCycle> = {}): PalletCycl
     documentNo: 'PO202612140001',
     businessDate: '2026-12-14',
     palletId: BOUND_PALLET_ID,
-    palletCode: 'PLT-1210',
+    palletCode: 'PLT-1412',
     palletName: '标准木托盘',
     palletLengthMm: 1200,
     palletWidthMm: 1000,
@@ -455,7 +455,7 @@ function makeStation(options: { palletId: string | null; currentCycle: PalletCyc
     pallet: options.palletId
       ? {
           palletId: options.palletId,
-          code: 'PLT-1210',
+          code: 'PLT-1412',
           name: '标准木托盘',
           area: 'A',
           lengthMm: 1200,

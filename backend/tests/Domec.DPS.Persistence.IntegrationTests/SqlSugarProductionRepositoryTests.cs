@@ -132,7 +132,7 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
 
         var pallet = Domec.DPS.Domain.Pallets.Pallet.Create(
             Guid.NewGuid(),
-            "PLT-1210",
+            "PLT-1412",
             "1200×1000标准托盘",
             "A",
             Domec.DPS.Domain.Pallets.PalletStatus.Active,
@@ -153,7 +153,7 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
 
         var loaded = (await production.FindPalletStationAsync("A102", CancellationToken.None))!;
         Assert.Equal(pallet.Id, loaded.Configuration.PalletId);
-        Assert.Equal("PLT-1210", loaded.BoundPallet?.Code);
+        Assert.Equal("PLT-1412", loaded.BoundPallet?.Code);
 
         var docNo = await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None);
         var palletSnapshot = new PalletCyclePalletSnapshot(
@@ -175,10 +175,10 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
             CancellationToken.None);
         var order = Assert.Single(orderPage.Items);
         Assert.Equal(docNo, order.DocumentNo);
-        Assert.Equal("PLT-1210", order.Pallet?.Code);
+        Assert.Equal("PLT-1412", order.Pallet?.Code);
         Assert.Equal(1, orderPage.Summary.ActiveOrders);
 
-        var refCount = await pallets.CountRuntimeReferencesAsync("PLT-1210", CancellationToken.None);
+        var refCount = await pallets.CountRuntimeReferencesAsync("PLT-1412", CancellationToken.None);
         Assert.True(refCount >= 2);
     }
 

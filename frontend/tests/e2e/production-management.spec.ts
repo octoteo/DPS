@@ -122,20 +122,20 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
   await createDialog.getByRole('button', { name: '确认开单并开工' }).click()
   await expect(createDialog).toBeHidden()
 
-  // 4. 台账中展示自动生成的单据编号 POyyyyMMddxxxx 与 PLT-1210
+  // 4. 台账中展示自动生成的单据编号 POyyyyMMddxxxx 与 PLT-1412
   const docButton = page
     .locator('table button')
     .filter({ hasText: /^PO\d{12}$/ })
     .first()
   await expect(docButton).toBeVisible()
   const docNo = (await docButton.textContent())?.trim() ?? ''
-  await expect(page.locator('table')).toContainText('PLT-1210')
+  await expect(page.locator('table')).toContainText('PLT-1412')
 
   // 5. 打开单据详情抽屉，确认层排布并执行清线离位
   await docButton.click()
   const orderDrawer = page.getByRole('dialog', { name: '生产单据详情' })
   await expect(orderDrawer).toContainText(docNo)
-  await expect(orderDrawer).toContainText('PLT-1210')
+  await expect(orderDrawer).toContainText('PLT-1412')
   await expect(orderDrawer).toContainText('SIM-RCP-001')
   await expect(orderDrawer.getByRole('cell', { name: '待码放', exact: true })).toBeVisible()
 

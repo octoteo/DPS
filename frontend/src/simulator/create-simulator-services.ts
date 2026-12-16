@@ -233,16 +233,16 @@ const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
 pallets.push({
   id: '00000000-0000-0000-0000-000000000299',
   version: 1,
-  code: 'PLT-1210',
-  name: '1200×1000 标准木托盘',
+  code: 'PLT-1412',
+  name: '1400×1200 标准托盘',
   area: 'A',
   status: 'Active',
-  dimensionsMm: { length: 1200, width: 1000, height: 150 },
-  lengthMm: 1200,
-  widthMm: 1000,
+  dimensionsMm: { length: 1400, width: 1200, height: 150 },
+  lengthMm: 1400,
+  widthMm: 1200,
   heightMm: 150,
   maxStackHeightMm: 2000,
-  maxLoadKg: 1500,
+  maxLoadKg: 3000,
   notes: '生产默认启用托盘',
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -1762,17 +1762,17 @@ function initialSnapshot(): RuntimeSnapshot {
   })
 }
 
-// 模拟器工位统一绑定的启用托盘（与上面种子托盘 PLT-1210 保持同一 id）。
+// 模拟器工位统一绑定的启用托盘（与上面种子托盘 PLT-1412 保持同一 id）。
 // 单独抽常量是为了避免在 20 个工位的初始化里重复字面量而导致后续不一致。
 const SIMULATED_STATION_BINDING: PalletBindingSnapshot = {
   palletId: '00000000-0000-0000-0000-000000000299',
-  code: 'PLT-1210',
-  name: '1200×1000 标准木托盘',
+  code: 'PLT-1412',
+  name: '1400×1200 标准托盘',
   area: 'A',
-  lengthMm: 1200,
-  widthMm: 1000,
+  lengthMm: 1400,
+  widthMm: 1200,
   heightMm: 150,
-  maxLoadKg: 1500,
+  maxLoadKg: 3000,
 }
 
 class SimulatorState {
@@ -2659,7 +2659,7 @@ class SimulatorQuery implements QueryPort {
    * 模拟器不维护真实 BOM/配方关联，故返回静态示例，仅用于 UI 交互（搜索过滤）验证；
    * 不得以模拟器结果宣称现场可开单范围。
    *
-   * 取值必须与模拟器开工命令（SIM-FG-001 / SIM-RCP-001 / PLT-1210）自洽，
+   * 取值必须与模拟器开工命令（SIM-FG-001 / SIM-RCP-001 / PLT-1412）自洽，
    * 否则会出现在下拉里选得到、但开工被拒的矛盾体验。
    */
   orderableFinishedMaterials(keyword?: string): Promise<OrderableFinishedMaterialPageResponse> {

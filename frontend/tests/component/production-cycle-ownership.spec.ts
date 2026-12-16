@@ -73,7 +73,7 @@ describe('生产单据清线的托盘周期归属校验', () => {
       documentNo: 'PO202612140001',
       businessDate: '2026-12-14',
       palletId: '00000000-0000-0000-0000-000000000299',
-      palletCode: 'PLT-1210',
+      palletCode: 'PLT-1412',
       palletName: '标准木托盘',
       palletLengthMm: 1200,
       palletWidthMm: 1000,
@@ -99,7 +99,7 @@ describe('生产单据清线的托盘周期归属校验', () => {
       blockedReason: null,
       pallet: {
         palletId: '00000000-0000-0000-0000-000000000299',
-        code: 'PLT-1210',
+        code: 'PLT-1412',
         name: '标准木托盘',
         area: 'A',
         lengthMm: 1200,

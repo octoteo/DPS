@@ -75,11 +75,6 @@ $env:Recipes__SiteConstraints__AllowedLabelFaces__0 = 'Front'
 $env:Recipes__SiteConstraints__AllowedLabelFaces__1 = 'Back'
 $env:Recipes__SiteConstraints__MinimumSupportRatio = '0.5'
 $env:Recipes__SiteConstraints__MaximumCenterOfMassOffsetMm = '20'
-$env:Recipes__SiteConstraints__PalletSpecification__Version = 'PALLET-SIM-V1'
-$env:Recipes__SiteConstraints__PalletSpecification__UsableLengthMm = '1200'
-$env:Recipes__SiteConstraints__PalletSpecification__UsableWidthMm = '1000'
-$env:Recipes__SiteConstraints__PalletSpecification__MaximumHeightMm = '1800'
-$env:Recipes__SiteConstraints__PalletSpecification__MaximumLoadKg = '1000'
 $serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
 Write-Host "Server PID=$($serverProcess.Id)"
 
